@@ -544,6 +544,60 @@ service cloud.firestore {
               || getAfter(/databases/$(database)/documents/loadout_orders/$(oid)).data.get('approvedAt', null) == null);
       }
     }
+    // Maps (loadout/maps 0.1.0 beta, PLAN 35): client floor plans with the
+    // installed equipment placed on them. Five flat collections. Read: the
+    // roles that may open Maps (admin, manager, warehouse, tech, accounting;
+    // not board, not a paused account). Write: admin, manager, warehouse,
+    // tech (loadoutTech). Cheap shape checks keep a bad client from writing
+    // an item off the page or a chunk that is not bytes. Every create names
+    // its own author. The wildcard below leaves these five out, read and write.
+    function loadoutMapsReader() {
+      return isMSPAdmin() && loadoutRole() in ['admin', 'manager', 'warehouse', 'tech', 'accounting'];
+    }
+    function loadoutMapsByMe() {
+      return request.resource.data.get('createdBy', '') == request.auth.uid;
+    }
+    function loadoutMapItemShape() {
+      let d = request.resource.data;
+      return d.get('mapId', null) is string && d.get('sheetId', null) is string
+        && d.get('type', null) is string
+        && d.get('x', null) is number && d.x >= 0 && d.x <= 1
+        && d.get('y', null) is number && d.y >= 0 && d.y <= 1
+        && d.get('size', null) is number && d.size >= 0.4 && d.size <= 4;
+    }
+    function loadoutMapChunkShape() {
+      let d = request.resource.data;
+      return d.get('fileId', null) is string && d.get('index', null) is int
+        && d.get('data', null) is bytes;
+    }
+    match /loadout_maps/{id} {
+      allow read: if loadoutMapsReader();
+      allow create: if loadoutTech() && loadoutMapsByMe();
+      allow update, delete: if loadoutTech();
+    }
+    match /loadout_map_sheets/{id} {
+      allow read: if loadoutMapsReader();
+      allow create: if loadoutTech() && loadoutMapsByMe();
+      allow update, delete: if loadoutTech();
+    }
+    match /loadout_map_items/{id} {
+      allow read: if loadoutMapsReader();
+      allow create: if loadoutTech() && loadoutMapsByMe() && loadoutMapItemShape();
+      allow update: if loadoutTech() && loadoutMapItemShape();
+      allow delete: if loadoutTech();
+    }
+    match /loadout_map_files/{id} {
+      allow read: if loadoutMapsReader();
+      allow create: if loadoutTech() && loadoutMapsByMe();
+      allow update, delete: if loadoutTech();
+    }
+    match /loadout_map_file_chunks/{id} {
+      allow read: if loadoutMapsReader();
+      allow create: if loadoutTech() && loadoutMapsByMe() && loadoutMapChunkShape();
+      allow update: if loadoutTech() && loadoutMapChunkShape();
+      allow delete: if loadoutTech();
+    }
+
     // Everything else under loadout_* (stock, locations, clients, jobs,
     // proposals, tickets, and shipments): everyone on the domain reads,
     // warehouse and admin write. Orders have their own rules above (0.13.0).
@@ -551,11 +605,15 @@ service cloud.firestore {
     // admin. The prefix check keeps this from touching any other
     // tool's collections.
     match /{coll}/{docId} {
-      allow read: if isMSPAdmin() && coll.matches('loadout_.*');
+      allow read: if isMSPAdmin() && coll.matches('loadout_.*')
+        && !(coll in ['loadout_maps', 'loadout_map_sheets', 'loadout_map_items',
+                      'loadout_map_files', 'loadout_map_file_chunks']);
       allow write: if coll.matches('loadout_.*')
         && !(coll in ['loadout_users', 'loadout_settings', 'loadout_movements',
                       'loadout_items', 'loadout_containers', 'loadout_products',
-                      'loadout_orders'])
+                      'loadout_orders',
+                      'loadout_maps', 'loadout_map_sheets', 'loadout_map_items',
+                      'loadout_map_files', 'loadout_map_file_chunks'])
         && loadoutWriter();
       // subcollections (ticket lines; order lines have their own rule
       // above). {rest=**} sits under a named segment because a bare
