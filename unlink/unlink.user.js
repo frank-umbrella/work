@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Unlink - plain-text links in Google Sheets
 // @namespace    https://github.com/frank-umbrella/work
-// @version      0.1.0
+// @version      0.1.1
 // @description  Removes every link on the current Google Sheets tab in one click, and adds a small Apps Script to a workbook so web addresses you type there stay plain text.
 // @author       Umbrella Automation
 // @match        https://docs.google.com/spreadsheets/d/*
@@ -26,11 +26,19 @@
  *   each submenu from the bottom up until the item named "docs-delete-link"
  *   (Remove link) shows, click it, then put the old selection back through the
  *   Name box. The grid is a canvas, so there is no other way in.
- *   "Stop auto-linking in this workbook" opens Extensions > Apps Script.
+ *   "Stop auto-linking in this workbook" opens Extensions > Apps Script and
+ *   remembers, for about 3 minutes, that it did so for this spreadsheet.
  *
  * Apps Script editor (script.google.com), only for a project bound to a
  * spreadsheet: reads every file through window.monaco, then adds, updates or
- * removes the marked Unlink block and clicks Save. The block is a simple
+ * removes the marked Unlink block and clicks Save. The editor tab asks the
+ * Sheets tab that opened it (window.opener, postMessage) whether the Unlink
+ * button opened it just now for the same spreadsheet. Only with that answer,
+ * and only when the project has no onEdit of its own, does it add the block
+ * and save without a further click. The Sheets tab answers yes once. The
+ * page data of a bound project names its spreadsheet either as a
+ * docs.google.com/spreadsheets/d/<id> address (an existing project) or as
+ * projects/create?parent=<id> (a project Google has just created). The block is a simple
  * onEdit trigger, which needs no authorization. It hides the link only on
  * cells whose shown text looks like a web address, so a link added with
  * Ctrl+K on ordinary words keeps working. =HYPERLINK formulas are never
@@ -43,11 +51,16 @@
 (function () {
   'use strict';
 
-  var VERSION = '0.1.0';
+  var VERSION = '0.1.1';
+  var BLOCK_VERSION = '0.1.0'; // version written in the Apps Script block marker
   var STORE_KEY = 'unlink.panel';
+  var INTENT_MS = 3 * 60 * 1000;
   var IS_SHEETS = location.hostname === 'docs.google.com' && /^\/spreadsheets\/d\//.test(location.pathname);
   var IS_SCRIPT = location.hostname === 'script.google.com';
   if (!IS_SHEETS && !IS_SCRIPT) return;
+  // Only one copy acts on a page, even if the script is loaded twice.
+  if (window.__unlinkUserscript) return;
+  window.__unlinkUserscript = VERSION;
 
   // The Apps Script block. Line 2 is the onEdit wrapper; it is left out when
   // the workbook already has its own onEdit.
@@ -266,6 +279,7 @@
 
   // ------------------------------------------------------------------ mount
   var host = document.createElement('unlink-panel');
+  host.setAttribute('data-unlink-version', VERSION);
   var shadow = host.attachShadow({ mode: 'open' });
   var styled = false;
   try {
@@ -437,9 +451,21 @@
     }
     function showNextStep() {
       clear(sheetNote);
-      sheetNote.appendChild(el('p', { text: 'In the Apps Script tab that opens, use the Unlink panel there.' }));
-      sheetNote.appendChild(el('p', { text: 'If no tab opened: Extensions > Apps Script.' }));
+      sheetNote.appendChild(el('p', { text: 'The Apps Script tab adds the script and saves it for you. When it says Saved, close that tab.' }));
+      sheetNote.appendChild(el('p', { text: 'If no tab opened: Extensions > Apps Script, then use the Unlink panel there.' }));
     }
+
+    // The editor tab this page opens asks, through postMessage, whether the
+    // Unlink button opened it. The answer is yes once, within INTENT_MS, and
+    // only for this spreadsheet.
+    var thisSheetId = (location.pathname.match(/^\/spreadsheets\/d\/([A-Za-z0-9_-]+)/) || [])[1] || '';
+    var intent = null;
+    window.addEventListener('message', function (ev) {
+      if (ev.origin !== 'https://script.google.com' || !ev.source || !ev.data || ev.data.unlink !== 'ask-intent') return;
+      var yes = !!(intent && !intent.used && Date.now() - intent.at < INTENT_MS && ev.data.sheetId === thisSheetId);
+      if (yes) intent.used = true;
+      try { ev.source.postMessage({ unlink: 'intent', sheetId: thisSheetId, yes: yes }, 'https://script.google.com'); } catch (_) {}
+    });
 
     var nameBox = function () { return document.getElementById('t-name-box'); };
     function openMenus() {
@@ -552,6 +578,7 @@
         toast('Could not find Apps Script in the menu. Use Extensions > Apps Script.');
         return;
       }
+      intent = { at: Date.now(), used: false };
       fire(item, ['mouseover', 'mousedown', 'mouseup', 'click']);
     }
 
@@ -592,18 +619,50 @@
   body.appendChild(edNote);
 
   var busy = false;
-  var current = { path: '', since: 0, bound: null, sig: '' };
+  var current = { path: '', since: 0, sheetId: null, sig: '', intent: '' };
 
   function onEditorPage() { return /\/projects\/[^/]+\/edit/.test(location.pathname); }
   function monacoReady() {
     try { return !!(window.monaco && monaco.editor && monaco.editor.getModels().length); } catch (_) { return false; }
   }
-  function isBoundToSheet() {
-    // The editor page embeds the container's address in its inline page data.
-    var re = /docs\.google\.com(?:\\?\/)+spreadsheets(?:\\?\/)+d(?:\\?\/)+[A-Za-z0-9_-]{20,}/;
+  // The spreadsheet this project is bound to, read from the page's inline
+  // data, or '' when the page names none. An existing project carries
+  // docs.google.com/spreadsheets/d/<id>; a project Google has just created
+  // only carries projects/create?parent=<id> (the address it came through).
+  function boundSheetId() {
+    var res = [
+      /docs\.google\.com(?:\\?\/)+spreadsheets(?:\\?\/)+d(?:\\?\/)+([A-Za-z0-9_-]{20,})/,
+      /projects(?:\\?\/|%2F)create(?:\?|%3F|\x5cu003f)parent(?:=|%3D|\x5cu003d)([A-Za-z0-9_-]{20,})/i
+    ];
     try {
-      return Array.prototype.some.call(document.scripts, function (s) { return !s.src && re.test(s.textContent); });
-    } catch (_) { return false; }
+      var texts = Array.prototype.filter.call(document.scripts, function (s) { return !s.src; })
+        .map(function (s) { return s.textContent; });
+      for (var r = 0; r < res.length; r++) {
+        for (var i = 0; i < texts.length; i++) {
+          var m = texts[i].match(res[r]);
+          if (m) return m[1];
+        }
+      }
+    } catch (_) {}
+    return '';
+  }
+  // Ask the Sheets tab that opened this one whether the Unlink button did it,
+  // for this spreadsheet. Resolves true or false within 2 seconds.
+  function askIntent(sheetId) {
+    return new Promise(function (resolve) {
+      var opener = null;
+      try { opener = window.opener; } catch (_) {}
+      if (!opener || !sheetId) return resolve(false);
+      var done = false;
+      function finish(v) { if (done) return; done = true; window.removeEventListener('message', onMsg); resolve(v); }
+      function onMsg(ev) {
+        if (ev.origin !== 'https://docs.google.com' || ev.source !== opener || !ev.data || ev.data.unlink !== 'intent') return;
+        finish(ev.data.yes === true && ev.data.sheetId === sheetId);
+      }
+      window.addEventListener('message', onMsg);
+      try { opener.postMessage({ unlink: 'ask-intent', sheetId: sheetId }, 'https://docs.google.com'); } catch (_) { finish(false); }
+      setTimeout(function () { finish(false); }, 2000);
+    });
   }
   function codeModels() {
     return monaco.editor.getModels().filter(function (m) {
@@ -642,7 +701,7 @@
     });
     info.defaultOnly = monaco.editor.getModels().length === 1 && models.length === 1 &&
       /^\s*function\s+myFunction\s*\(\s*\)\s*\{\s*\}\s*$/.test(models[0].getValue());
-    if (info.block) info.state = info.block.version === VERSION ? 'installed' : 'outdated';
+    if (info.block) info.state = info.block.version === BLOCK_VERSION ? 'installed' : 'outdated';
     else if (info.theirOnEdit) info.state = 'theirs';
     else info.state = 'none';
     return info;
@@ -714,7 +773,7 @@
       edHelp.textContent = 'Web addresses typed in this workbook stay plain text. Links you add with Ctrl+K on ordinary words, and =HYPERLINK formulas, keep working.';
       secondary = el('button', { class: 'b sec', type: 'button', title: 'Deletes the marked Unlink block from this project and saves' }, ['Remove from this workbook']);
     } else if (info.state === 'outdated') {
-      edStatus.textContent = 'Unlink ' + info.block.version + ' is in this workbook. This is ' + VERSION + '.';
+      edStatus.textContent = 'Unlink ' + info.block.version + ' is in this workbook. This is ' + BLOCK_VERSION + '.';
       edHelp.textContent = 'Update replaces only the marked Unlink block.';
       primary = el('button', { class: 'b pri', type: 'button' }, ['Update']);
       secondary = el('button', { class: 'b sec', type: 'button', title: 'Deletes the marked Unlink block from this project and saves' }, ['Remove from this workbook']);
@@ -741,14 +800,15 @@
     if (needsLine) edNote.appendChild(helperLineUi());
   }
 
+  // btn is the clicked button, or null when the Unlink button on the Sheets
+  // tab asked for this (see tick).
   async function run(btn, action) {
     if (busy) return;
     busy = true;
     var buttons = edActions.querySelectorAll('button');
     Array.prototype.forEach.call(buttons, function (b) { b.disabled = true; });
-    var oldLabel = btn.textContent;
-    btn.textContent = 'Saving...';
-    btn.setAttribute('aria-busy', 'true');
+    var oldLabel = btn ? btn.textContent : '';
+    if (btn) { btn.textContent = 'Saving...'; btn.setAttribute('aria-busy', 'true'); }
     var notice = [];
     try {
       var info = analyze();
@@ -791,25 +851,49 @@
       notice.push(el('p', { class: 'err', text: 'Nothing was changed. Reload this tab and try again.' }));
       toast('Nothing was changed.');
     }
-    btn.textContent = oldLabel;
-    btn.removeAttribute('aria-busy');
+    if (btn) { btn.textContent = oldLabel; btn.removeAttribute('aria-busy'); }
     busy = false;
     current.sig = signature();
     render(analyze(), notice);
+  }
+
+  // First time the panel shows on this page: add the block without a click
+  // only when the Sheets tab confirmed the Unlink button opened this tab and
+  // the project has no onEdit of its own. Otherwise point at the panel.
+  function firstShow(fromButton) {
+    var info = analyze();
+    current.sig = signature();
+    render(info);
+    showPanel();
+    if (fromButton) setCollapsed(false);
+    if (fromButton && info.state === 'none') { run(null, 'add'); return; }
+    toast('The Unlink panel on this page has the next step.');
   }
 
   function tick() {
     if (busy) return;
     if (!onEditorPage()) { hidePanel(); current.path = ''; return; }
     if (current.path !== location.pathname) {
-      current = { path: location.pathname, since: Date.now(), bound: null, sig: '' };
+      current = { path: location.pathname, since: Date.now(), sheetId: null, sig: '', intent: '' };
     }
     if (!monacoReady()) {
       if (Date.now() - current.since > 20000) hidePanel();
       return;
     }
-    if (current.bound === null) current.bound = isBoundToSheet();
-    if (!current.bound) { hidePanel(); return; }
+    if (current.sheetId === null) current.sheetId = boundSheetId();
+    if (!current.sheetId) { hidePanel(); return; }
+    if (current.intent === '') {
+      // Ask once per tab and project; a reload of this tab never asks again.
+      current.intent = 'asking';
+      var key = 'unlink.asked:' + location.pathname, asked = false;
+      try { asked = sessionStorage.getItem(key) === '1'; sessionStorage.setItem(key, '1'); } catch (_) {}
+      (asked ? Promise.resolve(false) : askIntent(current.sheetId)).then(function (yes) {
+        current.intent = yes ? 'yes' : 'no';
+        firstShow(yes);
+      });
+      return;
+    }
+    if (current.intent === 'asking') return;
     var sig = signature();
     if (sig !== current.sig) {
       current.sig = sig;

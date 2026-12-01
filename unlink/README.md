@@ -32,10 +32,23 @@ cell actions, Remove link.
 ### Stop auto-linking in this workbook
 
 Adds a few lines of Apps Script to that one workbook so web addresses typed,
-pasted or filled down from then on stay plain text. Clicking the button opens
-the workbook's Apps Script editor (Extensions > Apps Script). A second Unlink
-panel appears there with an "Add to this workbook" button that inserts the code
-and saves it. Then the user closes that tab.
+pasted or filled down from then on stay plain text. One click does it: the
+button opens the workbook's Apps Script editor (Extensions > Apps Script) in a
+new tab, and Unlink adds the code there and saves it. When the Unlink panel in
+that tab says Saved, the user closes the tab.
+
+How the editor tab knows it may add code: it asks the Sheets tab that opened it
+(a browser message between the two tabs) whether the Unlink button opened it,
+for the same spreadsheet, in the last 3 minutes. The Sheets tab says yes once.
+Only with that yes, and only when the project has no onEdit of its own, is the
+code added without a further click. So:
+
+- Opening Extensions > Apps Script by hand never adds code by itself. The
+  Unlink panel appears there with an "Add to this workbook" button.
+- If the workbook already has its own script (an onEdit, or an older Unlink
+  block), nothing is added automatically. The panel opens and shows the choice.
+- Reloading the editor tab never adds the code a second time.
+- The Sheets tab has to stay open until the editor tab has loaded.
 
 - Per workbook. Each workbook needs this once. It then works for everyone who
   edits that workbook, with or without Unlink installed.
@@ -73,21 +86,41 @@ and saves it. Then the user closes that tab.
 
 ## How it was verified
 
-Verified live on a scratch Google Sheet on 2026-12-01 by injecting the script
-into the page:
+Verified live on scratch Google Sheets on 2026-12-01 by injecting the script
+into the page (0.1.0 also with a real Tampermonkey install, which is how the
+0.1.1 bug was found):
 
 - Remove links, end to end from a fresh page load: links go plain, the earlier
-  selection is restored, and Ctrl+Z undoes it.
-- The Stop auto-linking button opening the Apps Script editor from a real click.
+  selection is restored, and Ctrl+Z undoes it. Rechecked on 0.1.1.
+- 0.1.1 one-click flow from a real click: the editor tab opened, the code was
+  added to the untouched default Code.gs and saved, it was still there after
+  reloading the editor, and a web address typed in the sheet then stayed plain.
+- 0.1.1 safety checks: after a reload the editor tab does not add the code
+  again; opening Extensions > Apps Script by hand adds nothing; a workbook with
+  its own onEdit gets nothing automatically, even when the button opened it.
 - In the editor: Add, Update, Remove, and the "workbook already has its own
   onEdit" path, each saved and confirmed after a reload.
 - Panel drag, resize, collapse and remembered position.
 
-Not yet verified: a real Tampermonkey install, the Copy button, replacing an
-untouched default Code.gs, a narrow browser window, and staying hidden on
-Apps Script projects that are not attached to a spreadsheet.
+Not yet verified: a real Tampermonkey install of 0.1.1, the very first click on
+a workbook whose Apps Script project Google has not created yet (the address
+pattern for that case was taken from a real page, but the end-to-end run used a
+project created moments earlier), the Copy button, a narrow browser window, and
+staying hidden on Apps Script projects that are not attached to a spreadsheet.
 
 ## Changelog
+
+### 0.1.1 (2026-12-01)
+
+Fixes "Stop auto-linking in this workbook" on a workbook that had no Apps
+Script yet. The button opened the editor, but the second Unlink panel never
+appeared there, so nothing was added. The editor page of a brand-new script
+names its spreadsheet differently from an existing one, and Unlink did not
+recognise it. Now it does, and the button does the whole job in one click when
+the workbook has no script of its own: it opens the editor, adds the code and
+saves it. Code is only added without a click when the Unlink button asked for
+it moments earlier, so opening Apps Script by hand never changes anything.
+Also stops two copies of Unlink on one page from both acting.
 
 ### 0.1.0 - 2026-12-01
 
