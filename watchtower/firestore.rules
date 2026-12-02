@@ -51,11 +51,16 @@ service cloud.firestore {
     // and keeps its data in /backup_* collections below. Every signed-in
     // @umbrellaautomation.com employee can read and submit audits, but the
     // Activity log is restricted to an owner-managed allowlist.
+    // Loadout 0.20.0 also uses the owner (only the owner changes admins), so
+    // the address lives in one function both read.
+    function backupsOwnerEmail() {
+      return 'frank@umbrellaautomation.com';
+    }
     function backupsOwner() {
       // Hardwired super-admin: manages the activity-viewer allowlist and is
       // always able to read Activity even if the settings doc is missing.
       return isMSPAdmin()
-        && request.auth.token.email.lower() == 'frank@umbrellaautomation.com';
+        && request.auth.token.email.lower() == backupsOwnerEmail();
     }
     function backupsViewerEmails() {
       // Lowercased emails permitted to read the Activity log. Stored on
@@ -274,7 +279,9 @@ service cloud.firestore {
     // roles and the access map (Who sees what) in settings/general.
     // Accounting and board appear in no writer list, so they only read.
     // A signed-in account with no roster doc counts as tech; a paused one
-    // (active == false) counts as 'none' and only reads.
+    // (active == false) counts as 'none'. Until 0.20.0 a paused account still
+    // read everything; since 0.20.0 (PLAN 36) it reads only its own entry and
+    // the gate doc, and every read and write also passes the app's switch.
     //
     // Firestore allows a request when ANY matching statement allows it,
     // so the wildcard match at the end leaves out the collections that
@@ -289,10 +296,58 @@ service cloud.firestore {
       return !exists(path) ? 'tech'
         : (get(path).data.get('active', true) == true ? get(path).data.get('role', 'tech') : 'none');
     }
+    // Loadout 0.20.0 (PLAN 36): who can open each app on the site. A person's
+    // roster entry may carry apps: { inventory: bool, maps: bool, ... } (their
+    // own switch, written only by an admin); loadout_settings/gate holds the
+    // default for everyone without a switch of their own. A missing key or a
+    // missing gate doc means ON. The key is passed in, so a new app adds one
+    // loadoutGateOk('<key>') to its own rules and nothing here changes.
+    // Lookups: the person's entry (the same path as loadoutRole(), so it counts
+    // once) and the gate doc. A rule that uses both costs two lookups.
+    function loadoutAppOn(app) {
+      let me = /databases/$(database)/documents/loadout_users/$(request.auth.uid);
+      let g = /databases/$(database)/documents/loadout_settings/gate;
+      let own = exists(me) ? get(me).data.get('apps', {}) : {};
+      return own.get(app, exists(g) ? get(g).data.get(app, true) : true) == true;
+    }
+    // an admin always opens every app; a paused account ('none') opens none
+    function loadoutGateOk(app) {
+      let r = loadoutRole();
+      return r == 'admin' || (r != 'none' && loadoutAppOn(app));
+    }
+    // reading inventory data: the inventory gate, or the wall board account
+    // (an admin set it up on purpose; its Loadout switch shows on and locked)
+    function loadoutInvRead() {
+      return isMSPAdmin() && (loadoutGateOk('inventory') || loadoutRole() == 'board');
+    }
+    // gate doc shape: any key whose value is a boolean (one per app), plus the
+    // three stamp fields. Rules cannot loop, so keys are checked by position,
+    // up to 15 keys (12 apps and the stamps).
+    function loadoutGateKeyOk(d, k) {
+      return k == 'updatedAt' ? d[k] is timestamp
+        : (k in ['updatedBy', 'updatedByName'] ? d[k] is string
+        : (k.matches('[a-zA-Z][a-zA-Z0-9_]{0,39}') && d[k] is bool));
+    }
+    function loadoutGateShape() {
+      let d = request.resource.data;
+      let k = d.keys();
+      return k.size() <= 15
+        && (k.size() < 1 || loadoutGateKeyOk(d, k[0])) && (k.size() < 2 || loadoutGateKeyOk(d, k[1]))
+        && (k.size() < 3 || loadoutGateKeyOk(d, k[2])) && (k.size() < 4 || loadoutGateKeyOk(d, k[3]))
+        && (k.size() < 5 || loadoutGateKeyOk(d, k[4])) && (k.size() < 6 || loadoutGateKeyOk(d, k[5]))
+        && (k.size() < 7 || loadoutGateKeyOk(d, k[6])) && (k.size() < 8 || loadoutGateKeyOk(d, k[7]))
+        && (k.size() < 9 || loadoutGateKeyOk(d, k[8])) && (k.size() < 10 || loadoutGateKeyOk(d, k[9]))
+        && (k.size() < 11 || loadoutGateKeyOk(d, k[10])) && (k.size() < 12 || loadoutGateKeyOk(d, k[11]))
+        && (k.size() < 13 || loadoutGateKeyOk(d, k[12])) && (k.size() < 14 || loadoutGateKeyOk(d, k[13]))
+        && (k.size() < 15 || loadoutGateKeyOk(d, k[14]));
+    }
     function loadoutAdmin()  { return isMSPAdmin() && loadoutRole() == 'admin'; }
     // 0.19.0: admin or manager, for order approval and settings
-    function loadoutBoss()   { return isMSPAdmin() && loadoutRole() in ['admin', 'manager']; }
-    function loadoutWriter() { return isMSPAdmin() && loadoutRole() in ['admin', 'manager', 'warehouse']; }
+    // 0.20.0: loadoutBoss, loadoutWriter and loadoutTechOnly guard inventory
+    // writes only, so they carry the inventory gate themselves. loadoutTech is
+    // shared with Maps, so each rule that uses it adds its own gate.
+    function loadoutBoss()   { return isMSPAdmin() && loadoutRole() in ['admin', 'manager'] && loadoutGateOk('inventory'); }
+    function loadoutWriter() { return isMSPAdmin() && loadoutRole() in ['admin', 'manager', 'warehouse'] && loadoutGateOk('inventory'); }
     function loadoutTech()   { return isMSPAdmin() && loadoutRole() in ['admin', 'manager', 'warehouse', 'tech']; }
     function loadoutOnly(keys) {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
@@ -346,48 +401,84 @@ service cloud.firestore {
     // project's hardwired owner (backupsOwner() above, PLAN D2) may write
     // it as admin. Everyone may refresh their own lastSeen and name;
     // only admins change roles.
+    // 0.20.0 (PLAN 36): a person always reads their own entry, so an app can
+    // tell them they are shut out; other entries need the inventory gate. The
+    // self-created first entry may not carry apps (only an admin sets those),
+    // and the lastSeen / name self-update stays open to a blocked or paused
+    // person, so they still appear on the Access page.
+    // 0.20.0 (PLAN 36.10): only the owner (backupsOwner) changes an admin.
+    // An admin's entry (current role admin) and the owner's own entry change
+    // only by the owner, apart from that person's own lastSeen / name; making
+    // someone an admin (resulting role admin) also needs the owner. Any admin
+    // still manages everyone else.
+    function loadoutPeopleOk(before, after) {
+      return backupsOwner()
+        || (before.get('role', 'tech') != 'admin' && after.get('role', 'tech') != 'admin'
+            && before.get('email', '') != backupsOwnerEmail() && after.get('email', '') != backupsOwnerEmail());
+    }
     match /loadout_users/{uid} {
-      allow read: if isMSPAdmin();
-      allow create: if loadoutAdmin()
+      allow read: if loadoutInvRead() || (isMSPAdmin() && request.auth.uid == uid);
+      allow create: if (loadoutAdmin() && loadoutPeopleOk({}, request.resource.data))
         || (isMSPAdmin() && request.auth.uid == uid
             && request.resource.data.email == request.auth.token.email.lower()
+            && !request.resource.data.keys().hasAny(['apps'])
             && (request.resource.data.role == 'tech'
                 || (request.resource.data.role == 'admin' && backupsOwner())));
+      // backupsOwner() as well as loadoutAdmin(): Maps creates a missing entry
+      // as tech (it does not know the owner), so an owner whose entry was made
+      // by Maps can still set their own role back to admin.
       allow update: if isMSPAdmin()
-        && ((request.auth.uid == uid && loadoutOnly(['lastSeen', 'name'])) || loadoutAdmin());
-      allow delete: if loadoutAdmin();
+        && ((request.auth.uid == uid && loadoutOnly(['lastSeen', 'name']))
+            || ((loadoutAdmin() || backupsOwner()) && loadoutPeopleOk(resource.data, request.resource.data)));
+      allow delete: if loadoutAdmin() && loadoutPeopleOk(resource.data, {});
     }
     // 0.19.0: a manager writes every settings doc but general, which has
     // its own rule below (everything there except the access map).
+    // 0.20.0: gate is readable by every company account (each app reads it to
+    // decide whether to open) and written only by an admin, in its own block
+    // below; every other settings doc needs the inventory gate.
     match /loadout_settings/{key} {
-      allow read: if isMSPAdmin();
-      allow write: if loadoutAdmin() || (key != 'general' && loadoutBoss());
+      allow read: if loadoutInvRead() || (key == 'gate' && isMSPAdmin());
+      allow write: if key != 'gate' && (loadoutAdmin() || (key != 'general' && loadoutBoss()));
+    }
+    match /loadout_settings/gate {
+      allow create, update: if loadoutAdmin() && loadoutGateShape();
+      allow delete: if loadoutAdmin();
     }
     // Audit trail: append-only, and each entry names its own author.
     match /loadout_movements/{id} {
-      allow read: if isMSPAdmin();
-      allow create: if loadoutTech() && request.resource.data.by == request.auth.token.email.lower();
+      allow read: if loadoutInvRead();
+      allow create: if loadoutTech() && loadoutGateOk('inventory') && request.resource.data.by == request.auth.token.email.lower();
       allow update, delete: if false;
     }
     match /loadout_items/{id} {
-      allow read: if isMSPAdmin();
+      allow read: if loadoutInvRead();
       allow create, delete: if loadoutWriter();
-      allow update: if isMSPAdmin() && loadoutItemUpdate();
+      allow update: if isMSPAdmin() && loadoutItemUpdate() && loadoutGateOk('inventory');
     }
     match /loadout_containers/{id} {
-      allow read: if isMSPAdmin();
+      allow read: if loadoutInvRead();
       allow create, delete: if loadoutWriter();
-      allow update: if isMSPAdmin() && loadoutContainerUpdate();
+      allow update: if isMSPAdmin() && loadoutContainerUpdate() && loadoutGateOk('inventory');
     }
     match /loadout_products/{id} {
-      allow read: if isMSPAdmin();
+      allow read: if loadoutInvRead();
       allow create, delete: if loadoutWriter();
-      allow update: if isMSPAdmin() && loadoutProductUpdate();
+      allow update: if isMSPAdmin() && loadoutProductUpdate() && loadoutGateOk('inventory');
     }
     // 0.18.0 (PLAN 34.1): locations are written by warehouse and admin through
     // the wildcard below; this adds only a tech's label-printed stamp.
     match /loadout_locations/{id} {
-      allow update: if isMSPAdmin() && loadoutRole() == 'tech' && loadoutPrintStamp();
+      allow update: if isMSPAdmin() && loadoutRole() == 'tech' && loadoutGateOk('inventory') && loadoutPrintStamp();
+    }
+    // 0.20.0 (PLAN 36.3): Maps reads the client list and a client's jobs, so
+    // these two are also readable through the Maps gate (the wildcard below
+    // gives them the inventory gate, as every other collection).
+    match /loadout_clients/{id} {
+      allow read: if loadoutMapsReader();
+    }
+    match /loadout_jobs/{id} {
+      allow read: if loadoutMapsReader();
     }
     // Pick tickets (0.2.0; the screens say Job since 0.8.0, the collection
     // keeps its name). Tickets, their lines, clients, jobs, and proposals
@@ -395,7 +486,7 @@ service cloud.firestore {
     // only what a tech's Stage, Pick up, Confirm a delivery, and box cut
     // for a ticket need. The board role is in no list, so it still only reads.
     function loadoutTechOnly(keys) {
-      return isMSPAdmin() && loadoutRole() == 'tech' && loadoutOnly(keys);
+      return isMSPAdmin() && loadoutRole() == 'tech' && loadoutGateOk('inventory') && loadoutOnly(keys);
     }
     match /loadout_tickets/{tid} {
       // status and line counts are rewritten with every line change.
@@ -444,7 +535,7 @@ service cloud.firestore {
           && request.resource.data.qty > resource.data.qty
           && loadoutIsShelf(resource.data.locationId)
           && loadoutReturnCovers(resource.data.qty));
-      allow create: if isMSPAdmin() && loadoutRole() == 'tech'
+      allow create: if isMSPAdmin() && loadoutRole() == 'tech' && loadoutGateOk('inventory')
         && id == request.resource.data.productId + '__' + request.resource.data.locationId
         && request.resource.data.qty > 0
         && ((request.resource.data.keys().hasOnly(['productId', 'productName', 'locationId', 'locationName', 'qty', 'updatedAt'])
@@ -525,7 +616,7 @@ service cloud.firestore {
         || request.resource.data.get('approvedAt', null) != null;
     }
     match /loadout_orders/{oid} {
-      allow read: if isMSPAdmin();
+      allow read: if loadoutInvRead();
       allow create: if loadoutWriter()
         && request.resource.data.get('status', '') == 'draft'
         && (loadoutBoss() || loadoutNoApproval());
@@ -537,7 +628,7 @@ service cloud.firestore {
       // behind, so changing a request's lines takes its approval off in the
       // same batch.
       match /lines/{lid} {
-        allow read: if isMSPAdmin();
+        allow read: if loadoutInvRead();
         allow write: if loadoutWriter()
           && (loadoutBoss()
               || getAfter(/databases/$(database)/documents/loadout_orders/$(oid)).data.get('status', '') != 'draft'
@@ -551,8 +642,13 @@ service cloud.firestore {
     // tech (loadoutTech). Cheap shape checks keep a bad client from writing
     // an item off the page or a chunk that is not bytes. Every create names
     // its own author. The wildcard below leaves these five out, read and write.
+    // 0.20.0 (PLAN 36): reading and writing Maps also need the Maps gate.
     function loadoutMapsReader() {
-      return isMSPAdmin() && loadoutRole() in ['admin', 'manager', 'warehouse', 'tech', 'accounting'];
+      return isMSPAdmin() && loadoutRole() in ['admin', 'manager', 'warehouse', 'tech', 'accounting']
+        && loadoutGateOk('maps');
+    }
+    function loadoutMapsWriter() {
+      return loadoutTech() && loadoutGateOk('maps');
     }
     function loadoutMapsByMe() {
       return request.resource.data.get('createdBy', '') == request.auth.uid;
@@ -572,30 +668,30 @@ service cloud.firestore {
     }
     match /loadout_maps/{id} {
       allow read: if loadoutMapsReader();
-      allow create: if loadoutTech() && loadoutMapsByMe();
-      allow update, delete: if loadoutTech();
+      allow create: if loadoutMapsWriter() && loadoutMapsByMe();
+      allow update, delete: if loadoutMapsWriter();
     }
     match /loadout_map_sheets/{id} {
       allow read: if loadoutMapsReader();
-      allow create: if loadoutTech() && loadoutMapsByMe();
-      allow update, delete: if loadoutTech();
+      allow create: if loadoutMapsWriter() && loadoutMapsByMe();
+      allow update, delete: if loadoutMapsWriter();
     }
     match /loadout_map_items/{id} {
       allow read: if loadoutMapsReader();
-      allow create: if loadoutTech() && loadoutMapsByMe() && loadoutMapItemShape();
-      allow update: if loadoutTech() && loadoutMapItemShape();
-      allow delete: if loadoutTech();
+      allow create: if loadoutMapsWriter() && loadoutMapsByMe() && loadoutMapItemShape();
+      allow update: if loadoutMapsWriter() && loadoutMapItemShape();
+      allow delete: if loadoutMapsWriter();
     }
     match /loadout_map_files/{id} {
       allow read: if loadoutMapsReader();
-      allow create: if loadoutTech() && loadoutMapsByMe();
-      allow update, delete: if loadoutTech();
+      allow create: if loadoutMapsWriter() && loadoutMapsByMe();
+      allow update, delete: if loadoutMapsWriter();
     }
     match /loadout_map_file_chunks/{id} {
       allow read: if loadoutMapsReader();
-      allow create: if loadoutTech() && loadoutMapsByMe() && loadoutMapChunkShape();
-      allow update: if loadoutTech() && loadoutMapChunkShape();
-      allow delete: if loadoutTech();
+      allow create: if loadoutMapsWriter() && loadoutMapsByMe() && loadoutMapChunkShape();
+      allow update: if loadoutMapsWriter() && loadoutMapChunkShape();
+      allow delete: if loadoutMapsWriter();
     }
 
     // Everything else under loadout_* (stock, locations, clients, jobs,
@@ -604,10 +700,13 @@ service cloud.firestore {
     // Techs write none of the order collections; receiving is warehouse and
     // admin. The prefix check keeps this from touching any other
     // tool's collections.
+    // 0.20.0 (PLAN 36): reads here need the inventory gate (loadoutInvRead);
+    // writes already go through loadoutWriter, which carries it.
     match /{coll}/{docId} {
-      allow read: if isMSPAdmin() && coll.matches('loadout_.*')
+      allow read: if coll.matches('loadout_.*')
         && !(coll in ['loadout_maps', 'loadout_map_sheets', 'loadout_map_items',
-                      'loadout_map_files', 'loadout_map_file_chunks']);
+                      'loadout_map_files', 'loadout_map_file_chunks'])
+        && loadoutInvRead();
       allow write: if coll.matches('loadout_.*')
         && !(coll in ['loadout_users', 'loadout_settings', 'loadout_movements',
                       'loadout_items', 'loadout_containers', 'loadout_products',
@@ -620,7 +719,7 @@ service cloud.firestore {
       // {sub=**} also matches zero segments, which would re-match the
       // parent documents and undo the exclusion above.
       match /{subcoll}/{rest=**} {
-        allow read: if isMSPAdmin() && coll.matches('loadout_.*');
+        allow read: if coll.matches('loadout_.*') && loadoutInvRead();
         allow write: if coll.matches('loadout_.*') && coll != 'loadout_orders' && loadoutWriter();
       }
     }
