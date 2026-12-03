@@ -636,13 +636,15 @@ service cloud.firestore {
       }
     }
     // Maps (loadout/maps 0.1.0 beta, PLAN 35): client floor plans with the
-    // installed equipment placed on them. Five flat collections. Read: the
+    // installed equipment placed on them. Six flat collections. Read: the
     // roles that may open Maps (admin, manager, warehouse, tech, accounting;
     // not board, not a paused account). Write: admin, manager, warehouse,
     // tech (loadoutTech). Cheap shape checks keep a bad client from writing
     // an item off the page or a chunk that is not bytes. Every create names
-    // its own author. The wildcard below leaves these five out, read and write.
+    // its own author. The wildcard below leaves these six out, read and write.
     // 0.20.0 (PLAN 36): reading and writing Maps also need the Maps gate.
+    // Maps 0.15.0: loadout_map_activity is the who-changed-what record:
+    // write-once (Maps writers create, nobody updates or deletes), admins read.
     function loadoutMapsReader() {
       return isMSPAdmin() && loadoutRole() in ['admin', 'manager', 'warehouse', 'tech', 'accounting']
         && loadoutGateOk('maps');
@@ -665,6 +667,21 @@ service cloud.firestore {
       let d = request.resource.data;
       return d.get('fileId', null) is string && d.get('index', null) is int
         && d.get('data', null) is bytes;
+    }
+    function loadoutMapActivityShape() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['v', 'app', 'at', 'clientAt', 'by', 'byName', 'kind',
+                               'what', 'mapId', 'client', 'sheetId', 'building',
+                               'floor', 'plan', 'items', 'more'])
+        && d.get('v', null) == 1 && d.get('app', null) == 'maps'
+        && d.get('by', null) == request.auth.uid
+        && d.get('at', null) == request.time
+        && d.get('kind', null) is string && d.kind.size() >= 1 && d.kind.size() <= 24
+        && d.get('what', null) is string && d.what.size() >= 1 && d.what.size() <= 300
+        && d.get('mapId', null) is string && d.mapId.size() <= 200
+        && d.get('byName', null) is string && d.byName.size() <= 120
+        && d.get('clientAt', null) is number
+        && (!('items' in d) || (d.items is list && d.items.size() <= 40));
     }
     match /loadout_maps/{id} {
       allow read: if loadoutMapsReader();
@@ -693,6 +710,11 @@ service cloud.firestore {
       allow update: if loadoutMapsWriter() && loadoutMapChunkShape();
       allow delete: if loadoutMapsWriter();
     }
+    match /loadout_map_activity/{id} {
+      allow read: if loadoutAdmin();
+      allow create: if loadoutMapsWriter() && loadoutMapActivityShape();
+      allow update, delete: if false;
+    }
 
     // Everything else under loadout_* (stock, locations, clients, jobs,
     // proposals, tickets, and shipments): everyone on the domain reads,
@@ -705,14 +727,16 @@ service cloud.firestore {
     match /{coll}/{docId} {
       allow read: if coll.matches('loadout_.*')
         && !(coll in ['loadout_maps', 'loadout_map_sheets', 'loadout_map_items',
-                      'loadout_map_files', 'loadout_map_file_chunks'])
+                      'loadout_map_files', 'loadout_map_file_chunks',
+                      'loadout_map_activity'])
         && loadoutInvRead();
       allow write: if coll.matches('loadout_.*')
         && !(coll in ['loadout_users', 'loadout_settings', 'loadout_movements',
                       'loadout_items', 'loadout_containers', 'loadout_products',
                       'loadout_orders',
                       'loadout_maps', 'loadout_map_sheets', 'loadout_map_items',
-                      'loadout_map_files', 'loadout_map_file_chunks'])
+                      'loadout_map_files', 'loadout_map_file_chunks',
+                      'loadout_map_activity'])
         && loadoutWriter();
       // subcollections (ticket lines; order lines have their own rule
       // above). {rest=**} sits under a named segment because a bare
