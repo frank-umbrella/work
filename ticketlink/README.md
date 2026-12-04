@@ -3,7 +3,9 @@
 A Tampermonkey userscript that adds a small panel to Gmail. The panel lists
 the ticket numbers mentioned in the draft you are writing ("Ticket #2112") and
 turns them into links to those tickets in Spiceworks Cloud Help Desk, with a
-Link all button, an Undo button and an optional link-as-you-type switch.
+Link all button, an Undo button and an optional link-as-you-type switch. The
+panel can be dragged by its header, resized and collapsed, and it remembers
+where it was left.
 
 Live: https://frank-umbrella.github.io/work/ticketlink/ (bench tile under Userscripts, noindex)
 Install: https://frank-umbrella.github.io/work/ticketlink/ticketlink.user.js
@@ -53,12 +55,29 @@ Checked on 2026-12-04:
 - In Spiceworks: a closed ticket opened through the "open" list address, which
   is what shows the list name in the address does not matter.
 
-Not yet verified: a real Tampermonkey install, the script running inside
-Gmail itself (panel position, Gmail's editor, replies with quoted text, the
-link surviving Send), the "all" address loaded by the script's author (it was
-supplied by the user), and a ticket in the waiting state.
+- 0.2.0, same test page, with real mouse input: dragging the panel by its
+  header, resizing it from the corner, collapsing and expanding it, and all
+  three coming back after a reload. Link all and Undo still worked and the
+  cursor stayed in the editable area when the buttons were clicked.
+
+0.1.0 was installed with Tampermonkey and reported working in Gmail by the
+user.
+
+Not yet verified: 0.2.0 inside Gmail itself (the new panel shell, replies
+with quoted text, the link surviving Send), the "all" address loaded by the
+script's author (it was supplied by the user), and a ticket in the waiting
+state.
 
 ## Changelog
+
+### 0.2.0 - 2026-12-04
+
+The panel now follows the same standard as the other Work Hub userscripts. It
+can be dragged by its header, resized from its corner and collapsed, and it
+remembers its place, size and collapsed state. Before, it was fixed at the
+bottom left and could sit on top of things in Gmail. It also takes on the
+shared look, and the auto-link switch is now saved with the panel settings, so
+it starts switched off again after this update.
 
 ### 0.1.0 - 2026-12-04
 
