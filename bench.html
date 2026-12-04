@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Work Hub v0.9.3</title>
+<title>Work Hub v0.9.4</title>
 <meta name="description" content="Internal tools, client guides, and bookmarks for the Umbrella Automation team.">
 <meta name="robots" content="noindex, nofollow">
-<meta name="version" content="0.9.3">
+<meta name="version" content="0.9.4">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="hub.css">
 </head>
@@ -31,8 +31,8 @@
   <div class="cols">
 
     <!-- ========== Client-facing ========== -->
-    <section class="section">
-      <div class="section-head"><h2>Client-facing</h2><span class="count">6</span></div>
+    <section class="section" data-key="client">
+      <button class="section-head" type="button" aria-expanded="true"><span class="caret" aria-hidden="true"></span><h2>Client-facing</h2><span class="count">6</span></button>
       <div class="grid">
 
         <a class="card" href="logmein/index.html">
@@ -99,8 +99,8 @@
     </section>
 
     <!-- ========== Apps ========== -->
-    <section class="section">
-      <div class="section-head"><h2>Apps</h2><span class="count">3</span></div>
+    <section class="section" data-key="apps">
+      <button class="section-head" type="button" aria-expanded="true"><span class="caret" aria-hidden="true"></span><h2>Apps</h2><span class="count">5</span></button>
       <div class="grid">
 
         <a class="card" href="incidents/index.html">
@@ -133,12 +133,32 @@
           </div>
         </a>
 
+        <a class="card" href="https://devriz.umbrellaautomation.com/loadout/">
+          <div class="preview"><img class="og" src="loadout/og-image.png" loading="lazy" alt="" width="1200" height="630"></div>
+          <div class="meta">
+            <div class="meta-tag">Inventory <span class="gate">Sign-in</span></div>
+            <h3>Loadout</h3>
+            <p>Shelf counts, wire boxes, pick tickets, and who has which unit. Hosted on devriz.</p>
+            <span class="open">Open</span>
+          </div>
+        </a>
+
+        <a class="card" href="https://devriz.umbrellaautomation.com/loadout/maps/">
+          <div class="preview"><img class="og" src="maps/og-image.png" loading="lazy" alt="" width="1200" height="630"></div>
+          <div class="meta">
+            <div class="meta-tag">Floor plans <span class="gate">Sign-in</span></div>
+            <h3>Maps</h3>
+            <p>Floor-plan equipment mapping: buildings, racks, APs, and device pulls. Hosted on devriz.</p>
+            <span class="open">Open</span>
+          </div>
+        </a>
+
       </div>
     </section>
 
     <!-- ========== Diagnostics ========== -->
-    <section class="section">
-      <div class="section-head"><h2>Diagnostics</h2><span class="count">3</span></div>
+    <section class="section" data-key="diagnostics">
+      <button class="section-head" type="button" aria-expanded="true"><span class="caret" aria-hidden="true"></span><h2>Diagnostics</h2><span class="count">3</span></button>
       <div class="grid">
 
         <a class="card" href="spf/index.html">
@@ -175,8 +195,8 @@
     </section>
 
     <!-- ========== Reference ========== -->
-    <section class="section">
-      <div class="section-head"><h2>Reference</h2><span class="count">4</span></div>
+    <section class="section" data-key="reference">
+      <button class="section-head" type="button" aria-expanded="true"><span class="caret" aria-hidden="true"></span><h2>Reference</h2><span class="count">4</span></button>
       <div class="grid">
 
         <a class="card" href="sop/index.html">
@@ -223,8 +243,8 @@
     </section>
 
     <!-- ========== Userscripts ========== -->
-    <section class="section">
-      <div class="section-head"><h2>Userscripts</h2><span class="count">3</span></div>
+    <section class="section" data-key="userscripts">
+      <button class="section-head" type="button" aria-expanded="true"><span class="caret" aria-hidden="true"></span><h2>Userscripts</h2><span class="count">3</span></button>
       <div class="grid">
 
         <a class="card" href="ticketlink/index.html">
@@ -282,7 +302,7 @@
 </main>
 
 <footer class="page">
-  <p>Work hub <span class="version">v0.9.3</span> &middot; internal &middot; add tiles by dropping new folders alongside this page.</p>
+  <p>Work hub <span class="version">v0.9.4</span> &middot; internal &middot; add tiles by dropping new folders alongside this page.</p>
 </footer>
 
 <script>
@@ -310,6 +330,27 @@
         .forEach(({ c }) => grid.appendChild(c));
     });
   }
+
+  // Collapsible sections, remembered per viewer.
+  const COLLAPSE_KEY = 'workhub.collapsed.v1';
+  const collapsed = (() => {
+    try { return new Set(JSON.parse(localStorage.getItem(COLLAPSE_KEY)) || []); } catch { return new Set(); }
+  })();
+  document.querySelectorAll('.section').forEach(sec => {
+    const key = sec.dataset.key;
+    const head = sec.querySelector('.section-head');
+    if (!head) return;
+    if (key && collapsed.has(key)) sec.classList.add('collapsed');
+    head.setAttribute('aria-expanded', String(!sec.classList.contains('collapsed')));
+    head.addEventListener('click', () => {
+      const nowCollapsed = sec.classList.toggle('collapsed');
+      head.setAttribute('aria-expanded', String(!nowCollapsed));
+      if (key) {
+        if (nowCollapsed) collapsed.add(key); else collapsed.delete(key);
+        try { localStorage.setItem(COLLAPSE_KEY, JSON.stringify([...collapsed])); } catch {}
+      }
+    });
+  });
 
   const toggleBtn = document.getElementById('reorderToggleBtn');
   const resetBtn = document.getElementById('resetOrderBtn');
