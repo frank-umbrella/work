@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Work Hub v0.9.7</title>
+<title>Work Hub v0.9.8</title>
 <meta name="description" content="Internal tools, client guides, and bookmarks for the Umbrella Automation team.">
 <meta name="robots" content="noindex, nofollow">
-<meta name="version" content="0.9.7">
+<meta name="version" content="0.9.8">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="hub.css">
 </head>
@@ -28,10 +28,20 @@
 
 <main>
   <div class="layout">
+  <nav class="sectnav" aria-label="Jump to section">
+    <h2>Sections</h2>
+    <ul>
+      <li><a href="#client" data-target="client">Client-facing</a></li>
+      <li><a href="#apps" data-target="apps">Apps</a></li>
+      <li><a href="#diagnostics" data-target="diagnostics">Diagnostics</a></li>
+      <li><a href="#reference" data-target="reference">Reference</a></li>
+      <li><a href="#userscripts" data-target="userscripts">Userscripts</a></li>
+    </ul>
+  </nav>
   <div class="cols">
 
     <!-- ========== Client-facing ========== -->
-    <section class="section" data-key="client">
+    <section class="section" id="client" data-key="client">
       <button class="section-head" type="button" aria-expanded="true"><span class="caret" aria-hidden="true"></span><h2>Client-facing</h2><span class="count">6</span></button>
       <div class="grid">
 
@@ -99,7 +109,7 @@
     </section>
 
     <!-- ========== Apps ========== -->
-    <section class="section" data-key="apps">
+    <section class="section" id="apps" data-key="apps">
       <button class="section-head" type="button" aria-expanded="true"><span class="caret" aria-hidden="true"></span><h2>Apps</h2><span class="count">5</span></button>
       <div class="grid">
 
@@ -157,7 +167,7 @@
     </section>
 
     <!-- ========== Diagnostics ========== -->
-    <section class="section" data-key="diagnostics">
+    <section class="section" id="diagnostics" data-key="diagnostics">
       <button class="section-head" type="button" aria-expanded="true"><span class="caret" aria-hidden="true"></span><h2>Diagnostics</h2><span class="count">3</span></button>
       <div class="grid">
 
@@ -195,7 +205,7 @@
     </section>
 
     <!-- ========== Reference ========== -->
-    <section class="section" data-key="reference">
+    <section class="section" id="reference" data-key="reference">
       <button class="section-head" type="button" aria-expanded="true"><span class="caret" aria-hidden="true"></span><h2>Reference</h2><span class="count">4</span></button>
       <div class="grid">
 
@@ -243,7 +253,7 @@
     </section>
 
     <!-- ========== Userscripts ========== -->
-    <section class="section" data-key="userscripts">
+    <section class="section" id="userscripts" data-key="userscripts">
       <button class="section-head" type="button" aria-expanded="true"><span class="caret" aria-hidden="true"></span><h2>Userscripts</h2><span class="count">4</span></button>
       <div class="grid">
 
@@ -312,7 +322,7 @@
 </main>
 
 <footer class="page">
-  <p>Work hub <span class="version">v0.9.7</span> &middot; internal &middot; add tiles by dropping new folders alongside this page.</p>
+  <p>Work hub <span class="version">v0.9.8</span> &middot; internal &middot; add tiles by dropping new folders alongside this page.</p>
 </footer>
 
 <script>
@@ -361,6 +371,34 @@
       }
     });
   });
+
+  // Left section nav: expand the target if collapsed, then the #anchor scrolls to it; highlight the section in view.
+  const sectNav = document.querySelector('.sectnav');
+  if (sectNav) {
+    const navLinks = [...sectNav.querySelectorAll('a[data-target]')];
+    navLinks.forEach(a => {
+      a.addEventListener('click', () => {
+        const sec = document.querySelector('.section[data-key="' + a.dataset.target + '"]');
+        if (sec && sec.classList.contains('collapsed')) {
+          sec.classList.remove('collapsed');
+          const h = sec.querySelector('.section-head');
+          if (h) h.setAttribute('aria-expanded', 'true');
+          collapsed.delete(a.dataset.target);
+          try { localStorage.setItem(COLLAPSE_KEY, JSON.stringify([...collapsed])); } catch {}
+        }
+      });
+    });
+    if ('IntersectionObserver' in window) {
+      const spy = new IntersectionObserver(entries => {
+        entries.forEach(e => {
+          if (e.isIntersecting) {
+            navLinks.forEach(l => l.classList.toggle('active', l.dataset.target === e.target.dataset.key));
+          }
+        });
+      }, { rootMargin: '-8% 0px -82% 0px', threshold: 0 });
+      document.querySelectorAll('.section').forEach(s => spy.observe(s));
+    }
+  }
 
   const toggleBtn = document.getElementById('reorderToggleBtn');
   const resetBtn = document.getElementById('resetOrderBtn');
