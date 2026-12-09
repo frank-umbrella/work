@@ -469,6 +469,51 @@ service cloud.firestore {
       allow create, update: if loadoutAdmin() && loadoutGateShape();
       allow delete: if loadoutAdmin();
     }
+    // ---- CRM (devriz /crm/, CRM 0.2.0). Source: devriz crm/crm.rules. ----
+    // signed in on the company domain, on the roster, not paused, and either an
+    // admin, or their own CRM switch is on, or (no own switch) the Onboarding
+    // default for crm is on. A missing default reads as off.
+    function crmOpen() {
+      let r = loadoutRole();
+      let me = /databases/$(database)/documents/loadout_users/$(request.auth.uid);
+      let g = /databases/$(database)/documents/loadout_settings/gate;
+      return isMSPAdmin() && exists(me) && r != 'none'
+        && (r == 'admin'
+            || get(me).data.get('apps', {}).get('crm', exists(g) ? get(g).data.get('crm', false) : false) == true);
+    }
+    function crmAdmin() {
+      return isMSPAdmin() && loadoutRole() == 'admin';
+    }
+    function crmStamped() {
+      return request.resource.data.get('updatedBy', '') == request.auth.token.email.lower()
+        && request.resource.data.get('updatedAt', null) == request.time;
+    }
+
+    // access groups: everyone with the CRM reads them (names and colours only);
+    // only admins add or change one. The six starting groups are written by the
+    // first admin to open the CRM, without the stamp.
+    match /crm_groups/{key} {
+      allow read: if crmOpen();
+      allow create, update: if crmAdmin()
+        && key.matches('^[a-z0-9-]{1,30}$')
+        && request.resource.data.keys().hasOnly(['name', 'color', 'order', 'updatedAt', 'updatedBy'])
+        && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 40
+        && request.resource.data.color is string && request.resource.data.color.matches('^#[0-9a-f]{6}$')
+        && request.resource.data.order is int;
+      allow delete: if false;
+    }
+
+    // who holds which group: one entry per person, keyed by uid. A person reads
+    // only their own; admins read and write all of them. Admins are not listed
+    // here: they hold every group by role.
+    match /crm_members/{uid} {
+      allow read: if crmAdmin() || (crmOpen() && request.auth.uid == uid);
+      allow create, update: if crmAdmin() && crmStamped()
+        && request.resource.data.keys().hasOnly(['groups', 'email', 'name', 'updatedAt', 'updatedBy'])
+        && request.resource.data.groups is list && request.resource.data.groups.size() <= 30;
+      allow delete: if crmAdmin();
+    }
+
     // Audit trail: append-only, and each entry names its own author.
     match /loadout_movements/{id} {
       allow read: if loadoutInvRead();
