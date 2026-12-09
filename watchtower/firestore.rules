@@ -291,10 +291,27 @@ service cloud.firestore {
     // loadoutRole() reads one document. exists() and get() on the same
     // path count once toward the per-request lookup limit, and every rule
     // below calls loadoutRole() once (the update rules bind it with let).
+    // Access Portal 0.3.0 (PLAN 36.16): Sign out everywhere. An admin stamps
+    // signOutAt on a person's entry; a sign-in from before that stamp (the
+    // token's auth_time, in seconds, not after it) counts as 'none', the
+    // paused value, so every loadout_* and Maps rule refuses it without an
+    // extra lookup. Signing in again gives a newer auth_time, so the person is
+    // back at once; role and switches are untouched. The own-entry read below
+    // does not use loadoutRole(), so the apps can still read the stamp.
+    function loadoutFresh(d) {
+      return !(d.get('signOutAt', null) is timestamp)
+        || request.auth.token.auth_time * 1000 > d.signOutAt.toMillis();
+    }
     function loadoutRole() {
       let path = /databases/$(database)/documents/loadout_users/$(request.auth.uid);
       return !exists(path) ? 'tech'
-        : (get(path).data.get('active', true) == true ? get(path).data.get('role', 'tech') : 'none');
+        : (get(path).data.get('active', true) == true && loadoutFresh(get(path).data) ? get(path).data.get('role', 'tech') : 'none');
+    }
+    // the same test for the owner's backupsOwner() path on the roster, which
+    // does not go through loadoutRole(); same path, so it counts once
+    function loadoutSignInFresh() {
+      let path = /databases/$(database)/documents/loadout_users/$(request.auth.uid);
+      return !exists(path) || loadoutFresh(get(path).data);
     }
     // Loadout 0.20.0 (PLAN 36): who can open each app on the site. A person's
     // roster entry may carry apps: { inventory: bool, maps: bool, ... } (their
@@ -416,20 +433,27 @@ service cloud.firestore {
         || (before.get('role', 'tech') != 'admin' && after.get('role', 'tech') != 'admin'
             && before.get('email', '') != backupsOwnerEmail() && after.get('email', '') != backupsOwnerEmail());
     }
+    // Access Portal 0.3.0 (PLAN 36.16): signOutAt, signOutBy and signOutByName
+    // are written only by an admin (the admin paths below, so 36.10 holds: an
+    // admin's entry only by the owner). A self-created entry may not carry
+    // them, and the lastSeen / name self-update leaves them alone and is
+    // refused to a stale sign-in, so "Signed out" on the Access Portal stays
+    // until the person has really signed in again. A stale owner loses the
+    // backupsOwner() path too until they sign in again.
     match /loadout_users/{uid} {
       allow read: if loadoutInvRead() || (isMSPAdmin() && request.auth.uid == uid);
       allow create: if (loadoutAdmin() && loadoutPeopleOk({}, request.resource.data))
         || (isMSPAdmin() && request.auth.uid == uid
             && request.resource.data.email == request.auth.token.email.lower()
-            && !request.resource.data.keys().hasAny(['apps'])
+            && !request.resource.data.keys().hasAny(['apps', 'signOutAt', 'signOutBy', 'signOutByName'])
             && (request.resource.data.role == 'tech'
                 || (request.resource.data.role == 'admin' && backupsOwner())));
       // backupsOwner() as well as loadoutAdmin(): Maps creates a missing entry
       // as tech (it does not know the owner), so an owner whose entry was made
       // by Maps can still set their own role back to admin.
       allow update: if isMSPAdmin()
-        && ((request.auth.uid == uid && loadoutOnly(['lastSeen', 'name']))
-            || ((loadoutAdmin() || backupsOwner()) && loadoutPeopleOk(resource.data, request.resource.data)));
+        && ((request.auth.uid == uid && loadoutOnly(['lastSeen', 'name']) && loadoutFresh(resource.data))
+            || ((loadoutAdmin() || (backupsOwner() && loadoutSignInFresh())) && loadoutPeopleOk(resource.data, request.resource.data)));
       allow delete: if loadoutAdmin() && loadoutPeopleOk(resource.data, {});
     }
     // 0.19.0: a manager writes every settings doc but general, which has
