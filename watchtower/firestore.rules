@@ -48,9 +48,11 @@ service cloud.firestore {
 
     // -------- Backup Audits (work/backups) helpers --------
     // The Backup Audits tool shares THIS project's login (watchtower-6fbe1)
-    // and keeps its data in /backup_* collections below. Every signed-in
-    // @umbrellaautomation.com employee can read and submit audits, but the
-    // Activity log is restricted to an owner-managed allowlist.
+    // and keeps its data in /backup_* collections below. Until 0.9.0 every
+    // signed-in @umbrellaautomation.com employee could read and submit
+    // audits; since 0.9.0 (Access Portal 0.4.2, Loadout PLAN 36.19) that also
+    // needs the person's Backup Audits switch (backupsOpen() below). The
+    // Activity log is still restricted to an owner-managed allowlist.
     // Loadout 0.20.0 also uses the owner (only the owner changes admins), so
     // the address lives in one function both read.
     function backupsOwnerEmail() {
@@ -72,6 +74,30 @@ service cloud.firestore {
     function isBackupsActivityViewer() {
       return backupsOwner()
         || (isMSPAdmin() && request.auth.token.email.lower() in backupsViewerEmails());
+    }
+    // 0.9.0 (PLAN 36.19): who can open Backup Audits, set on the Access Portal
+    // with the key 'backups'. The owner always (even with no roster entry, so
+    // the owner can never be locked out); an admin always; a paused account,
+    // or a sign-in from before an admin's Sign out everywhere ('none' from
+    // loadoutRole()), never; anyone else by their own switch (apps.backups on
+    // their roster entry) or, with no switch of their own, the default in
+    // loadout_settings/gate. Unlike Loadout and Maps (loadoutGateOk, where a
+    // missing key means on), a missing backups key or no gate doc means OFF:
+    // the app starts closed to everyone but admins until one turns it on.
+    // A person with no roster entry counts as tech, so they follow the default.
+    // Lookups: none for the owner; otherwise the person's entry (exists() and
+    // get() on one path count once) and the gate doc, so two per request, and
+    // three on the Activity read, which also reads the viewer list.
+    function backupsGateOk() {
+      let r = loadoutRole();
+      let me = /databases/$(database)/documents/loadout_users/$(request.auth.uid);
+      let g = /databases/$(database)/documents/loadout_settings/gate;
+      let own = exists(me) ? get(me).data.get('apps', {}) : {};
+      return r == 'admin'
+        || (r != 'none' && own.get('backups', exists(g) ? get(g).data.get('backups', false) : false) == true);
+    }
+    function backupsOpen() {
+      return isMSPAdmin() && (backupsOwner() || backupsGateOk());
     }
 
     // -------- /users/{uid} --------
@@ -218,12 +244,13 @@ service cloud.firestore {
 
     // -------- /backup_audits/{auditId} --------
     // One doc per audited server/workstation. Mirrors the Excel "Data"
-    // sheet. Any signed-in @umbrellaautomation.com employee can read every
-    // audit and create/edit/delete them (the tool is collaborative; edits
-    // are captured in /backup_activity below).
+    // sheet. Any signed-in @umbrellaautomation.com employee for whom Backup
+    // Audits is open (backupsOpen(), 0.9.0) can read every audit and
+    // create/edit/delete them (the tool is collaborative; edits are captured
+    // in /backup_activity below).
     match /backup_audits/{auditId} {
-      allow get, list: if isMSPAdmin();
-      allow create, update, delete: if isMSPAdmin();
+      allow get, list: if backupsOpen();
+      allow create, update, delete: if backupsOpen();
     }
 
     // -------- /backup_activity/{eventId} --------
@@ -233,9 +260,12 @@ service cloud.firestore {
     // dashboard can log its own actions on save/delete. Update/delete is
     // owner-only (cleanup). The digest worker reads via service account,
     // which bypasses these rules.
+    // 0.9.0: read and create also need backupsOpen(), so an allowlisted
+    // viewer whose Backup Audits is switched off stops reading the log too.
+    // The owner passes both without a lookup.
     match /backup_activity/{eventId} {
-      allow get, list: if isBackupsActivityViewer();
-      allow create: if isMSPAdmin();
+      allow get, list: if isBackupsActivityViewer() && backupsOpen();
+      allow create: if backupsOpen();
       allow update, delete: if backupsOwner();
     }
 
@@ -243,8 +273,9 @@ service cloud.firestore {
     // Currently only /backup_settings/activity_viewers = { emails: [...] }.
     // Readable by any admin (the dashboard needs the list to know whether
     // to show the Activity tab), but only the owner can change it.
+    // 0.9.0: reading it also needs backupsOpen(); the owner-only write stays.
     match /backup_settings/{key} {
-      allow get, list: if isMSPAdmin();
+      allow get, list: if backupsOpen();
       allow create, update, delete: if backupsOwner();
     }
 

@@ -46,7 +46,12 @@ Live: <https://frank-umbrella.github.io/work/backups/>
 
 ## Access control
 
-- Any verified `@umbrellaautomation.com` user can read and submit audits.
+- Since v0.9.0, a verified `@umbrellaautomation.com` user can read and submit
+  audits only when Backup Audits is switched on for them on the **Access
+  Portal** (`/access/` on the Loadout site, key `backups`): their own switch,
+  or the Onboarding default when they have none. No default saved means off.
+  The owner and admins always get in; a paused account never does. The rules
+  (`backupsOpen()` in `../watchtower/firestore.rules`) enforce the same test.
 - The **Activity** tab is gated: `frank@umbrellaautomation.com` (owner) always
   sees it and is the only one who can add/remove other viewers via **Settings**.
 - Passwords entered in the Advanced section are masked in the table and detail
@@ -66,6 +71,21 @@ Pages. Two server-side pieces are deployed separately:
 2. **Digest worker**: see `worker/README.md`.
 
 ## Changelog
+
+### v0.9.0 - 2026-12-09
+Backup Audits now follows the **Access Portal**, like Loadout and Maps, so
+the owner decides who can open it instead of everyone on the domain. It
+starts **off** for everyone except the owner and admins; turn it on per
+person, or for everyone at once with the Onboarding default.
+- Signing in adds you to the Access Portal's list if you are not on it yet,
+  so an admin can find you and switch you on.
+- When it is off for you, you see a short card that says so, with a Sign out
+  button. No audit data loads.
+- A switch flipped by an admin opens or closes the app right away, no reload.
+- A paused account sees a "paused" card. After an admin uses **Sign out
+  everywhere**, you are signed out and asked to sign in again.
+- If the access check cannot reach the server, the app stays closed and asks
+  you to check the connection and reload.
 
 ### v0.8.1 — 2026-11-23
 Added **Veeam ClientId** and **Veeam JobId** fields (new columns in the audit

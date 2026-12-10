@@ -87,7 +87,8 @@
   button { font-family: inherit; }
 
   /* ---------- sign-in ---------- */
-  #signin {
+  /* #access: the access check and the "off for your account" card (0.9.0) */
+  #signin, #access {
     display: none; position: fixed; inset: 0; z-index: 50;
     align-items: center; justify-content: center; padding: 24px;
     background: radial-gradient(900px 500px at 50% -10%, #16202b, var(--bg));
@@ -422,6 +423,21 @@
   </div>
 </div>
 
+<!-- ============ ACCESS (0.9.0): checking, off for you, paused, could not check ============ -->
+<div id="access">
+  <div class="signin-card">
+    <svg class="mark" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
+      <rect width="32" height="32" rx="7" fill="#1f9d8f"/>
+      <path d="M16 6l8 3v6c0 5-3.4 8.6-8 11-4.6-2.4-8-6-8-11V9z" fill="none" stroke="#eafffb" stroke-width="2" stroke-linejoin="round"/>
+      <path d="M12 16l3 3 5-6" fill="none" stroke="#eafffb" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <h1>Backup Audits</h1>
+    <p class="sub" id="accessMsg" role="status">Checking your access...</p>
+    <button class="btn" id="accessOut" title="Signs this account out on this device">Sign out</button>
+    <div class="domain" id="accessWho">Signed in as <code id="accessEmail"></code></div>
+  </div>
+</div>
+
 <!-- ============ APP ============ -->
 <div id="app" hidden>
   <header class="topbar">
@@ -591,7 +607,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/12.13.0/fireba
 import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.13.0/firebase-auth.js";
 import {
   getFirestore, collection, doc, onSnapshot, query, orderBy, limit,
-  addDoc, setDoc, updateDoc, deleteDoc, getDoc, serverTimestamp
+  addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocFromServer, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/12.13.0/firebase-firestore.js";
 
 // ---------------------------------------------------------------
@@ -611,7 +627,7 @@ const firebaseConfig = {
   appId:             "1:637038228926:web:e8a793889c70162f0935ef"
 };
 
-const APP_VERSION    = "0.8.1";
+const APP_VERSION    = "0.9.0";
 const ALLOWED_DOMAIN = "umbrellaautomation.com";
 const OWNER_EMAIL    = "frank@umbrellaautomation.com";
 
@@ -878,11 +894,71 @@ $("#signinBtn").addEventListener("click", async () => {
   }
 });
 $("#signoutBtn").addEventListener("click", () => signOut(auth));
+$("#accessOut").addEventListener("click", () => signOut(auth));
+
+// ---------------------------------------------------------------
+// ACCESS (0.9.0, Loadout PLAN 36.19). Who can open Backup Audits is set on
+// the Access Portal (/access/) under the key "backups", the same way as
+// Loadout and Maps: the person's own switch (apps.backups on their roster
+// entry, loadout_users/{uid}), else the default in loadout_settings/gate.
+// Unlike Loadout and Maps, a missing default means OFF. The owner and admins
+// always get in; a paused account (active false) never. The Firestore rules
+// run the same test (backupsOpen in watchtower/firestore.rules) and refuse
+// the audit data anyway; this side decides what to show. Both docs are
+// watched while the page is open, so a switch an admin flips opens or
+// closes the app without a reload. A failed check never lets anyone in
+// (the owner aside, whom the rules always let in).
+// ---------------------------------------------------------------
+const ACC = { run: 0, authSec: 0, me: null, gate: null, unsubs: [], started: false };
+// no entry counts as tech, active false as paused ('none'), as in the rules
+const roleOf = d => !d ? "tech" : d.active === false ? "none" : (d.role || "tech");
+function backupsOpenFor(me, gate) {
+  if (state.isOwner) return true;
+  const role = roleOf(me);
+  if (role === "admin") return true;
+  if (role === "none") return false;
+  if (me && me.apps && typeof me.apps === "object" && "backups" in me.apps) return me.apps.backups === true;
+  return !!(gate && gate.backups === true);
+}
+// Sign out everywhere (Access Portal 0.3.0): an admin stamps signOutAt on the
+// person's entry; a sign-in whose auth_time (seconds) is not after it is stale.
+function isStale(me) {
+  const at = me && me.signOutAt, ms = at && typeof at.toMillis === "function" ? at.toMillis() : 0;
+  return !!ms && ACC.authSec > 0 && ACC.authSec * 1000 <= ms;
+}
+function stopAccess() {
+  ACC.run++;
+  ACC.unsubs.forEach(u => { try { u(); } catch (e) {} });
+  ACC.unsubs = []; ACC.me = null; ACC.gate = null; ACC.authSec = 0;
+}
+function showAccess(msg) {
+  $("#accessMsg").textContent = msg;
+  $("#accessEmail").textContent = state.user ? state.user.email : "";
+  $("#accessWho").hidden = !state.user;
+  $("#signin").style.display = "none";
+  $("#app").hidden = true;
+  $("#access").style.display = "flex";
+}
+async function signOutStale(user) {
+  if (auth.currentUser !== user) return;
+  stopAccess();
+  try { await signOut(auth); } catch (e) {}
+  $("#signinErr").textContent = "An admin signed you out. Sign in again.";
+  $("#signinErr").hidden = false;
+}
+function decideAccess() {
+  if (backupsOpenFor(ACC.me, ACC.gate)) { if (!ACC.started) startApp(); return; }
+  if (ACC.started) stopApp();
+  showAccess(roleOf(ACC.me) === "none" ? "This account is paused. Ask an admin."
+    : "Backup Audits is off for your account. Ask an admin to turn it on.");
+}
 
 onAuthStateChanged(auth, async (user) => {
+  stopAccess();
   if (!user) {
     state.user = null;
-    teardown();
+    if (ACC.started) stopApp(); else teardown();
+    $("#access").style.display = "none";
     $("#signin").style.display = "flex";
     $("#app").hidden = true;
     return;
@@ -894,13 +970,65 @@ onAuthStateChanged(auth, async (user) => {
     $("#signinErr").hidden = false;
     return;
   }
+  if (ACC.started) stopApp();
   state.user = { uid: user.uid, email, name: user.displayName || email };
   state.isOwner = email === OWNER_EMAIL;
+  showAccess("Checking your access...");
 
+  // 0.9.0: the person's roster entry and the access default, read from the
+  // server. Nothing of the audit data loads until they say yes.
+  const run = ACC.run;
+  const live = () => run === ACC.run && auth.currentUser === user;
+  try { ACC.authSec = Number((await user.getIdTokenResult()).claims.auth_time) || 0; } catch (e) { ACC.authSec = 0; }
+  if (!live()) return;
+  const meRef = doc(db, "loadout_users", user.uid), gateRef = doc(db, "loadout_settings", "gate");
+  let meSnap = null, gateSnap = null;
+  try {
+    [meSnap, gateSnap] = await Promise.all([getDocFromServer(meRef), getDocFromServer(gateRef)]);
+  } catch (e) {
+    if (!live()) return;
+    console.warn("Backups: could not check access.", e);
+    if (!state.isOwner) { showAccess("Could not check your access. Check the connection and reload."); return; }
+    meSnap = gateSnap = null;   // the owner goes on; the watchers below fill in when they can
+  }
+  if (!live()) return;
+  if (meSnap) {
+    ACC.me = meSnap.exists() ? meSnap.data() : null;
+    ACC.gate = gateSnap.exists() ? gateSnap.data() : null;
+    // stale since an admin's Sign out everywhere: out before anything is written (the rules refuse it anyway)
+    if (isStale(ACC.me)) { await signOutStale(user); return; }
+    // As Maps does it: a missing entry (the server just said so) is written as
+    // tech, confirmed false, no apps, so the person appears on the Access
+    // Portal and an admin can turn Backup Audits on for them. A present one
+    // only gets lastSeen and name refreshed. Failures are quiet.
+    const name = user.displayName || email.split("@")[0];
+    if (meSnap.exists()) updateDoc(meRef, { lastSeen: serverTimestamp(), name }).catch(e => console.warn("Backups: could not update lastSeen.", e));
+    else setDoc(meRef, { email, name, role: "tech", active: true, confirmed: false, addedBy: "self-sign-in", addedAt: serverTimestamp(), lastSeen: serverTimestamp() })
+      .catch(e => console.warn("Backups: could not add you to the roster.", e));
+  }
+  // single-doc listeners: a switch flipped while the page is open takes effect at once.
+  // A "missing" answer from the local cache only says nothing is cached, so it is skipped.
+  const watch = (ref, set, what) => ACC.unsubs.push(onSnapshot(ref, s => {
+    if (!live() || (!s.exists() && s.metadata.fromCache)) return;
+    set(s.exists() ? s.data() : null);
+    if (isStale(ACC.me)) { signOutStale(user); return; }
+    decideAccess();
+  }, e => console.warn("Backups: could not watch " + what + ".", e)));
+  watch(meRef, d => { ACC.me = d; }, "your access");
+  watch(gateRef, d => { ACC.gate = d; }, "the access default");
+  decideAccess();
+});
+
+// open the app for the signed-in person (the access check said yes)
+function startApp() {
+  ACC.started = true;
+  const user = auth.currentUser;
+  $("#access").style.display = "none";
   $("#signin").style.display = "none";
   $("#app").hidden = false;
-  $("#userEmail").textContent = email;
-  if (user.photoURL) $("#userAvatar").src = user.photoURL; else $("#userAvatar").style.display = "none";
+  $("#userEmail").textContent = state.user.email;
+  if (user && user.photoURL) { $("#userAvatar").src = user.photoURL; $("#userAvatar").style.display = ""; }
+  else $("#userAvatar").style.display = "none";
 
   $("#tabSettings").hidden = !state.isOwner;   // only owner manages viewers
 
@@ -910,8 +1038,22 @@ onAuthStateChanged(auth, async (user) => {
   buildAuditorFilter();
   subscribeAudits();
   subscribeViewers();   // determines Activity visibility (+ subscribes activity if allowed)
-  loadUserPrefs(user.uid);  // then reconcile from the signed-in profile (cross-device)
-});
+  loadUserPrefs(state.user.uid);  // then reconcile from the signed-in profile (cross-device)
+}
+// close it again (switched off, paused, or signed out): every listener stops
+// and the audit data leaves the page
+function stopApp() {
+  ACC.started = false;
+  teardown();
+  $$(".overlay").forEach(o => o.hidden = true);
+  state.audits = []; state.activity = []; state.viewers = []; state.isViewer = false;
+  renderStats(); renderTable(); renderClients(); renderActivity();
+  $("#viewerList").innerHTML = "";
+  $("#tabActivity").hidden = true;
+  $("#tabSettings").hidden = true;
+  switchTab("dashboard");
+  $("#app").hidden = true;
+}
 
 // Per-user preferences saved to /backup_users/{uid}: visible columns + theme.
 // localStorage paints instantly on load; this overrides with the account's
@@ -968,6 +1110,9 @@ function subscribeAudits() {
     renderTable();
     renderClients();
   }, err => {
+    // 0.9.0: refused (Backup Audits switched off for this person): the access
+    // watchers close the app, so there is nothing to fall back to.
+    if (err && err.code === "permission-denied") { console.warn("audits subscribe refused:", err); return; }
     // orderBy may fail on docs missing auditDate; fall back to unordered.
     console.warn("audits ordered subscribe failed, falling back:", err);
     unsubAudits = onSnapshot(collection(db, "backup_audits"), s => {
