@@ -426,20 +426,27 @@
      Bell-with-slash glyph + duration label, all on one line. The glyph
      reuses the same min-width trick as the theme toggle so different
      buttons in the row don't render at slightly different widths. */
+  /* Lucide icons (v0.14.172): see ICONS / icon() in the script. The
+     icon sits on the text baseline; the negative block margins stop a
+     16px icon from growing a 12-13px line box, so rows and buttons
+     keep their height. i[data-icon] is the static-HTML placeholder,
+     sized like the icon until hydrateIcons() swaps it. */
+  .ico { display: inline-block; flex-shrink: 0; vertical-align: -0.2em; margin-top: -0.25em; margin-bottom: -0.25em; }
+  i[data-icon] { display: inline-block; width: 1em; height: 1em; }
+  #downloadInstallerLink .dl-ico { display: none; }
+  .chip-ico { display: inline-flex; line-height: 1; }
+  .chip-ico .ico { margin: 0; }
   .snooze-chip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 9px; font-variant-numeric: tabular-nums; }
-  .snooze-chip .snooze-ico { font-size: 12px; line-height: 1; }
-  /* Appearance toggles in the header userbar -- compact, glyph-only.
+  .snooze-chip .ico { margin: -2px 0; }
+  /* Appearance toggles in the header userbar -- compact, icon-only.
      Sun/moon for theme, A-/A+ for text size. The text-size pair is
      hugged together (no gap between the two buttons, shared rounding
-     on the outer corners) so it reads as one control. The icon-only
-     sun/moon needs an explicit width to keep its sizing stable when
-     the glyph swaps between &#9728; and &#9789;. */
+     on the outer corners) so it reads as one control. */
   .appearance-btn { padding: 4px 8px; font-size: 13px; line-height: 1; min-width: 30px; text-align: center; box-sizing: border-box; }
-  /* Lock the sun/moon glyph to a fixed render width so swapping the
-     character (Unicode "sun" ☀ is wider than "moon" ☽ in most fonts)
-     doesn't change the button's overall size and ripple a layout
-     shift through the userbar's flex row. */
-  #themeToggleIcon { font-size: 14px; display: inline-block; width: 16px; text-align: center; line-height: 1; }
+  /* Fixed box for the sun/moon icon so the swap never shifts the
+     userbar's flex row. */
+  #themeToggleIcon { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 14px; line-height: 1; vertical-align: top; }
+  #themeToggleIcon .ico { margin: -1px 0; }
   #themeToggleBtn { min-width: 34px; }
   .appearance-text-group { display: inline-flex; }
   .appearance-text-group .appearance-text-btn { border-radius: 0; margin-left: -1px; }
@@ -660,6 +667,7 @@
     color: var(--accent);
     font-size: 10px;
   }
+  .stats-section-header .icon .ico { margin: 0; }
   .stat-card {
     background: var(--surface);
     border: 1px solid var(--line);
@@ -863,8 +871,7 @@
      above row content (default 0), below the page header (50). */
   table.endpoints th { text-align: left; padding: 10px 14px; font-size: 11px; text-transform: uppercase; color: var(--ink-faint); letter-spacing: 0.06em; font-weight: 700; border-bottom: 1px solid var(--line); background: var(--surface-2); position: sticky; top: 56px; z-index: 30; }
   /* Sortable-header polish: clickable cursor + hover state + chevron
-     marker on the active column. The chevron uses simple CSS unicode
-     so we don't need an icon font or SVG sprite.
+     marker on the active column (a Lucide arrow, see .sort-ico below).
      IMPORTANT: do NOT set position:relative here. The fleet th already
      has position:sticky (above), which is itself a positioning context
      for its absolutely-positioned ::after chevron. Setting relative
@@ -875,9 +882,12 @@
      header is broken / blocks the first entry" bug. */
   table.sortable th[data-sort] { cursor: pointer; user-select: none; padding-right: 22px; }
   table.sortable th[data-sort]:hover { color: var(--ink); }
-  table.sortable th[data-sort]::after { content: "\2195"; position: absolute; right: 8px; top: 50%; transform: translateY(-50%); opacity: 0.3; font-size: 10px; }
-  table.sortable th.sorted-asc::after  { content: "\25B2"; opacity: 1; color: var(--accent); }
-  table.sortable th.sorted-desc::after { content: "\25BC"; opacity: 1; color: var(--accent); }
+  /* Sort cue: a .sort-ico span that paintSortHeaders() fills with
+     arrow-up-down / arrow-up / arrow-down. Absolutely placed so the
+     header height never changes. */
+  table.sortable th[data-sort] .sort-ico { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); opacity: 0.35; display: inline-flex; }
+  table.sortable th[data-sort] .sort-ico .ico { margin: 0; }
+  table.sortable th.sorted-asc .sort-ico, table.sortable th.sorted-desc .sort-ico { opacity: 1; color: var(--accent); }
   table.endpoints td { padding: 11px 14px; border-bottom: 1px solid var(--line); vertical-align: middle; }
   table.endpoints tr:hover td { background: var(--surface-2); cursor: pointer; }
   table.endpoints tr.selected td { background: var(--accent-soft); }
@@ -984,103 +994,14 @@
   }
   .health-pill:hover { box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.12); }
   .health-pill:active { transform: scale(0.96); }
-  /* Inline Heroicons-solid SVG inside the pill. flex-shrink: 0 keeps
-     the icon from compressing when the pill label gets long
-     ("4 warnings" vs "Healthy"). Color is inherited from the parent
-     via currentColor in the SVG paths -- so we don't need separate
-     rules per severity for the icon, only for the pill background. */
+  /* Lucide status icon inside the pill (icon(), 14px). flex-shrink: 0
+     keeps it from compressing when the label gets long ("4 warnings"
+     vs "Healthy"). It strokes in currentColor, so each severity tone
+     and dark mode only need the pill's own colors. */
   .health-pill svg {
     flex-shrink: 0;
     display: inline-block;
-  }
-  /* Legacy class kept in case any other call site still emits the
-     wrapper span. New code inlines the SVG directly into the pill. */
-  .health-pill-icon { display: inline-flex; align-items: center; }
-
-  /* ============================================================
-     Pure-CSS status icons (v0.14.157+). Built from borders +
-     pseudo-elements -- no SVG, no font, no Unicode. Color inherits
-     from the parent's text color via currentColor, so dark mode +
-     each severity tone "just work" without per-state overrides.
-     Used by the Status pill (warn / bad / muted) and the per-issue
-     rows in its popover. The ok icon stays as an SVG (shield-check)
-     since the operator picked that one specifically.
-     ============================================================ */
-  .css-icon {
-    display: inline-block;
-    width: 14px;
-    height: 14px;
-    position: relative;
-    flex-shrink: 0;
-    vertical-align: middle;
-  }
-  /* WARN: equilateral triangle with an exclamation mark cut out of
-     it. The exclamation has to be the same color as whatever's
-     directly behind the triangle -- inside a pill that's the pill
-     background. Per-context overrides below set the cut-out color
-     correctly so the exclamation never reads as a black blob. */
-  .css-icon.css-warn::before {
-    content: "";
-    position: absolute;
-    left: 0;
-    top: 1px;
-    width: 0;
-    height: 0;
-    border-left: 7px solid transparent;
-    border-right: 7px solid transparent;
-    border-bottom: 12px solid currentColor;
-  }
-  .css-icon.css-warn::after {
-    content: "";
-    position: absolute;
-    left: 6px;
-    top: 9px;
-    width: 2px;
-    height: 2px;
-    background: var(--surface);
-    border-radius: 50%;
-    box-shadow: 0 -3px 0 0 var(--surface);
-  }
-  /* BAD: two crossing diagonal lines */
-  .css-icon.css-x::before, .css-icon.css-x::after {
-    content: "";
-    position: absolute;
-    left: 6px;
-    top: 0;
-    width: 2.5px;
-    height: 14px;
-    background: currentColor;
-    border-radius: 1px;
-  }
-  .css-icon.css-x::before { transform: rotate(45deg); }
-  .css-icon.css-x::after  { transform: rotate(-45deg); }
-  /* MUTED: horizontal dash */
-  .css-icon.css-dash::before {
-    content: "";
-    position: absolute;
-    left: 1px;
-    top: 6px;
-    width: 12px;
-    height: 2.5px;
-    background: currentColor;
-    border-radius: 1px;
-  }
-
-  /* Per-pill-context cut-out color for the warn exclamation. The
-     dot + box-shadow inside .css-warn::after needs to MATCH the
-     pill's background, not var(--surface) (which would only be
-     correct on a white-card backdrop, not inside a colored pill).
-     Light mode: pill bg is #fef3c7 (warn) / #fef3c7 (rollup-warn
-     in the popover) / etc. Dark mode: pill bg is #422006. */
-  .health-pill.health-warn .css-icon.css-warn::after,
-  .rollup-issue-icon.rollup-warn .css-icon.css-warn::after {
-    background: #fef3c7;
-    box-shadow: 0 -3px 0 0 #fef3c7;
-  }
-  html[data-theme="dark"] .health-pill.health-warn .css-icon.css-warn::after,
-  html[data-theme="dark"] .rollup-issue-icon.rollup-warn .css-icon.css-warn::after {
-    background: #422006;
-    box-shadow: 0 -3px 0 0 #422006;
+    margin: 0;
   }
 
   /* Hyper-V parent verification badge -- shown next to "Hosted on"
@@ -1104,7 +1025,7 @@
     text-transform: uppercase;
   }
   html[data-theme="dark"] .phy-verified-chip { background: #064e3b; color: #6ee7b7; }
-  .phy-verified-chip .css-icon { margin-right: 0; }
+  .phy-verified-chip .ico { margin: 0; }
   .phy-parent-verified { color: #065f46; }
   html[data-theme="dark"] .phy-parent-verified { color: #6ee7b7; }
   .phy-parent-mismatch { color: #b45309; }
@@ -1139,11 +1060,12 @@
     justify-content: center;
     margin-top: 1px;
   }
-  /* Heroicons-solid SVG centered in the colored circle. 14px keeps
-     the icon proportional to the 24px container. */
+  /* Lucide icon centered in the colored circle. 14px keeps the icon
+     proportional to the 24px container. */
   .rollup-issue-icon svg {
     width: 14px;
     height: 14px;
+    margin: 0;
   }
   .rollup-issue-icon.rollup-bad  { background: #fee2e2; color: #7f1d1d; }
   .rollup-issue-icon.rollup-warn { background: #fef3c7; color: #78350f; }
@@ -1451,6 +1373,7 @@
     line-height: 1;
   }
   .note-delete:hover { color: #b91c1c; }
+  .note-delete .ico, .snooze-clear .ico { display: block; margin: 0; }
   .note-add { margin-top: 8px; }
   .note-add summary {
     cursor: pointer;
@@ -1551,9 +1474,10 @@
   #drawer details.section-config > summary::-webkit-details-marker { display: none; }
   #drawer details.section-config > summary:hover { background: var(--surface-3); }
   #drawer details.section-config .cog { font-size: 16px; color: var(--ink-faint); }
+  #drawer details.section-config .config-chevron .ico { margin: 0; }
   #drawer details.section-config .config-title { font-size: 13px; font-weight: 700; color: var(--ink); text-transform: uppercase; letter-spacing: 0.04em; }
   #drawer details.section-config .config-summary { flex: 1; font-size: 12px; color: var(--ink-soft); margin-left: 4px; }
-  #drawer details.section-config .config-chevron { font-size: 11px; color: var(--ink-faint); transition: transform 0.15s; }
+  #drawer details.section-config .config-chevron { display: inline-flex; color: var(--ink-faint); transition: transform 0.15s; }
   #drawer details.section-config[open] .config-chevron { transform: rotate(90deg); }
   /* When open, the toggles need their own padding so they don't crowd the
      section edge. Use margin-left/right rather than padding so the existing
@@ -1568,7 +1492,8 @@
   /* Subtle "?" cue next to labels that have a tooltip — the operator can
      hover for an explanation. Pill shape so it visually reads as
      interactive rather than as part of the label text. */
-  #drawer .kv .k .kv-help { display: inline-block; min-width: 14px; height: 14px; line-height: 14px; text-align: center; font-size: 10px; font-weight: 700; color: var(--ink-faint); background: var(--surface-2); border: 1px solid var(--line); border-radius: 50%; margin-left: 4px; cursor: help; }
+  #drawer .kv .k .kv-help { display: inline-flex; vertical-align: -2px; height: 14px; color: var(--ink-faint); margin-left: 4px; cursor: help; }
+  #drawer .kv .k .kv-help .ico { margin: 0; }
   #drawer .kv .k[title] { cursor: help; }
   #drawer .kv .v { color: var(--ink); word-break: break-word; }
   #drawer .kv .v code { font-size: 12px; color: var(--ink-soft); }
@@ -1668,7 +1593,7 @@
   table.clients tr.client-row { cursor: pointer; }
   table.clients tr.client-row:hover td { background: var(--surface-2); }
   table.clients tr.client-row.expanded td { background: var(--surface-2); }
-  table.clients .row-chevron { font-size: 10px; color: var(--ink-faint); margin-left: 4px; transition: transform 0.15s; display: inline-block; }
+  table.clients .row-chevron { color: var(--ink-faint); margin-left: 4px; transition: transform 0.15s; display: inline-block; }
   table.clients tr.tokens-row td { background: var(--surface-2); padding: 6px 0 14px; }
   /* Section labels inside the expanded row -- separates Endpoints from Install tokens. */
   table.clients .client-section-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-faint); font-weight: 700; padding: 12px 18px 6px; }
@@ -1741,6 +1666,7 @@
     cursor: pointer;
   }
   #modal .modal-close-x:hover { background: var(--surface-2); color: var(--ink); }
+  #modal .modal-close-x .ico { margin: 0; }
   #modal .modal-body { padding: 18px 22px; }
   #modal .modal-body label { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-faint); font-weight: 600; margin: 0 0 6px; }
   #modal .modal-body input[type="text"], #modal .modal-body textarea { width: 100%; padding: 8px 11px; border: 1px solid var(--control-line); border-radius: 7px; font-size: 14px; background: var(--surface); margin-bottom: 14px; }
@@ -1764,10 +1690,9 @@
      semantic color. New event types fall through to this until someone
      adds a proper class rule. */
   .activity-icon { flex: 0 0 28px; height: 28px; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; color: #fff; background: #6b7280; }
-  /* SVG glyphs (the six mix-in icons from preview Set C). Stroke
-     style matches Heroicons defaults; sized to fit the 28x28 badge
-     with comfortable padding. */
-  .activity-icon svg { width: 16px; height: 16px; stroke: #fff; stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  /* Lucide icon (16px) in white via currentColor, centered in the
+     28x28 badge. */
+  .activity-icon svg { margin: 0; }
   .activity-icon.t-host_first_seen { background: #18a66c; }
   .activity-icon.t-ip_change        { background: #0d9bdc; }
   .activity-icon.t-omsa_warning     { background: #d04646; }
@@ -1849,7 +1774,7 @@
   #endpointsWrap.is-compact table.endpoints th,
   #endpointsWrap.is-compact table.endpoints td { padding-left: 8px; padding-right: 8px; }
   #endpointsWrap.is-compact table.sortable th[data-sort] { padding-right: 18px; }
-  #endpointsWrap.is-compact table.sortable th[data-sort]::after { right: 5px; }
+  #endpointsWrap.is-compact table.sortable th[data-sort] .sort-ico { right: 4px; }
   #endpointsWrap.is-compact table.endpoints .col-client { min-width: 110px; }
   #endpointsWrap.is-compact table.endpoints .col-os { min-width: 96px; }
   #endpointsWrap.is-compact table.endpoints .host-row { gap: 6px; }
@@ -1985,17 +1910,11 @@
      * chip so the affordance stays but doesn't dominate the bar.
      * The title attribute on the link still names the action for a11y. */
     header.bar .userbar #downloadInstallerLink { font-size: 0; padding: 4px 7px; line-height: 1; }
-    header.bar .userbar #downloadInstallerLink::before {
-      content: "\2193";   /* downward arrow -- universally rendered */
-      font-size: 13px;
-      font-weight: 700;
-      line-height: 1;
-    }
+    header.bar .userbar #downloadInstallerLink .dl-ico { display: inline-block; margin: 0; vertical-align: middle; }
     header.bar .userbar #downloadInstallerLink .installer-ver { font-size: 10px; margin-left: 4px; line-height: 1; }
     /* Appearance toggles stay visible on mobile but get a tighter
        footprint -- text-size pair still hugs together as one chip. */
     header.bar .userbar .appearance-btn { padding: 4px 7px; min-width: 26px; }
-    header.bar .userbar #themeToggleIcon { font-size: 13px; }
 
     /* ------- Footer wraps + centers ------- */
     .site-footer { padding: 14px 12px 22px; }
@@ -2171,7 +2090,7 @@
         </div>
       </a>
       <div class="userbar">
-        <a class="btn btn-sm" href="#" id="downloadInstallerLink" title="Download Watchtower-Setup.exe (latest published version)">Download installer <span class="installer-ver" id="installerVerChip"></span></a>
+        <a class="btn btn-sm" href="#" id="downloadInstallerLink" title="Download Watchtower-Setup.exe (latest published version)"><i data-icon="download" data-size="14" class="dl-ico"></i>Download installer <span class="installer-ver" id="installerVerChip"></span></a>
         <a class="btn btn-sm" href="docs.html" target="_blank" rel="noopener">Docs</a>
         <!-- Appearance quick-toggles. Sun/moon flips data-theme on
              <html>; A-/A+ flips data-text-size on <body>. Both
@@ -2180,7 +2099,7 @@
              across devices. Full controls (with "Reset to system")
              live in the Settings tab; these are just the shortcuts. -->
         <button class="btn btn-sm appearance-btn" id="themeToggleBtn" title="Toggle dark mode" aria-label="Toggle dark mode">
-          <span id="themeToggleIcon">&#9728;</span>
+          <span id="themeToggleIcon"><i data-icon="sun" data-size="16"></i></span>
         </button>
         <div class="appearance-text-group" role="group" aria-label="Text size">
           <button class="btn btn-sm appearance-btn appearance-text-btn" id="textSizeDownBtn" title="Smaller text" aria-label="Smaller text">A&minus;</button>
@@ -2266,7 +2185,7 @@
           <span class="spacer"></span>
           <span class="count" id="endpointsCount"></span>
           <div class="filter-actions">
-            <button class="btn btn-sm" id="endpointsRefresh" title="Re-paint the table. Live Firestore subscription keeps host data current automatically, so this is just an escape hatch -- click it if a row looks stale or the 'Last check' relative timestamps haven't updated.">&#x21bb; Refresh</button>
+            <button class="btn btn-sm" id="endpointsRefresh" title="Re-paint the table. Live Firestore subscription keeps host data current automatically, so this is just an escape hatch -- click it if a row looks stale or the 'Last check' relative timestamps haven't updated."><i data-icon="refresh-cw" data-size="14"></i> Refresh</button>
             <button class="btn btn-sm" id="endpointsColumns" title="Pick which columns are visible in this table. Your selection is remembered in this browser.">Columns</button>
             <button type="button" class="shed-note" id="endpointsShedNote" hidden></button>
             <button class="btn btn-sm" id="endpointsExportCsv" title="Download the visible endpoint rows as CSV">CSV</button>
@@ -2282,7 +2201,7 @@
           <div class="card-sort">
             <label for="endpointsCardSortKey">Sort by</label>
             <select id="endpointsCardSortKey"><option value="">Default order</option></select>
-            <button type="button" class="btn btn-sm" id="endpointsCardSortDir" disabled>Ascending &#9650;</button>
+            <button type="button" class="btn btn-sm" id="endpointsCardSortDir" disabled>Ascending <i data-icon="arrow-up" data-size="14"></i></button>
           </div>
           <table class="endpoints sortable" data-sort-table="endpoints">
             <thead id="endpointsHead"></thead>
@@ -2470,14 +2389,14 @@
                meaning (e.g. "Mute alerts for 1 hour" instead of the
                cramped "1h"). -->
           <div class="snooze-chips" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-            <button class="btn btn-sm snooze-chip" data-snooze-mins="60" title="Mute alerts for 1 hour"><span class="snooze-ico">&#128277;</span>1h</button>
-            <button class="btn btn-sm snooze-chip" data-snooze-mins="240" title="Mute alerts for 4 hours"><span class="snooze-ico">&#128277;</span>4h</button>
-            <button class="btn btn-sm snooze-chip" data-snooze-mins="endOfDay" title="Mute alerts until midnight (end of today)"><span class="snooze-ico">&#128277;</span>EOD</button>
-            <button class="btn btn-sm snooze-chip" data-snooze-mins="tomorrow8am" title="Mute alerts until 8 AM tomorrow"><span class="snooze-ico">&#128277;</span>8AM</button>
-            <button class="btn btn-sm snooze-chip" data-snooze-mins="4320" title="Mute alerts for 3 days"><span class="snooze-ico">&#128277;</span>3d</button>
-            <button class="btn btn-sm snooze-chip" data-snooze-mins="7200" title="Mute alerts for 5 days"><span class="snooze-ico">&#128277;</span>5d</button>
-            <button class="btn btn-sm snooze-chip" data-snooze-mins="10080" title="Mute alerts for 1 week"><span class="snooze-ico">&#128277;</span>1w</button>
-            <button class="btn btn-sm snooze-chip" data-snooze-mins="20160" title="Mute alerts for 2 weeks"><span class="snooze-ico">&#128277;</span>2w</button>
+            <button class="btn btn-sm snooze-chip" data-snooze-mins="60" title="Mute alerts for 1 hour"><i data-icon="bell-off" data-size="14"></i>1h</button>
+            <button class="btn btn-sm snooze-chip" data-snooze-mins="240" title="Mute alerts for 4 hours"><i data-icon="bell-off" data-size="14"></i>4h</button>
+            <button class="btn btn-sm snooze-chip" data-snooze-mins="endOfDay" title="Mute alerts until midnight (end of today)"><i data-icon="bell-off" data-size="14"></i>EOD</button>
+            <button class="btn btn-sm snooze-chip" data-snooze-mins="tomorrow8am" title="Mute alerts until 8 AM tomorrow"><i data-icon="bell-off" data-size="14"></i>8AM</button>
+            <button class="btn btn-sm snooze-chip" data-snooze-mins="4320" title="Mute alerts for 3 days"><i data-icon="bell-off" data-size="14"></i>3d</button>
+            <button class="btn btn-sm snooze-chip" data-snooze-mins="7200" title="Mute alerts for 5 days"><i data-icon="bell-off" data-size="14"></i>5d</button>
+            <button class="btn btn-sm snooze-chip" data-snooze-mins="10080" title="Mute alerts for 1 week"><i data-icon="bell-off" data-size="14"></i>1w</button>
+            <button class="btn btn-sm snooze-chip" data-snooze-mins="20160" title="Mute alerts for 2 weeks"><i data-icon="bell-off" data-size="14"></i>2w</button>
             <button class="btn btn-sm btn-danger" id="snoozeClearSettingsBtn" hidden>Clear snooze</button>
             <span class="meta" id="snoozeStatusText" style="margin-left:6px;"></span>
           </div>
@@ -2524,7 +2443,7 @@
               <input type="checkbox" data-notif-key="omsaWarning" checked style="margin:0;">
               <span style="font-weight:600;">Dell OMSA storage warning</span>
             </label>
-            <span class="meta" style="font-size:12.5px;">RAID array or physical disk reports non-OK status. Fires once on the OK&rarr;warn transition (not every check-in while degraded).</span>
+            <span class="meta" style="font-size:12.5px;">RAID array or physical disk reports non-OK status. Fires once on the change from OK to warning (not every check-in while degraded).</span>
 
             <label style="display:flex;gap:8px;align-items:center;font-size:13.5px;cursor:pointer;">
               <input type="checkbox" data-notif-key="diskLow" checked style="margin:0;">
@@ -2621,7 +2540,7 @@
           <div class="card-sort">
             <label for="clientsCardSortKey">Sort by</label>
             <select id="clientsCardSortKey"><option value="">Default order</option></select>
-            <button type="button" class="btn btn-sm" id="clientsCardSortDir" disabled>Ascending &#9650;</button>
+            <button type="button" class="btn btn-sm" id="clientsCardSortDir" disabled>Ascending <i data-icon="arrow-up" data-size="14"></i></button>
           </div>
           <table class="clients sortable" data-sort-table="clients">
             <thead>
@@ -2664,7 +2583,7 @@
   <div id="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle" aria-describedby="modalSub">
     <div class="modal-card">
       <div class="modal-head">
-        <button type="button" class="modal-close-x" id="modalCloseX" aria-label="Close" title="Close">&times;</button>
+        <button type="button" class="modal-close-x" id="modalCloseX" aria-label="Close" title="Close"><i data-icon="circle-x" data-size="18"></i></button>
         <h3 id="modalTitle">—</h3>
         <div class="sub" id="modalSub"></div>
       </div>
@@ -2722,9 +2641,94 @@ const firebaseConfig = {
   appId:             "1:637038228926:web:e8a793889c70162f0935ef"
 };
 
-const APP_VERSION = "0.14.171";
+const APP_VERSION = "0.14.172";
 const ALLOWED_DOMAIN = "umbrellaautomation.com";
 const WORKER_URL = "https://watchtower-worker.umbrelladev.workers.dev";
+
+// ------------------------------------------------------------------
+// Icons (v0.14.172). One set: Lucide (lucide.dev, ISC licence), inline
+// SVG, stroke icons in currentColor. Path data copied unchanged from
+// the lucide-icons/lucide repo (icons/*.svg, main @ c7977ad). Names are
+// Lucide's own; triangle-alert, circle-help and trash-2 are its
+// published aliases of triangle-exclamation-point, circle-question-mark
+// and trash. Where the operator had picked an icon (status pill, activity
+// types) the glyph is the Lucide one of the same shape. This is
+// the only copy of each path: render with icon(), or put
+// <i data-icon="name" data-size="16"></i> in static HTML and
+// hydrateIcons() swaps it for the same markup. Brand marks (logo,
+// Windows flag, Google sign-in, favicons) are not part of the set.
+// ------------------------------------------------------------------
+const ICONS = {
+  "shield-check": '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>',
+  "triangle-alert": '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+  "x": '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  "minus": '<path d="M5 12h14"/>',
+  "info": '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+  "circle-help": '<circle cx="12" cy="12" r="10"/><path d="M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5"/><path d="M12 17h.01"/>',
+  "circle-check": '<circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/>',
+  "circle-x": '<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>',
+  "bell": '<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>',
+  "bell-off": '<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742"/><path d="m2 2 20 20"/><path d="M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05"/>',
+  "sparkle": '<path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/>',
+  "arrow-left-right": '<path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/>',
+  "check": '<path d="M20 6 9 17l-5-5"/>',
+  "check-check": '<path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/>',
+  "database-x": '<path d="m17 17 5 5"/><path d="M19.323 13.744A9 3 0 0 0 21 12"/><path d="M21 13.127V5"/><path d="m22 17-5 5"/><path d="M3 12a9 3 0 0 0 10.563 2.954"/><path d="M3 5v14a9 3 0 0 0 10 2.981"/><ellipse cx="12" cy="5" rx="9" ry="3"/>',
+  "database-backup": '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 12a9 3 0 0 0 5 2.69"/><path d="M21 9.3V5"/><path d="M3 5v14a9 3 0 0 0 6.47 2.88"/><path d="M12 12v4h4"/><path d="M13 20a5 5 0 0 0 9-3 4.5 4.5 0 0 0-4.5-4.5c-1.33 0-2.54.54-3.41 1.41L12 16"/>',
+  "hourglass": '<path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/>',
+  "chevrons-right": '<path d="m6 17 5-5-5-5"/><path d="m13 17 5-5-5-5"/>',
+  "plus": '<path d="M5 12h14"/><path d="M12 5v14"/>',
+  "trash-2": '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+  "link": '<path d="m11 6 1.5-1.5a5 5 0 0 1 8.415 3.51A5 5 0 0 1 19.5 11.5L18 13"/><path d="m13 18-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 11"/><path d="m9 15 6-6"/>',
+  "key": '<path d="m2 21 9.6-9.6"/><path d="m7.5 15.5 2.3 2.3a1 1 0 0 1 0 1.4l-2.1 2.1a1 1 0 0 1-1.4 0L4 19"/><circle cx="15.5" cy="7.5" r="5.5"/>',
+  "ban": '<circle cx="12" cy="12" r="10"/><path d="M4.929 4.929 19.07 19.071"/>',
+  "power": '<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>',
+  "package-x": '<path d="M12 22V12"/><path d="m16.5 14.5 5 5"/><path d="m16.5 19.5 5-5"/><path d="M21 10.5V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.729l7 4a2 2 0 0 0 2 .001l.13-.074"/><path d="M3.29 7 12 12l8.71-5"/><path d="m7.5 4.27 8.997 5.148"/>',
+  "rotate-ccw": '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
+  "eye": '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>',
+  "eye-off": '<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.8 10.8 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/>',
+  "flag": '<path d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528"/>',
+  "arrow-big-up": '<path d="M9 19a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-6a1 1 0 0 1 1-1h3.293a.707.707 0 0 0 .5-1.207l-7.086-7.086a1 1 0 0 0-1.414 0l-7.086 7.086a.707.707 0 0 0 .5 1.207H8a1 1 0 0 1 1 1z"/>',
+  "fast-forward": '<path d="M12 6a2 2 0 0 1 3.414-1.414l6 6a2 2 0 0 1 0 2.828l-6 6A2 2 0 0 1 12 18z"/><path d="M2 6a2 2 0 0 1 3.414-1.414l6 6a2 2 0 0 1 0 2.828l-6 6A2 2 0 0 1 2 18z"/>',
+  "download": '<path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/>',
+  "refresh-cw": '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+  "chevron-right": '<path d="m9 18 6-6-6-6"/>',
+  "chevron-down": '<path d="m6 9 6 6 6-6"/>',
+  "arrow-up": '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
+  "arrow-down": '<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>',
+  "arrow-up-down": '<path d="m21 16-4 4-4-4"/><path d="M17 20V4"/><path d="m3 8 4-4 4 4"/><path d="M7 4v16"/>',
+  "grip-vertical": '<circle cx="9" cy="12" r="1"/><circle cx="9" cy="5" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="19" r="1"/>',
+  "settings": '<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/>',
+  "sun": '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+  "moon": '<path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/>',
+  "moon-star": '<path d="M18 5h4"/><path d="M20 3v4"/><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/>',
+  "external-link": '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+  "network": '<rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/>',
+  "layout-grid": '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',
+  "heart-pulse": '<path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"/><path d="M3.22 13H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27"/>',
+  "wrench": '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z"/>',
+  "server": '<rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/>',
+  "hard-drive": '<path d="M10 16h.01"/><path d="M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><path d="M21.946 12.013H2.054"/><path d="M6 16h.01"/>',
+};
+// Sizes: 14 in badges, pills and dense cells; 16 in buttons and menus;
+// 18-20 for section headers and panels. Decorative by default
+// (aria-hidden); pass title when the icon is the only thing carrying
+// the meaning and it becomes role="img" with a <title>.
+function icon(name, opts = {}) {
+  const body = ICONS[name];
+  if (!body) return "";
+  const size = opts.size || 16;
+  const cls = "ico" + (opts.cls ? " " + opts.cls : "");
+  const t = opts.title ? String(opts.title).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]) : "";
+  const a11y = t ? `role="img" aria-label="${t}"><title>${t}</title>` : `aria-hidden="true" focusable="false">`;
+  return `<svg class="${cls}" data-icon="${name}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ${a11y}${body}</svg>`;
+}
+function hydrateIcons(root = document) {
+  root.querySelectorAll("i[data-icon]").forEach(el => {
+    el.outerHTML = icon(el.dataset.icon, { size: Number(el.dataset.size) || 16, cls: el.className || "" });
+  });
+}
+hydrateIcons();
 
 // ------------------------------------------------------------------
 // Sample-data mode (local development only). On when BOTH hold:
@@ -2807,6 +2811,11 @@ if (_versionChip) {
 // fixes). Patch-level no-op bumps don't need entries -- only stuff a
 // human reader would want to know about.
 const CHANGELOG = [
+  { version: "0.14.172", date: "2026-12-10", changes: [
+    "One icon set everywhere. The dashboard mixed emoji, three icon styles and hand-drawn shapes, so the same screen looked different on every computer and phone, and emoji could not follow dark mode. Every icon is now a simple line icon from the same family, in the color of the text around it.",
+    "The shapes picked earlier are kept, only redrawn in the new style: the shield for healthy, the triangle, cross and dash for warning, critical and off, and the activity icons. Status still never relies on color alone: each state has its own shape next to its word.",
+    "Buttons that show only an icon (close, delete note, clear snooze, theme) have a spoken name and a tooltip. Row and button heights are unchanged.",
+  ]},
   { version: "0.14.171", date: "2026-12-10", changes: [
     "A failed load no longer looks like an empty fleet. Before, a database error flashed a few toasts and then the Endpoints tab said nothing was reporting, which is the same thing a healthy empty list says.",
     "While data loads, each tab now says what it is loading. If it takes more than 8 seconds, it suggests checking your connection. Counts, Stats and the alert chip show a neutral word instead of zero or all clear.",
@@ -3118,11 +3127,11 @@ function applyTheme(theme) {
   } else {
     document.documentElement.setAttribute("data-theme", theme);
   }
-  // Update the sun/moon glyph in the header toggle. Sun (&#9728;) shown
-  // when light is active = "click me to go dark"; moon (&#9789;) shown
-  // when dark is active = "click me to go light".
-  const icon = document.getElementById("themeToggleIcon");
-  if (icon) icon.innerHTML = (theme === "dark") ? "&#9789;" : "&#9728;";
+  // Update the sun/moon icon in the header toggle. Sun shown when
+  // light is active = "click me to go dark"; moon shown when dark is
+  // active = "click me to go light".
+  const slot = document.getElementById("themeToggleIcon");
+  if (slot) slot.innerHTML = icon((theme === "dark") ? "moon-star" : "sun", { size: 16 });
   const btn = document.getElementById("themeToggleBtn");
   if (btn) btn.title = (theme === "dark") ? "Switch to light mode" : "Switch to dark mode";
   paintAppearanceChoices();
@@ -3349,6 +3358,10 @@ function paintSortHeaders(tableSelector, sortState) {
     const isActive = th.dataset.sort === sortState.key;
     th.classList.toggle("sorted-asc", isActive && sortState.dir === "asc");
     th.classList.toggle("sorted-desc", isActive && sortState.dir === "desc");
+    const cue = isActive ? (sortState.dir === "desc" ? "arrow-down" : "arrow-up") : "arrow-up-down";
+    let slot = th.querySelector(":scope > .sort-ico");
+    if (!slot) { slot = document.createElement("span"); slot.className = "sort-ico"; slot.setAttribute("aria-hidden", "true"); th.appendChild(slot); }
+    if (slot.dataset.cue !== cue) { slot.dataset.cue = cue; slot.innerHTML = icon(cue, { size: 14 }); }
     // Keyboard + screen reader: focusable, Enter/Space sort (delegated
     // handler in the keyboard section), current order announced.
     th.tabIndex = 0;
@@ -3365,7 +3378,7 @@ function wireSortableHeaders(tableSelector, stateKey, rerender) {
       const key = th.dataset.sort;
       const cur = state.sort[stateKey];
       if (cur.key === key) {
-        // Same column clicked → flip direction.
+        // Same column clicked -> flip direction.
         cur.dir = cur.dir === "asc" ? "desc" : "asc";
       } else {
         cur.key = key;
@@ -3510,7 +3523,7 @@ function _paintCardSort(tableKey, options) {
   sel.value = (cur.key && options.some(o => o[0] === cur.key)) ? cur.key : "";
   const desc = cur.dir === "desc";
   btn.disabled = !cur.key;
-  btn.textContent = desc ? "Descending ▼" : "Ascending ▲";
+  btn.innerHTML = (desc ? "Descending " : "Ascending ") + icon(desc ? "arrow-down" : "arrow-up", { size: 14 });
   btn.setAttribute("aria-label", `Sort direction: ${desc ? "descending" : "ascending"}. Activate to flip it.`);
 }
 function _wireCardSort(tableKey, rerender) {
@@ -3856,34 +3869,27 @@ function statusOf(agent) {
   return { kind: "ok", label: "Healthy" };
 }
 
-// Status pill icon set (v0.14.157+). Mixed family:
-//   - ok      -> Heroicons-solid "shield-check" SVG (operator picked
-//                this one from option 5 of status-icon-previews.html
-//                because the shield reads as "protected / verified"
-//                better than a plain check-circle on a fleet view).
-//   - warn / bad / muted -> pure-CSS shapes drawn with borders +
-//                pseudo-elements (option 11). No SVG, no Unicode --
-//                rendering literally bypasses fonts AND vector
-//                rasterization differences across browsers / OSes.
-//                Severity color inherits from the pill's text color
-//                via currentColor so dark mode and each severity
-//                tone "just work" with no extra rules per state.
-//   - info / snooze -> Heroicons-solid SVG, only used by the per-
-//                issue rows in the popover (info-circle and bell-
-//                slash). Pure CSS could express both but the SVG
-//                paths read better at the 14px size we use.
+// Status pill icon set.
+//   The operator's picks from status-icon-previews.html (option 5 for
+//   ok, option 11 shapes for the rest), drawn with the matching Lucide
+//   glyphs since v0.14.172. Each is a distinct shape so status never
+//   rests on color alone; the pill keeps its text label.
+//   - ok    -> shield-check
+//   - warn  -> triangle-alert
+//   - bad   -> x (the option 11 cross)
+//   - muted -> minus (the option 11 dash; also monitoring off)
+//   - info / snooze -> info and bell-off, used by the per-issue rows
+//                in the popover.
+//   Color comes from the pill's text color via currentColor, so dark
+//   mode and each severity tone need no per-state icon rules.
 const STATUS_ICON = {
-  ok:     '<svg width="14" height="14" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M2.166 4.999A11.954 11.954 0 0010 1.944 11.954 11.954 0 0017.834 5c.11.65.166 1.32.166 2.001 0 5.225-3.34 9.67-8 11.317C5.34 16.67 2 12.225 2 7c0-.682.057-1.35.166-2.001zm11.541 3.708a.75.75 0 00-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 10-1.061 1.061l2.5 2.5a.75.75 0 001.137-.089l4-5.5z" clip-rule="evenodd"/></svg>',
-  warn:   '<span class="css-icon css-warn" aria-hidden="true"></span>',
-  bad:    '<span class="css-icon css-x"    aria-hidden="true"></span>',
-  muted:  '<span class="css-icon css-dash" aria-hidden="true"></span>',
-  info:   '<svg width="14" height="14" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a.75.75 0 000 1.5h.253a.25.25 0 01.244.304l-.459 2.066A1.75 1.75 0 0010.747 15H11a.75.75 0 000-1.5h-.253a.25.25 0 01-.244-.304l.459-2.066A1.75 1.75 0 009.253 9H9z" clip-rule="evenodd"/></svg>',
-  snooze: '<svg width="14" height="14" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M4.755 10.059a7.5 7.5 0 0112.548-5.43.75.75 0 01-1.061 1.06A6 6 0 006.273 9.226 .75.75 0 014.755 10.06zm-.255 4.024a.75.75 0 011.06 0c.55.55 1.213.985 1.946 1.275a.75.75 0 11-.541 1.4 7.5 7.5 0 01-2.464-1.614.75.75 0 010-1.061zM3 3.75a.75.75 0 011.5 0v12.5a.75.75 0 01-1.5 0V3.75z" clip-rule="evenodd"/></svg>',
+  ok:     icon("shield-check", { size: 14 }),
+  warn:   icon("triangle-alert", { size: 14 }),
+  bad:    icon("x", { size: 14 }),
+  muted:  icon("minus", { size: 14 }),
+  info:   icon("info", { size: 14 }),
+  snooze: icon("bell-off", { size: 14 }),
 };
-// Back-compat alias: existing computeEndpointHealth() and a few
-// other call sites still reference HEROICON_SVG by name. Point both
-// at the same object so old call sites continue working.
-const HEROICON_SVG = STATUS_ICON;
 
 // Aggregate every signal that contributes to a host's health into a
 // single rollup: { kind: 'ok'|'warn'|'bad'|'muted', issues: [...] }.
@@ -3902,42 +3908,42 @@ function computeEndpointHealth(agent) {
   // Lifecycle: decommissioned + retired are "ok-ish" muted states.
   // Don't roll them into warn/bad; surface as info-only chips.
   if (agent.decommissioned === true) {
-    return { kind: 'muted', label: 'Decommissioned', icon: HEROICON_SVG.muted, issues: [{
-      kind: 'info', icon: HEROICON_SVG.info, label: 'Decommissioned',
+    return { kind: 'muted', label: 'Decommissioned', icon: STATUS_ICON.muted, issues: [{
+      kind: 'info', icon: STATUS_ICON.info, label: 'Decommissioned',
       detail: `Marked decommissioned ${agent.decommissionedBy === 'agent-uninstall' ? 'when the agent was uninstalled' : 'by an admin'} on ${tsToStr(agent.decommissionedAt)}.`,
     }] };
   }
 
   const st = statusOf(agent);
   if (st.kind === 'disabled') {
-    issues.push({ kind: 'info', icon: HEROICON_SVG.info, label: 'Agent disabled', detail: 'Master kill-switch is off in this host\'s config. Re-enable via the drawer\'s Config & kill-switches panel.' });
+    issues.push({ kind: 'info', icon: STATUS_ICON.info, label: 'Agent disabled', detail: 'Master kill-switch is off in this host\'s config. Re-enable via the drawer\'s Config & kill-switches panel.' });
   } else if (st.kind === 'bad') {
-    issues.push({ kind: 'bad', icon: HEROICON_SVG.bad, label: 'Host dead', detail: `Last check-in was over 7 days ago (${fmtAge(agent.lastCheckin || agent.installedAt)}).` });
+    issues.push({ kind: 'bad', icon: STATUS_ICON.bad, label: 'Host dead', detail: `Last check-in was over 7 days ago (${fmtAge(agent.lastCheckin || agent.installedAt)}).` });
   } else if (st.kind === 'warn') {
-    issues.push({ kind: 'warn', icon: HEROICON_SVG.warn, label: 'Check-in stale', detail: `Last check-in is overdue -- ${fmtAge(agent.lastCheckin)} (threshold: 30h).` });
+    issues.push({ kind: 'warn', icon: STATUS_ICON.warn, label: 'Check-in stale', detail: `Last check-in is overdue -- ${fmtAge(agent.lastCheckin)} (threshold: 30h).` });
   } else if (st.kind === 'muted') {
-    issues.push({ kind: 'info', icon: HEROICON_SVG.info, label: 'Never checked in', detail: 'This host has been registered but has never reported. Until it does, nothing else is monitored.' });
+    issues.push({ kind: 'info', icon: STATUS_ICON.info, label: 'Never checked in', detail: 'This host has been registered but has never reported. Until it does, nothing else is monitored.' });
   }
 
   const bh = backupHealthOf(agent);
   if (bh && (bh.kind === 'warn' || bh.kind === 'bad') && !wsbMuted) {
-    issues.push({ kind: bh.kind, icon: bh.kind === 'bad' ? HEROICON_SVG.bad : HEROICON_SVG.warn, label: `Backup: ${bh.label}`, detail: 'Windows Server Backup most recent run did not complete cleanly. Open the host drawer for the run history + targets.', actionKind: 'wsb' });
+    issues.push({ kind: bh.kind, icon: bh.kind === 'bad' ? STATUS_ICON.bad : STATUS_ICON.warn, label: `Backup: ${bh.label}`, detail: 'Windows Server Backup most recent run did not complete cleanly. Open the host drawer for the run history + targets.', actionKind: 'wsb' });
   }
 
   const oh = omsaHealthOf(agent);
   if (oh && oh.kind !== 'info' && !omsaMuted) {
-    issues.push({ kind: oh.kind, icon: oh.kind === 'bad' ? HEROICON_SVG.bad : HEROICON_SVG.warn, label: `Storage: ${oh.label}`, detail: 'Dell OMSA reports a non-OK rollup. Open the drawer\'s OMSA section for the per-disk + per-array breakdown.', actionKind: 'omsa' });
+    issues.push({ kind: oh.kind, icon: oh.kind === 'bad' ? STATUS_ICON.bad : STATUS_ICON.warn, label: `Storage: ${oh.label}`, detail: 'Dell OMSA reports a non-OK rollup. Open the drawer\'s OMSA section for the per-disk + per-array breakdown.', actionKind: 'omsa' });
   } else if (oh && oh.kind === 'info' && !omsaMuted) {
-    issues.push({ kind: 'info', icon: HEROICON_SVG.info, label: 'OMSA blind', detail: 'OMSA is installed but reports zero controllers / RAID / disks. Disk health on this host needs to come from somewhere other than OMSA.' });
+    issues.push({ kind: 'info', icon: STATUS_ICON.info, label: 'OMSA blind', detail: 'OMSA is installed but reports zero controllers / RAID / disks. Disk health on this host needs to come from somewhere other than OMSA.' });
   }
 
   const wuRow = agent.report && agent.report.windowsUpdates;
   if (wuRow) {
     const crit = (wuRow.severityBreakdown && wuRow.severityBreakdown.Critical) || 0;
     if (crit > 0) {
-      issues.push({ kind: 'bad', icon: HEROICON_SVG.bad, label: `${crit} critical Windows Update${crit === 1 ? '' : 's'} pending`, detail: 'One or more updates flagged Critical severity are queued. Open the drawer for the KB list.', actionKind: 'wu-critical' });
+      issues.push({ kind: 'bad', icon: STATUS_ICON.bad, label: `${crit} critical Windows Update${crit === 1 ? '' : 's'} pending`, detail: 'One or more updates flagged Critical severity are queued. Open the drawer for the KB list.', actionKind: 'wu-critical' });
     } else if (wuRow.rebootRequired === true) {
-      issues.push({ kind: 'warn', icon: HEROICON_SVG.warn, label: 'Reboot pending', detail: 'A prior update finished installing but the host hasn\'t rebooted yet. Schedule the reboot to complete the patch cycle.' });
+      issues.push({ kind: 'warn', icon: STATUS_ICON.warn, label: 'Reboot pending', detail: 'A prior update finished installing but the host hasn\'t rebooted yet. Schedule the reboot to complete the patch cycle.' });
     }
   }
 
@@ -3946,37 +3952,37 @@ function computeEndpointHealth(agent) {
     const gb  = agent.cDriveFreeGB;
     const isCritical = (pct != null && pct < 5)  || (gb != null && gb < 5);
     const isWarn     = (pct != null && pct < 10) || (gb != null && gb < 10);
-    if (isCritical) issues.push({ kind: 'bad',  icon: HEROICON_SVG.bad,  label: `C: drive ${pct}% free`, detail: `${gb} GB free of ${agent.cDriveSizeGB} GB. Critical threshold (<5%) exceeded.`, actionKind: 'disk' });
-    else if (isWarn) issues.push({ kind: 'warn', icon: HEROICON_SVG.warn, label: `C: drive ${pct}% free`, detail: `${gb} GB free of ${agent.cDriveSizeGB} GB. Low-capacity threshold (<10%).`, actionKind: 'disk' });
+    if (isCritical) issues.push({ kind: 'bad',  icon: STATUS_ICON.bad,  label: `C: drive ${pct}% free`, detail: `${gb} GB free of ${agent.cDriveSizeGB} GB. Critical threshold (<5%) exceeded.`, actionKind: 'disk' });
+    else if (isWarn) issues.push({ kind: 'warn', icon: STATUS_ICON.warn, label: `C: drive ${pct}% free`, detail: `${gb} GB free of ${agent.cDriveSizeGB} GB. Low-capacity threshold (<10%).`, actionKind: 'disk' });
   }
 
   // Backup-disk-age finding (the same one the worker emails about).
   const diskAgeF = (typeof backupDiskAgeFinding === 'function') ? backupDiskAgeFinding(agent) : null;
   if (diskAgeF && diskAgeF.kind === 'warn' && !wsbMuted) {
-    issues.push({ kind: 'warn', icon: HEROICON_SVG.warn, label: `WSB disk aged (${Math.round((diskAgeF.ageDays || 0) / 365.25 * 10) / 10}y)`, detail: 'Primary Windows Server Backup target disk is past its swap threshold. Plan the rotation.' });
+    issues.push({ kind: 'warn', icon: STATUS_ICON.warn, label: `WSB disk aged (${Math.round((diskAgeF.ageDays || 0) / 365.25 * 10) / 10}y)`, detail: 'Primary Windows Server Backup target disk is past its swap threshold. Plan the rotation.' });
   }
 
   // Stale-data (probes aren't returning fresh data even though check-ins succeed)
   if (agent.lastCheckin && agent.reportCollectedAt) {
     const divergenceMs = Math.max(0, new Date(agent.lastCheckin).getTime() - new Date(agent.reportCollectedAt).getTime());
     if (divergenceMs >= 72 * 60 * 60 * 1000) {
-      issues.push({ kind: 'warn', icon: HEROICON_SVG.warn, label: 'Data stale', detail: 'Agent is checking in but its probes haven\'t returned fresh data in 3+ days. Investigate the host (stuck WMI, hung probe, dead OMSA controller, etc).' });
+      issues.push({ kind: 'warn', icon: STATUS_ICON.warn, label: 'Data stale', detail: 'Agent is checking in but its probes haven\'t returned fresh data in 3+ days. Investigate the host (stuck WMI, hung probe, dead OMSA controller, etc).' });
     }
   }
 
   // Snooze: shows as info-only since the host's underlying state may
   // be anything; the snooze just silences notifications.
   if (agent.alertsSnoozeUntil && Date.parse(agent.alertsSnoozeUntil) > Date.now()) {
-    issues.push({ kind: 'info', icon: HEROICON_SVG.snooze, label: 'Alerts muted', detail: `Host-wide alerts snoozed until ${tsToStr(agent.alertsSnoozeUntil)}. Per-event snoozes (from the drawer's Events tab) can also silence individual signals.`, actionKind: 'snooze' });
+    issues.push({ kind: 'info', icon: STATUS_ICON.snooze, label: 'Alerts muted', detail: `Host-wide alerts snoozed until ${tsToStr(agent.alertsSnoozeUntil)}. Per-event snoozes (from the drawer's Events tab) can also silence individual signals.`, actionKind: 'snooze' });
   }
 
   // Aggregate. Any 'bad' -> bad. Else any 'warn' -> warn. Else any
   // 'info' but agent is otherwise OK -> ok-with-notes. Else ok.
   const hasBad  = issues.some(i => i.kind === 'bad');
   const hasWarn = issues.some(i => i.kind === 'warn');
-  if (hasBad)  return { kind: 'bad',  label: `${issues.filter(i => i.kind === 'bad').length} critical`, icon: HEROICON_SVG.bad, issues };
-  if (hasWarn) return { kind: 'warn', label: `${issues.filter(i => i.kind === 'warn').length} warning${issues.filter(i => i.kind === 'warn').length === 1 ? '' : 's'}`, icon: HEROICON_SVG.warn, issues };
-  return { kind: 'ok', label: 'Healthy', icon: HEROICON_SVG.ok, issues };
+  if (hasBad)  return { kind: 'bad',  label: `${issues.filter(i => i.kind === 'bad').length} critical`, icon: STATUS_ICON.bad, issues };
+  if (hasWarn) return { kind: 'warn', label: `${issues.filter(i => i.kind === 'warn').length} warning${issues.filter(i => i.kind === 'warn').length === 1 ? '' : 's'}`, icon: STATUS_ICON.warn, issues };
+  return { kind: 'ok', label: 'Healthy', icon: STATUS_ICON.ok, issues };
 }
 
 function omsaHealthOf(agent) {
@@ -4454,12 +4460,13 @@ const FLEET_COLUMNS = [
   // checks when triaging a stale host. ----
   { key: "status",     priority: 97, label: "Status",       default: true,  sortKey: "status",        thClass: "",             tdClass: "",
     // Consolidated health pill -- one clickable pill per row showing
-    // the worst aggregate state (green ✓ / yellow ⚠ / red ⛛). Click
+    // the worst aggregate state (shield-check / triangle-alert / x
+    // icons on green / yellow / red). Click
     // opens a popover listing every contributing issue with the same
     // "open drawer / snooze / mute" actions the individual badges
     // used to offer. The decommissioned / retired states still render
     // as the old muted chips since they're informational, not health
-    // signals. Off-monitoring badges (WSB ✕ / OMSA ✕ / C: ✕) also
+    // signals. Off-monitoring badges (WSB / OMSA / C: with the muted minus) also
     // stay so the operator sees explicit opt-outs at a glance.
     render: (a, ctx) => `${ctx.healthPill}${ctx.retiredChip}${ctx.staleBadge}${ctx.offBadge}` },
   { key: "agentVersion", priority: 8, label: "Agent",      default: true,  sortKey: "agentVersion",  thClass: "",             tdClass: "meta",
@@ -4674,7 +4681,7 @@ function openColumnChooser() {
     return `
       <div class="col-chooser-row" draggable="true" data-col-key="${esc(c.key)}"
            style="display:flex;align-items:center;gap:10px;padding:7px 10px;border:1px solid var(--line);border-radius:7px;background:var(--surface);cursor:grab;user-select:none;">
-        <span class="col-chooser-grip" title="Drag to reorder" style="color:var(--ink-faint);font-size:14px;line-height:1;font-family:monospace;cursor:grab;">&#x2630;</span>
+        <span class="col-chooser-grip" title="Drag to reorder" style="color:var(--ink-faint);display:inline-flex;cursor:grab;">${icon("grip-vertical", { size: 16 })}</span>
         <input type="checkbox" data-col-key="${esc(c.key)}" ${checked} style="margin:0;cursor:pointer;">
         <span style="flex:1;">${esc(c.label)}${optTag}</span>
       </div>
@@ -4754,7 +4761,7 @@ function openColumnChooser() {
       return `
         <div class="col-chooser-row" draggable="true" data-col-key="${esc(c.key)}"
              style="display:flex;align-items:center;gap:10px;padding:7px 10px;border:1px solid var(--line);border-radius:7px;background:var(--surface);cursor:grab;user-select:none;">
-          <span class="col-chooser-grip" title="Drag to reorder" style="color:var(--ink-faint);font-size:14px;line-height:1;font-family:monospace;cursor:grab;">&#x2630;</span>
+          <span class="col-chooser-grip" title="Drag to reorder" style="color:var(--ink-faint);display:inline-flex;cursor:grab;">${icon("grip-vertical", { size: 16 })}</span>
           <input type="checkbox" data-col-key="${esc(c.key)}" ${def ? "checked" : ""} style="margin:0;cursor:pointer;">
           <span style="flex:1;">${esc(c.label)}${optTag}</span>
         </div>`;
@@ -4902,7 +4909,7 @@ function renderEndpoints() {
       case "speedDown":    return a.report && a.report.speed && a.report.speed.downloadMbps;
       case "lastBoot":     return a.report && a.report.system && a.report.system.lastBoot;
       case "status":       {
-        // Order by severity: bad → warn → muted → disabled → ok so an
+        // Order by severity: bad -> warn -> muted -> disabled -> ok so an
         // ascending sort surfaces the broken hosts first.
         const order = { bad: 0, warn: 1, muted: 2, disabled: 3, ok: 4 };
         return order[statusOf(a).kind] ?? 5;
@@ -5054,7 +5061,7 @@ function renderEndpoints() {
     // visible "still muted, expires X" without having to open the
     // drawer. Clickable to undo the snooze.
     const snoozeBadge = snoozedUntil
-      ? ` <span class="badge muted badge-action" role="button" tabindex="0" data-pcid="${esc(a.id)}" data-badge-kind="snooze" title="Alerts muted until ${esc(snoozedUntil)} -- click to unmute or extend">🔕 muted</span>`
+      ? ` <span class="badge muted badge-action" role="button" tabindex="0" data-pcid="${esc(a.id)}" data-badge-kind="snooze" title="Alerts muted until ${esc(snoozedUntil)} -- click to unmute or extend">${icon("bell-off", { size: 14 })} muted</span>`
       : "";
     // Stale-data chip -- displayed when the agent has been checking
     // in fine but its probes haven't refreshed in 3+ days. Data
@@ -5087,9 +5094,9 @@ function renderEndpoints() {
     // drawer. Tiny muted chip, clickable to open the same popover
     // (which detects monitorX=false and offers a "Re-enable" option).
     const offBadges = [];
-    if (wsbMuted)  offBadges.push(`<span class="badge muted badge-action" role="button" tabindex="0" data-pcid="${esc(a.id)}" data-badge-kind="wsb"  title="WSB monitoring disabled on this host -- click to re-enable">WSB ✕</span>`);
-    if (omsaMuted) offBadges.push(`<span class="badge muted badge-action" role="button" tabindex="0" data-pcid="${esc(a.id)}" data-badge-kind="omsa" title="OMSA monitoring disabled on this host -- click to re-enable">OMSA ✕</span>`);
-    if (diskMuted) offBadges.push(`<span class="badge muted badge-action" role="button" tabindex="0" data-pcid="${esc(a.id)}" data-badge-kind="disk" title="C: drive monitoring disabled on this host -- click to re-enable">C: ✕</span>`);
+    if (wsbMuted)  offBadges.push(`<span class="badge muted badge-action" role="button" tabindex="0" data-pcid="${esc(a.id)}" data-badge-kind="wsb"  aria-label="WSB monitoring off" title="WSB monitoring disabled on this host -- click to re-enable">WSB ${icon("minus", { size: 14 })}</span>`);
+    if (omsaMuted) offBadges.push(`<span class="badge muted badge-action" role="button" tabindex="0" data-pcid="${esc(a.id)}" data-badge-kind="omsa" aria-label="OMSA monitoring off" title="OMSA monitoring disabled on this host -- click to re-enable">OMSA ${icon("minus", { size: 14 })}</span>`);
+    if (diskMuted) offBadges.push(`<span class="badge muted badge-action" role="button" tabindex="0" data-pcid="${esc(a.id)}" data-badge-kind="disk" aria-label="C: drive monitoring off" title="C: drive monitoring disabled on this host -- click to re-enable">C: ${icon("minus", { size: 14 })}</span>`);
     const offBadge = offBadges.length ? ' ' + offBadges.join(' ') : '';
     const r = a.report || {};
     const backupPills = [];
@@ -5510,7 +5517,7 @@ $$(".tab").forEach(btn => {
   btn.addEventListener("click", () => activateTab(btn.dataset.tab));
 });
 
-// Brand/logo in the top-left → home (reset to Endpoints, clear filters,
+// Brand/logo in the top-left -> home (reset to Endpoints, clear filters,
 // close drawer). Standard "click the logo to get back to where you
 // started" UX so the operator never feels stuck in a deep view.
 $("#brandHome").addEventListener("click", (e) => {
@@ -5801,11 +5808,11 @@ document.getElementById("testMasterWebhook").addEventListener("click", async () 
       ? `<details style="margin-top:6px;"><summary class="meta" style="cursor:pointer;">Show sent payload</summary><pre style="background:#0a1a26;color:#c8e6e6;padding:8px 10px;border-radius:6px;margin:6px 0 0;font-size:11px;white-space:pre-wrap;word-break:break-all;">${esc(JSON.stringify(data.sent, null, 2))}</pre></details>`
       : "";
     if (data.ok) {
-      result.innerHTML = `<span style="color:var(--ok);">✓ ${esc(String(data.status))} OK</span> &middot; <span class="meta">${esc((data.body || "").slice(0, 200) || "(empty body)")}</span>${sentBlock}`;
+      result.innerHTML = `<span style="color:var(--ok);">${icon("shield-check", { size: 14 })} ${esc(String(data.status))} OK</span> &middot; <span class="meta">${esc((data.body || "").slice(0, 200) || "(empty body)")}</span>${sentBlock}`;
     } else {
       const status = data.status ? `HTTP ${data.status}` : "Failed";
       const detail = data.error || data.body || "no detail";
-      result.innerHTML = `<span style="color:var(--danger);">✗ ${esc(status)}</span> &middot; <span class="meta">${esc(String(detail).slice(0, 300))}</span>${sentBlock}`;
+      result.innerHTML = `<span style="color:var(--danger);">${icon("x", { size: 14 })} ${esc(status)}</span> &middot; <span class="meta">${esc(String(detail).slice(0, 300))}</span>${sentBlock}`;
     }
   } catch (e) {
     if (result) result.innerHTML = `<span style="color:var(--danger);">Request failed: ${esc(e.message || e)}</span>`;
@@ -6051,8 +6058,8 @@ function computeEndpointAlerts() {
 
 // Render the compact alert chip in the tabs area. Three states:
 //   - Hidden: fleet is OK AND not snoozed
-//   - "Snoozed" form: 🔕 + 'Alerts snoozed until X' + Resume button
-//   - "Alerting" form: 🚨/⚠️ + 'N critical: HOSTNAME — reason' + Snooze 1h button
+//   - "Snoozed" form: bell-off icon + 'Alerts snoozed until X' + Resume button
+//   - "Alerting" form: triangle-alert icon + 'N critical: HOSTNAME -- reason' + Snooze 1h button
 //
 // The Snooze button defaults to 1h for quick acknowledge. Other durations
 // (4h / midnight / 8am tomorrow) stay available in the Settings tab.
@@ -6082,7 +6089,7 @@ function renderAlertChip() {
     chip.title = unknown === "Checking alerts"
       ? "Alerts show here once the endpoint list has loaded."
       : "The endpoint list could not be loaded, so alerts are unknown.";
-    chip.innerHTML = `<span>${esc(unknown)}</span>`;
+    chip.innerHTML = `<span class="chip-ico">${icon("circle-help", { size: 14 })}</span><span>${esc(unknown)}</span>`;
     return;
   }
   chip.setAttribute("role", "button");
@@ -6104,30 +6111,30 @@ function renderAlertChip() {
   // Tone comes from a class (chip-snoozed / chip-crit / chip-warn) so the
   // dark theme can restyle it. Colors set through el.style serialize as
   // rgb() and never matched the [style*="#hex"] dark-mode rules.
-  let icon, tone, label;
+  let ico, tone, label;
   if (isSnoozed) {
-    icon = '🔕';
+    ico = "bell-off";
     tone = 'chip-snoozed';
     const whenStr = until.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
     label = hasAlerts
       ? `Muted until ${whenStr} &middot; ${alerts.crit + alerts.warn} firing`
       : `Muted until ${whenStr}`;
   } else if (alerts.crit > 0 && alerts.warn > 0) {
-    icon = '🚨';
+    ico = "triangle-alert";
     tone = 'chip-crit';
     label = `<b>${alerts.crit} critical</b>, ${alerts.warn} warning${alerts.warn === 1 ? '' : 's'}`;
   } else if (alerts.crit > 0) {
-    icon = '🚨';
+    ico = "triangle-alert";
     tone = 'chip-crit';
     label = `<b>${alerts.crit} critical</b>`;
   } else {
-    icon = '⚠️';
+    ico = "triangle-alert";
     tone = 'chip-warn';
     label = `<b>${alerts.warn} warning${alerts.warn === 1 ? '' : 's'}</b>`;
   }
   chip.classList.remove('chip-snoozed', 'chip-crit', 'chip-warn');
   chip.classList.add(tone);
-  chip.innerHTML = `<span style="font-size:14px;line-height:1;">${icon}</span><span>${label}</span>`;
+  chip.innerHTML = `<span class="chip-ico">${icon(ico, { size: 14 })}</span><span>${label}</span>`;
 }
 
 // Click handler -- opens the full alert list in the badge popover.
@@ -6192,11 +6199,11 @@ function _openAlertChipPopover() {
     // meant for fast-triage muting, not vacation planning.
     controls = `
       <div style="display:flex;flex-wrap:wrap;gap:5px;padding:8px 12px 10px;">
-        <button class="btn btn-sm snooze-chip" data-chip-action="snooze-1h"   title="Mute alerts for 1 hour"><span class="snooze-ico">&#128277;</span>1h</button>
-        <button class="btn btn-sm snooze-chip" data-chip-action="snooze-4h"   title="Mute alerts for 4 hours"><span class="snooze-ico">&#128277;</span>4h</button>
-        <button class="btn btn-sm snooze-chip" data-chip-action="snooze-24h"  title="Mute alerts for 24 hours"><span class="snooze-ico">&#128277;</span>1d</button>
-        <button class="btn btn-sm snooze-chip" data-chip-action="snooze-3d"   title="Mute alerts for 3 days"><span class="snooze-ico">&#128277;</span>3d</button>
-        <button class="btn btn-sm snooze-chip" data-chip-action="snooze-1w"   title="Mute alerts for 1 week"><span class="snooze-ico">&#128277;</span>1w</button>
+        <button class="btn btn-sm snooze-chip" data-chip-action="snooze-1h"   title="Mute alerts for 1 hour">${icon("bell-off", { size: 14 })}1h</button>
+        <button class="btn btn-sm snooze-chip" data-chip-action="snooze-4h"   title="Mute alerts for 4 hours">${icon("bell-off", { size: 14 })}4h</button>
+        <button class="btn btn-sm snooze-chip" data-chip-action="snooze-24h"  title="Mute alerts for 24 hours">${icon("bell-off", { size: 14 })}1d</button>
+        <button class="btn btn-sm snooze-chip" data-chip-action="snooze-3d"   title="Mute alerts for 3 days">${icon("bell-off", { size: 14 })}3d</button>
+        <button class="btn btn-sm snooze-chip" data-chip-action="snooze-1w"   title="Mute alerts for 1 week">${icon("bell-off", { size: 14 })}1w</button>
       </div>
     `;
   }
@@ -6209,9 +6216,9 @@ function _openAlertChipPopover() {
     <div style="border-top:1px solid var(--line);padding:6px 14px 2px 14px;font-size:11px;text-transform:uppercase;letter-spacing:0.06em;color:var(--ink-faint);font-weight:700;">Alerting endpoints</div>
     <div style="column-count:${colCount};column-gap:0;column-fill:balance;padding:0 0 4px;">
       ${allHosts.map((h, i) => {
-        const rowIcon = i < alerts.crit ? '🚨' : '⚠️';
+        const rowIcon = i < alerts.crit ? icon("x", { size: 14, title: "Critical" }) : icon("triangle-alert", { size: 14, title: "Warning" });
         return `<button class="pop-action" data-chip-pcid="${esc(h.id)}" style="display:flex;align-items:baseline;gap:8px;break-inside:avoid;">
-          <span style="font-size:11px;line-height:1;">${rowIcon}</span>
+          <span class="chip-ico" style="align-self:center;">${rowIcon}</span>
           <span style="font-weight:600;flex:1;">${esc(h.name)}</span>
           ${h.reason ? `<span class="meta" style="font-size:11.5px;font-weight:400;">${esc(h.reason)}</span>` : ''}
         </button>`;
@@ -6862,7 +6869,7 @@ function renderStats() {
 
   // ---- Backup tooling adoption ----
   // Hosts where the operator clicked "stop monitoring WSB" (mute pill
-  // → monitorWsb=false) are treated as if WSB isn't installed for
+  // -> monitorWsb=false) are treated as if WSB isn't installed for
   // stat purposes -- they shouldn't appear in the WSB count, and
   // they also shouldn't get re-counted as "no backup tool found"
   // (muting was an explicit acknowledgement, not a coverage gap).
@@ -7245,16 +7252,16 @@ function renderStats() {
   // running). Any orphan card pushed to the flat `cards` array
   // (legacy code path) appends at the end so nothing gets lost.
   const SECTION_ORDER = [
-    { key: 'network',     label: 'Network',              icon: '◎' },  // bullseye-like
-    { key: 'composition', label: 'Endpoint composition', icon: '⌗' },  // viewdata square
-    { key: 'health',      label: 'Health',               icon: '♥' },  // heart
-    { key: 'tooling',     label: 'Tooling',              icon: '⚙' },  // gear
+    { key: 'network',     label: 'Network',              icon: 'network' },
+    { key: 'composition', label: 'Endpoint composition', icon: 'layout-grid' },
+    { key: 'health',      label: 'Health',               icon: 'heart-pulse' },
+    { key: 'tooling',     label: 'Tooling',              icon: 'wrench' },
   ];
   body.innerHTML = SECTION_ORDER
     .filter(s => sections[s.key].length)
     .map(s => `
       <section class="stats-section" data-section-key="${s.key}">
-        <h3 class="stats-section-header"><span class="icon">${s.icon}</span>${s.label}</h3>
+        <h3 class="stats-section-header"><span class="icon">${icon(s.icon, { size: 14 })}</span>${s.label}</h3>
         <div class="stats-grid">${sections[s.key].join("")}</div>
       </section>
     `).join("") + (cards.length ? `
@@ -7706,61 +7713,36 @@ function renderActivity() {
 }
 
 function renderActivityRow(e) {
-  // Mix of Set B (Refined Unicode) base + Set C (inline SVG) for seven
-  // event types where the SVG read better per the preview review:
-  //   omsa_warning            -> triangle alert SVG (clearer than ⚠)
-  //   wsb_failure             -> database-x SVG (carries the "backup
-  //                              target failed" semantic better than a
-  //                              generic cross glyph)
-  //   client_deleted          -> trash can SVG (more direct than minus)
-  //   client_help_desk_url_set -> chain-link SVG (reads as "URL", and
-  //                               replaces the original Set B 🛟 RING
-  //                               BUOY glyph that rendered as tofu on
-  //                               the operator's Win10 install)
-  //   token_generated         -> key SVG (cleaner than 🗝 old-key emoji)
-  //   monitoring_disabled     -> eye-slash SVG (literally what it does)
-  //   monitoring_enabled      -> eye SVG
-  //
-  // One Unicode substitution remains for the other tofu glyph:
-  //   power ⏻ -> Φ (Greek Phi, BMP, visually a power button)
-  //
-  // Each value below is either a single BMP glyph (renders as text)
-  // OR an <svg> markup string (renders as inline SVG via .activity-icon
-  // svg CSS rule above). The template-string interpolation in the
-  // return statement injects them as HTML, so SVG just works.
-  const SVG_LINK = `<svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 1 0-5 l3 -3 a4 4 0 0 1 5 5 l-2 2"/><path d="M14 10a4 4 0 0 1 0 5 l-3 3 a4 4 0 0 1 -5 -5 l2 -2"/></svg>`;
-  const SVG_TRIANGLE_ALERT = `<svg viewBox="0 0 24 24"><path d="M12 3 L22 20 L2 20 Z"/><line x1="12" y1="10" x2="12" y2="14"/><circle cx="12" cy="17" r="0.6" fill="#fff"/></svg>`;
-  const SVG_DATABASE_X = `<svg viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12v6c0 1.7 3.6 3 8 3"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="21" y1="15" x2="15" y2="21"/></svg>`;
-  const SVG_TRASH = `<svg viewBox="0 0 24 24"><polyline points="3 6 21 6"/><path d="M5 6 L6 21 h12 L19 6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>`;
-  const SVG_KEY = `<svg viewBox="0 0 24 24"><circle cx="7" cy="14" r="3"/><line x1="9.5" y1="11.5" x2="20" y2="3"/><line x1="14" y1="7" x2="17" y2="10"/><line x1="17" y1="4" x2="20" y2="7"/></svg>`;
-  const SVG_EYE_SLASH = `<svg viewBox="0 0 24 24"><path d="M2 12 s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><line x1="3" y1="3" x2="21" y2="21"/></svg>`;
-  const SVG_EYE = `<svg viewBox="0 0 24 24"><path d="M2 12 s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>`;
-
-  const iconLetter = ({
-    host_first_seen: "✦",            // sparkle -- new arrival
-    ip_change: "⇄",                  // paired arrows -- swap
-    omsa_warning: SVG_TRIANGLE_ALERT,// SVG triangle-alert
-    omsa_cleared: "✓",               // check
-    wsb_failure: SVG_DATABASE_X,     // SVG database-x
-    backup_disk_aged: "⏳",          // hourglass with sand
-    host_reassigned: "⇉",            // double rightwards arrow
-    client_added: "＋",               // fullwidth plus
-    client_deleted: SVG_TRASH,       // SVG trash can
-    client_help_desk_url_set: SVG_LINK, // SVG chain-link
-    token_generated: SVG_KEY,        // SVG key
-    token_revoked: "⊘",              // no-entry / circled division
-    agent_decommissioned: "Φ",       // Greek Phi (visually a power button)
-    agent_uninstalled: "⨯",          // vector cross
-    agent_reactivated: "↺",          // counterclockwise refresh
-    alerts_snoozed: "☾",             // crescent moon
-    alerts_unsnoozed: "🔔",          // bell
-    monitoring_disabled: SVG_EYE_SLASH, // SVG eye-slash
-    monitoring_enabled: SVG_EYE,     // SVG eye
-    marked_false_positive: "⚐",      // flag
-    update_applied: "⬆",              // bold up arrow
-    force_update_requested: "⏩",     // fast-forward
-    force_update_applied: "✔",       // heavy check
-  })[e.type] || "·";
+  // The operator's picks from preview-activity-icons.html (Set B
+  // Unicode base plus seven Set C SVGs), drawn since v0.14.172 with the
+  // Lucide glyph of the same shape, white on the type's colored badge.
+  // Unknown types keep the plain dot.
+  const iconName = ({
+    host_first_seen: "sparkle",
+    ip_change: "arrow-left-right",
+    omsa_warning: "triangle-alert",
+    omsa_cleared: "check",
+    wsb_failure: "database-x",
+    backup_disk_aged: "hourglass",
+    host_reassigned: "chevrons-right",
+    client_added: "plus",
+    client_deleted: "trash-2",
+    client_help_desk_url_set: "link",
+    token_generated: "key",
+    token_revoked: "ban",
+    agent_decommissioned: "power",
+    agent_uninstalled: "package-x",
+    agent_reactivated: "rotate-ccw",
+    alerts_snoozed: "moon",
+    alerts_unsnoozed: "bell",
+    monitoring_disabled: "eye-off",
+    monitoring_enabled: "eye",
+    marked_false_positive: "flag",
+    update_applied: "arrow-big-up",
+    force_update_requested: "fast-forward",
+    force_update_applied: "check-check",
+  })[e.type];
+  const iconLetter = iconName ? icon(iconName, { size: 16 }) : "·";
 
   const ago = fmtAge(e.ts);
   const when = tsToStr(e.ts);
@@ -7776,7 +7758,7 @@ function renderActivityRow(e) {
       summary = `${hostLink}${clientLabel} first checked in &middot; agent v${esc(e.details?.agentVersion || "?")}`;
       break;
     case "ip_change":
-      summary = `${hostLink}${clientLabel} external IP changed: <code>${esc(e.details?.previousIp || "?")}</code> &rarr; <code>${esc(e.details?.newIp || "?")}</code>`;
+      summary = `${hostLink}${clientLabel} external IP changed: <code>${esc(e.details?.previousIp || "?")}</code> to <code>${esc(e.details?.newIp || "?")}</code>`;
       break;
     case "omsa_warning":
       summary = `OMSA <b>${esc(e.details?.rollup || "warn")}</b> on ${hostLink}${clientLabel} &middot; ${esc((e.details?.issues || []).slice(0, 2).join("; ") || "details in drawer")}`;
@@ -7810,7 +7792,7 @@ function renderActivityRow(e) {
       summary = `${hostLink}${clientLabel} ${esc(e.details?.kind || "alert")} marked as false positive${e.details?.reason ? ` &middot; <span class="meta">${esc(e.details.reason)}</span>` : ""}`;
       break;
     case "host_reassigned":
-      summary = `${hostLink} reassigned: ${esc(e.details?.previousClient || "?")} &rarr; ${esc(e.details?.newClient || "?")}`;
+      summary = `${hostLink} reassigned: ${esc(e.details?.previousClient || "?")} to ${esc(e.details?.newClient || "?")}`;
       break;
     case "client_added":
       summary = `Client added: <b>${esc(targetLabel)}</b>`;
@@ -7834,7 +7816,7 @@ function renderActivityRow(e) {
       summary = `${hostLink}${clientLabel} reactivated &middot; <span class="meta">re-checked in after being marked decommissioned</span>`;
       break;
     case "update_applied":
-      summary = `Agent updated on ${hostLink}${clientLabel}: v${esc(e.details?.from || "?")} &rarr; v${esc(e.details?.to || "?")}`;
+      summary = `Agent updated on ${hostLink}${clientLabel}: v${esc(e.details?.from || "?")} to v${esc(e.details?.to || "?")}`;
       break;
     case "force_update_requested":
       summary = `Force update queued for ${hostLink}${clientLabel}${e.details?.currentVersion ? ` (currently v${esc(e.details.currentVersion)})` : ""}`;
@@ -7973,11 +7955,11 @@ function renderFeed() {
     // clicking a header would visually un-collapse every time the
     // feed refreshes, which is a few times per minute on a busy day.
     const collapsed = state.feed.collapsed.has(g.key);
-    const chevron = collapsed ? "&#9656;" : "&#9662;";  // ▸ when collapsed, ▾ when expanded
+    const chevron = icon(collapsed ? "chevron-right" : "chevron-down", { size: 14 });
     return `
       <div class="feed-card" data-feed-key="${esc(g.key)}" style="border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--surface);">
         <div class="feed-card-head" data-feed-toggle="${esc(g.key)}" role="button" tabindex="0" aria-expanded="${collapsed ? "false" : "true"}" title="Click to ${collapsed ? "expand" : "collapse"} this host's events. (Clicking the hostname still opens the drawer.)" style="padding:10px 14px;${collapsed ? "" : "border-bottom:1px solid var(--line);"}background:var(--surface-2);display:flex;align-items:center;gap:8px;cursor:pointer;user-select:none;">
-          <span class="feed-card-chevron" style="display:inline-block;width:12px;color:var(--ink-faint);font-size:11px;line-height:1;">${chevron}</span>
+          <span class="feed-card-chevron" style="display:inline-flex;width:14px;color:var(--ink-faint);line-height:1;">${chevron}</span>
           ${hostHeader}${clientChip}
           <span class="meta" style="margin-left:auto;font-size:11.5px;">${eventCount} event${eventCount === 1 ? "" : "s"}</span>
         </div>
@@ -8114,13 +8096,13 @@ function renderClients() {
     rows.push(`
       <tr data-id="${esc(c.id)}" class="client-row ${expanded ? 'expanded' : ''}" data-act="toggle" tabindex="0" aria-expanded="${expanded ? "true" : "false"}">
         <td data-card="name">
-          <div class="name">${esc(c.name)} <span class="row-chevron" aria-hidden="true">${expanded ? "▾" : "▸"}</span></div>
+          <div class="name">${esc(c.name)} <span class="row-chevron" aria-hidden="true">${icon(expanded ? "chevron-down" : "chevron-right", { size: 14 })}</span></div>
           ${c.notes ? `<div class="notes">${esc(c.notes)}</div>` : ""}
           ${c.helpDeskUrl ? `<div class="notes" style="margin-top:2px;">
             <a href="${esc(c.helpDeskUrl)}" target="_blank" rel="noopener" data-help-desk-link
                title="Per-client help desk URL. Opens in a new tab."
                style="color:var(--accent);text-decoration:none;font-size:11.5px;">
-              Help desk &#x2197;
+              Help desk ${icon("external-link", { size: 14 })}
             </a>
             <span class="meta" style="font-size:11px;color:var(--ink-faint);">&middot; ${esc(c.helpDeskUrl)}</span>
           </div>` : ""}
@@ -8640,7 +8622,7 @@ async function generateToken(clientId, opts = {}) {
   $("#copyTokenBtn").addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(rawToken);
-      $("#copyTokenBtn").textContent = "Copied ✓";
+      $("#copyTokenBtn").innerHTML = `Copied ${icon("check", { size: 16 })}`;
     } catch {
       // Fallback: select the token text so the user can ctrl+c.
       const range = document.createRange();
@@ -9056,7 +9038,7 @@ async function loadBrandLogo() {
           ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
           resolve(canvas.toDataURL("image/png"));
         };
-        img.onerror = (e) => reject(new Error("SVG → Image failed: " + (e.message || e)));
+        img.onerror = (e) => reject(new Error("SVG to Image failed: " + (e.message || e)));
         img.src = url;
       });
     } finally {
@@ -9216,7 +9198,7 @@ async function exportHostPdf(pcId) {
 
     console.log("[PDF] starting html2pdf...");
 
-    // Worker chain: toCanvas → (optional debug preview) → toPdf → save.
+    // Worker chain: toCanvas -> (optional debug preview) -> toPdf -> save.
     // Splitting it lets us inspect the canvas mid-pipeline if PDF_DEBUG_CANVAS
     // is on, without re-running the expensive capture twice.
     const worker = window.html2pdf().set(opts).from(reportDiv);
@@ -9352,7 +9334,7 @@ function buildReportDom(a, logoPngDataUrl) {
         // operator's manual pick (cfg.physicalHostManual.hostname)
         // matches the agent's Integration Services KVP report
         // (sys.physicalHost.name). Three states:
-        //   - manual + auto agree     -> green ✓ verified
+        //   - manual + auto agree     -> green circle-check "verified"
         //   - manual set, auto missing -> "awaiting agent" muted note
         //   - manual + auto differ    -> amber mismatch warning
         // Falls back to the original auto-only render when there's
@@ -9367,9 +9349,9 @@ function buildReportDom(a, logoPngDataUrl) {
           : "";
         if (manualName && autoName) {
           if (manualName.toLowerCase() === autoName.toLowerCase()) {
-            return ["Hosted on", `<b>${esc(autoName)}</b>${fqdnSuffix} <span class="phy-verified-chip" title="Manual pick matches the agent's auto-detected parent"><span class="css-icon css-check" style="color:#065f46;"></span> verified</span>`];
+            return ["Hosted on", `<b>${esc(autoName)}</b>${fqdnSuffix} <span class="phy-verified-chip" title="Manual pick matches the agent's auto-detected parent">${icon("circle-check", { size: 14 })} verified</span>`];
           }
-          return ["Hosted on", `<b>${esc(manualName)}</b> <span style="color:#b45309;">(manual)</span>${fqdnSuffix}<div class="meta" style="color:#b45309;margin-top:2px;">&#9888; agent reports <code>${esc(autoName)}</code>, doesn't match the manual pick</div>`];
+          return ["Hosted on", `<b>${esc(manualName)}</b> <span style="color:#b45309;">(manual)</span>${fqdnSuffix}<div class="meta" style="color:#b45309;margin-top:2px;">${icon("triangle-alert", { size: 14 })} agent reports <code>${esc(autoName)}</code>, doesn't match the manual pick</div>`];
         }
         if (manualName) {
           return ["Hosted on", `<b>${esc(manualName)}</b> <span class="meta">(manual)</span><div class="meta" style="margin-top:2px;">Awaiting agent confirmation -- next check-in will compare its Integration Services KVP report.</div>`];
@@ -10408,7 +10390,7 @@ function kv(rows) {
   return `<div class="kv">${rows.filter(r => r).map(r => {
     const [k, v, title] = r;
     const titleAttr = title ? ` title="${esc(title)}"` : "";
-    const helpCue = title ? ` <span class="kv-help" aria-hidden="true">?</span>` : "";
+    const helpCue = title ? ` <span class="kv-help" aria-hidden="true">${icon("circle-help", { size: 14 })}</span>` : "";
     return `<div class="k"${titleAttr}>${esc(k)}${helpCue}</div><div class="v">${v == null ? "—" : v}</div>`;
   }).join("")}</div>`;
 }
@@ -10893,7 +10875,7 @@ function computeEndpointEventCards(agent, notes, cfg) {
     cards.push({
       kind: "omsa",
       label: "Dell OMSA storage",
-      icon: "&#9889;",  // lightning
+      icon: "server",
       isActive: omsaActive,
       firstSeenAt: agent.omsaFirstWarnAt || null,
       currentStateLabel: omsaActive ? (omsaH.label || "warn") : "Recovered",
@@ -10910,7 +10892,7 @@ function computeEndpointEventCards(agent, notes, cfg) {
     cards.push({
       kind: "wsb",
       label: "WSB backup",
-      icon: "&#128190;",  // floppy
+      icon: "database-backup",
       isActive: wsbActive,
       firstSeenAt: agent.wsbLastNotifiedAt || null,
       currentStateLabel: wsbActive ? (backupH.label || "warn") : "Recovered",
@@ -10927,7 +10909,7 @@ function computeEndpointEventCards(agent, notes, cfg) {
     cards.push({
       kind: "disk",
       label: "C: drive low",
-      icon: "&#128190;",  // disk
+      icon: "hard-drive",
       isActive: diskActive,
       firstSeenAt: agent.cDriveLowFirstWarnAt || null,
       currentStateLabel: diskActive ? `${cFreePct}% free` : "Recovered",
@@ -10944,7 +10926,7 @@ function computeEndpointEventCards(agent, notes, cfg) {
     cards.push({
       kind: "backupDiskAge",
       label: "WSB backup disk age",
-      icon: "&#9203;",  // hourglass
+      icon: "hourglass",
       isActive: ageActive,
       firstSeenAt: agent.backupDiskAgeFirstWarnAt || null,
       currentStateLabel: ageActive ? (ageF.label || "Aged") : "Recovered",
@@ -10991,7 +10973,7 @@ function renderEndpointEventsTab(pcId, agent, notes, cfg) {
           <div class="note-meta">
             <b>${esc(n.createdByName || n.createdBy || "Unknown")}</b>
             <span class="meta" title="${whenAbs}">${esc(whenStr)}</span>
-            <button class="note-delete" title="Delete this note" data-note-id="${esc(n.id)}">&times;</button>
+            <button class="note-delete" title="Delete this note" aria-label="Delete this note" data-note-id="${esc(n.id)}">${icon("trash-2", { size: 16 })}</button>
           </div>
           <div class="note-body">${esc(n.body || "").replace(/\n/g, "<br>")}</div>
         </div>`;
@@ -11008,7 +10990,7 @@ function renderEndpointEventsTab(pcId, agent, notes, cfg) {
     return `
       <div class="${cardClass}" data-event-kind="${esc(c.kind)}">
         <div class="event-card-head">
-          <span class="event-card-icon">${c.icon}</span>
+          <span class="event-card-icon">${icon(c.icon, { size: 16 })}</span>
           <span class="event-card-title">${esc(c.label)}</span>
           ${stateBadge}
           <span class="event-card-meta">${esc(c.currentStateLabel)} &middot; ${esc(ageStr)}</span>
@@ -11049,7 +11031,7 @@ function renderEndpointEventsTab(pcId, agent, notes, cfg) {
         <div class="note-meta">
           <b>${esc(n.createdByName || n.createdBy || "Unknown")}</b>
           <span class="meta">${esc(whenStr)}</span>
-          <button class="note-delete" title="Delete this note" data-note-id="${esc(n.id)}">&times;</button>
+          <button class="note-delete" title="Delete this note" aria-label="Delete this note" data-note-id="${esc(n.id)}">${icon("trash-2", { size: 16 })}</button>
         </div>
         <div class="note-body">${esc(n.body || "").replace(/\n/g, "<br>")}</div>
       </div>`;
@@ -11100,7 +11082,7 @@ function renderDrawer(pcId) {
     if (clientDoc && clientDoc.helpDeskUrl) helpDeskUrl = clientDoc.helpDeskUrl;
   }
   const helpDeskChip = helpDeskUrl
-    ? ` &middot; <a href="${esc(helpDeskUrl)}" target="_blank" rel="noopener" title="Per-client help desk URL set in the Clients tab. Opens in a new tab.">Help desk &#x2197;</a>`
+    ? ` &middot; <a href="${esc(helpDeskUrl)}" target="_blank" rel="noopener" title="Per-client help desk URL set in the Clients tab. Opens in a new tab.">Help desk ${icon("external-link", { size: 14 })}</a>`
     : "";
   // Two-line layout: pcId hash on the first line (long + monospaced,
   // visually distinct), then a second line carrying the operationally-
@@ -11208,10 +11190,10 @@ function renderDrawer(pcId) {
       return `
     <details class="section section-config"${state.configPanelOpen ? " open" : ""}>
       <summary>
-        <span class="cog" aria-hidden="true">&#9881;</span>
+        <span class="cog" aria-hidden="true">${icon("settings", { size: 16 })}</span>
         <span class="config-title">Config &amp; kill-switches</span>
         <span class="config-summary">${summaryLine}</span>
-        <span class="config-chevron" aria-hidden="true">&#9656;</span>
+        <span class="config-chevron" aria-hidden="true">${icon("chevron-right", { size: 14 })}</span>
       </summary>
       ${cfgState}
 
@@ -11259,11 +11241,11 @@ function renderDrawer(pcId) {
         const awaiting = manualName && !autoName;
         let statusHtml = '';
         if (verified) {
-          statusHtml = `<span class="phy-parent-verified" title="Agent's automatic detection matches the manual selection above"><span class="css-icon css-check" style="color:#065f46;"></span> <b>Verified</b> &middot; agent's automatic detection matches.</span>`;
+          statusHtml = `<span class="phy-parent-verified" title="Agent's automatic detection matches the manual selection above">${icon("circle-check", { size: 14 })} <b>Verified</b> &middot; agent's automatic detection matches.</span>`;
         } else if (awaiting) {
           statusHtml = `<span class="phy-parent-awaiting" title="Agent hasn't confirmed this parent yet. The next check-in (within 24h) will compare its Integration Services KVP report to your selection.">Awaiting agent confirmation. The next check-in compares Integration Services KVP to your selection.</span>`;
         } else if (mismatch) {
-          statusHtml = `<span class="phy-parent-mismatch" title="Manual selection doesn't match what the agent's Integration Services KVP reports">&#9888; <b>Mismatch.</b> Agent reports <code>${esc(autoName)}</code>; manual is <code>${esc(manualName)}</code>. Re-check the dropdown or investigate the host.</span>`;
+          statusHtml = `<span class="phy-parent-mismatch" title="Manual selection doesn't match what the agent's Integration Services KVP reports">${icon("triangle-alert", { size: 14 })} <b>Mismatch.</b> Agent reports <code>${esc(autoName)}</code>; manual is <code>${esc(manualName)}</code>. Re-check the dropdown or investigate the host.</span>`;
         }
         return `
       <div style="margin:14px 0;" data-vm-parent-block>
@@ -11325,7 +11307,7 @@ function renderDrawer(pcId) {
       <div class="toggle-row" style="margin-top:10px;">
         <div>
           <div class="label">Auto-install updates</div>
-          <div class="desc">When a newer agent version is published in <a href="#" id="dGoToSettingsUpdate">Settings</a>, download + install on this host's next check-in. Verifies SHA256 + blocks downgrades. Current: <code>${esc(a.agentVersion || "?")}</code>${updateAvailableFor(a) ? ` &rarr; available: <code>${esc(state.latestAgent.version)}</code>` : ""}</div>
+          <div class="desc">When a newer agent version is published in <a href="#" id="dGoToSettingsUpdate">Settings</a>, download + install on this host's next check-in. Verifies SHA256 + blocks downgrades. Current: <code>${esc(a.agentVersion || "?")}</code>${updateAvailableFor(a) ? `, available: <code>${esc(state.latestAgent.version)}</code>` : ""}</div>
         </div>
         <label class="switch"><input type="checkbox" data-cfg="autoUpdate" ${cfg.autoUpdate !== false ? "checked" : ""}><span class="slider"></span></label>
       </div>
@@ -11468,10 +11450,10 @@ function renderDrawer(pcId) {
       return `
     <details class="section section-config"${state.configPanelOpen ? " open" : ""}>
       <summary>
-        <span class="cog" aria-hidden="true">&#9881;</span>
+        <span class="cog" aria-hidden="true">${icon("settings", { size: 16 })}</span>
         <span class="config-title">Config &amp; kill-switches</span>
         <span class="config-summary">${summaryLine}</span>
-        <span class="config-chevron" aria-hidden="true">&#9656;</span>
+        <span class="config-chevron" aria-hidden="true">${icon("chevron-right", { size: 14 })}</span>
       </summary>
 
       <div style="margin:14px 0;">
@@ -11518,11 +11500,11 @@ function renderDrawer(pcId) {
         const awaiting = manualName && !autoName;
         let statusHtml = '';
         if (verified) {
-          statusHtml = `<span class="phy-parent-verified" title="Agent's automatic detection matches the manual selection above"><span class="css-icon css-check" style="color:#065f46;"></span> <b>Verified</b> &middot; agent's automatic detection matches.</span>`;
+          statusHtml = `<span class="phy-parent-verified" title="Agent's automatic detection matches the manual selection above">${icon("circle-check", { size: 14 })} <b>Verified</b> &middot; agent's automatic detection matches.</span>`;
         } else if (awaiting) {
           statusHtml = `<span class="phy-parent-awaiting" title="Agent hasn't confirmed this parent yet. The next check-in (within 24h) will compare its Integration Services KVP report to your selection.">Awaiting agent confirmation. The next check-in compares Integration Services KVP to your selection.</span>`;
         } else if (mismatch) {
-          statusHtml = `<span class="phy-parent-mismatch" title="Manual selection doesn't match what the agent's Integration Services KVP reports">&#9888; <b>Mismatch.</b> Agent reports <code>${esc(autoName)}</code>; manual is <code>${esc(manualName)}</code>. Re-check the dropdown or investigate the host.</span>`;
+          statusHtml = `<span class="phy-parent-mismatch" title="Manual selection doesn't match what the agent's Integration Services KVP reports">${icon("triangle-alert", { size: 14 })} <b>Mismatch.</b> Agent reports <code>${esc(autoName)}</code>; manual is <code>${esc(manualName)}</code>. Re-check the dropdown or investigate the host.</span>`;
         }
         return `
       <div style="margin:14px 0;" data-vm-parent-block>
@@ -11590,7 +11572,7 @@ function renderDrawer(pcId) {
       <div class="toggle-row" style="margin-top:10px;">
         <div>
           <div class="label">Auto-install updates</div>
-          <div class="desc">When a newer agent version is published in <a href="#" id="dGoToSettingsUpdate">Settings</a>, download + install on this host's next check-in. Verifies SHA256 + blocks downgrades. Current: <code>${esc(a.agentVersion || "?")}</code>${updateAvailableFor(a) ? ` &rarr; available: <code>${esc(state.latestAgent.version)}</code>` : ""}</div>
+          <div class="desc">When a newer agent version is published in <a href="#" id="dGoToSettingsUpdate">Settings</a>, download + install on this host's next check-in. Verifies SHA256 + blocks downgrades. Current: <code>${esc(a.agentVersion || "?")}</code>${updateAvailableFor(a) ? `, available: <code>${esc(state.latestAgent.version)}</code>` : ""}</div>
         </div>
         <label class="switch"><input type="checkbox" data-cfg="autoUpdate" ${cfg.autoUpdate !== false ? "checked" : ""}><span class="slider"></span></label>
       </div>
@@ -11680,7 +11662,7 @@ function renderDrawer(pcId) {
               <b>${esc(n.createdByName || n.createdBy || "Unknown")}</b>
               <span class="meta" title="${whenAbs}">${esc(whenStr)}</span>
               ${kindChip}
-              <button class="note-delete" title="Delete this note" data-note-id="${esc(n.id)}">&times;</button>
+              <button class="note-delete" title="Delete this note" aria-label="Delete this note" data-note-id="${esc(n.id)}">${icon("trash-2", { size: 16 })}</button>
             </div>
             <div class="note-body">${esc(n.body || "").replace(/\n/g, "<br>")}</div>
             ${snoozeNote}
@@ -11691,7 +11673,7 @@ function renderDrawer(pcId) {
         ? `<div class="active-snoozes">${activeSnoozes.map(([k, s]) => `
             <span class="active-snooze-chip" title="Muted by ${esc(s.by || "?")}${s.reason ? ` &middot; ${esc(s.reason)}` : ""}">
               <b>${esc(evtLabel(k))}</b> muted &middot; ${esc(fmtSnoozeUntil(s.until))}
-              <button class="snooze-clear" data-snooze-clear="${esc(k)}" title="Clear this snooze now">&times;</button>
+              <button class="snooze-clear" data-snooze-clear="${esc(k)}" title="Clear this snooze now" aria-label="Clear this snooze now">${icon("circle-x", { size: 14 })}</button>
             </span>`).join("")}</div>`
         : "";
 
@@ -13571,7 +13553,7 @@ function _renderRollupPopover(pcId, hostname, agent) {
   const issues = rollup.issues || [];
   const list = issues.length ? issues.map(i => {
     const sevClass = i.kind === 'bad' ? 'rollup-bad' : i.kind === 'warn' ? 'rollup-warn' : 'rollup-info';
-    // i.icon is the raw Heroicons-solid SVG markup from HEROICON_SVG.
+    // i.icon is the raw Lucide SVG markup from STATUS_ICON.
     // Emit unescaped so the browser renders it as a real element
     // (not visible angle brackets). Falls back to a centered dot
     // glyph if for some reason no icon was assigned upstream.
@@ -13651,7 +13633,7 @@ function _renderBadgePopover(pcId, hostname, kind, agent) {
     ? agent.alertsSnoozeUntil : null;
   // Already-disabled detection so the popover offers Re-enable instead
   // of a duplicate "stop" + reason form when the operator clicks a
-  // greyed-out "WSB ✕" badge.
+  // greyed-out "WSB" monitoring-off badge.
   const isDisabled = (kind === 'wsb'  && agent.monitorWsb  === false)
                   || (kind === 'omsa' && agent.monitorOmsa === false)
                   || (kind === 'disk' && agent.monitorDisk === false);
@@ -13855,7 +13837,7 @@ async function forceUpdate(pcId, hostname) {
   if (!confirm(
     `Push the latest agent version (v${latest || "?"}) to ${hostname || pcId}?\n\n` +
     `• Applies on the host's next daily check-in (within 24h)\n` +
-    `• For immediate, right-click the Watchtower tray icon on the host → Check for updates\n` +
+    `• For immediate, right-click the Watchtower tray icon on the host and choose Check for updates\n` +
     `• One-shot — the Auto-install updates toggle stays as-is\n` +
     `• If this host is already at the latest version, the flag clears silently on next check-in`
   )) return;

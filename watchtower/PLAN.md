@@ -218,7 +218,14 @@ opens the whole dashboard with made-up clients and machines.
 - **State switches**: `?demo=empty` (no clients, endpoints, tokens or
   activity), `?demo=loading` (listeners attach, nothing ever arrives),
   `?demo=error` (the agents / clients / install_tokens / activity
-  listeners fail with a permission-denied error).
+  listeners fail with a permission-denied error; since v0.14.171 only the
+  first attach fails, so "Try again" succeeds), `?demo=flaky` (v0.14.171:
+  data loads, then those listeners drop after 4 seconds, so "Reconnect"
+  can be tested).
+- **Write failures**: in the browser console,
+  `window.__wtSample.failNextWrites(n, code)` (v0.14.171) makes the next
+  `n` writes fail with the given Firestore error code (default
+  `unavailable`).
 - **Storage**: theme and text size are shared with the real dashboard;
   column choices are stored under `wt.sample.endpointColumns`.
 - **Fixtures stay fictional**: invented names marked "(sample)",
