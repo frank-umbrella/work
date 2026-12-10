@@ -69,6 +69,9 @@ shows the fleet, lets us drill into any PC, and lets us flip kill-switches
 5. **`index.html`** — dashboard SPA. Single file. Firebase Auth (Google
    provider, restricted to Umbrella workspace domain via `hd` param + an
    allowlist check against `/msp_admins/{uid}`).
+   Two companion files load on demand with `import()`: `changelog.js`
+   (`export const CHANGELOG`, newest first) when someone clicks the
+   version chip, and `sample-data.js` only in sample-data mode.
 
 ## Firestore data model
 
@@ -197,6 +200,10 @@ in the dashboard which probes failed and why.
 - **Worker**: `cd worker && wrangler deploy`.
 - **Dashboard**: pushed to `frank-umbrella/work` → GitHub Pages auto-
   publishes at `frank-umbrella.github.io/work/watchtower/`.
+- **Dashboard release steps**: bump `APP_VERSION` and the `<title>` in
+  `index.html`; add the release's entry at the top of `CHANGELOG` in
+  `changelog.js` (plain words, with the why); bump the version chip and
+  the `<title>` in `docs.html`.
 
 ## Sample-data mode
 
@@ -228,6 +235,12 @@ opens the whole dashboard with made-up clients and machines.
   `unavailable`).
 - **Storage**: theme and text size are shared with the real dashboard;
   column choices are stored under `wt.sample.endpointColumns`.
+- **Timestamp shape**: documents the worker writes (`agents/{id}`, their
+  `history`, and worker-logged `activity`) go through `workerShape()`,
+  which turns ISO-time strings into Timestamp objects, the way the
+  worker's Firestore REST writes come back in production. Documents the
+  dashboard writes keep ISO strings. Date code in `index.html` reads both
+  through `toMs()`.
 - **Fixtures stay fictional**: invented names marked "(sample)",
   documentation IP ranges only (192.0.2.x, 198.51.100.x, 203.0.113.x),
   MACs from 00:00:5E:00:53:xx, @example.com emails, fake serials and

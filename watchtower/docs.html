@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- Keep the version in the title in step with the version chip below. -->
-<title>Watchtower Operator's Guide v0.14.173</title>
+<title>Watchtower Operator's Guide v0.14.174</title>
 <meta name="description" content="Operator guide for Watchtower — install, customize, uninstall, troubleshoot.">
 <meta name="robots" content="noindex">
 <!-- See index.html for rationale -- same no-cache policy. -->
@@ -219,7 +219,7 @@
       </svg>
       <div>
         <div class="meta">Umbrella Automation</div>
-        <h1>Watchtower &middot; Docs <!-- Keep in step with APP_VERSION in index.html --><span class="version-chip">v0.14.173</span></h1>
+        <h1>Watchtower &middot; Docs <!-- Keep in step with APP_VERSION in index.html --><span class="version-chip">v0.14.174</span></h1>
       </div>
     </a>
     <a class="btn brand-link" href="index.html">&larr; Back to dashboard</a>
@@ -560,6 +560,9 @@ Remove-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" 
 <p>The generation window is sticky on purpose. Clicking outside it or pressing Escape won't close it. Focus starts on <b>Copy token</b>, so pressing Enter copies it. Use the <b>X</b> in the top-right or the <b>Close</b> button at the bottom only after you've copied the token (or downloaded an installer that bakes it in). Losing the raw token means revoking and regenerating; the SHA-256 hash isn't reversible.</p>
 <p>Paste the token into the wizard at install time (or pass <code>/TOKEN=...</code> for silent installs). The installer validates it against the worker before completing and writes the verified token to <code>%ProgramData%\Watchtower\config.json</code> on the target PC. Don't share tokens across clients &mdash; the worker enforces the binding on every check-in, and using a token outside its assigned client makes alert routing wrong.</p>
 
+<h3 id="tokens-dialogs">Labels, renames and deletes</h3>
+<p>The token label, client rename, token revoke, client delete and Decommission all ask in a window inside the dashboard, not a browser pop-up. The window stays open while the change saves. If it fails, the reason shows in the window and you can try again or cancel.</p>
+
 <h3 id="tokens-revoke">Revoking a token</h3>
 <p>From the Clients tab, click <b>Tokens</b> on the client's row to expand the token list, then click <b>Revoke</b> on the token in question. The token doc is kept (with <code>revoked: true</code>) so you have an audit trail; the worker treats revoked + unknown identically so an attacker can't tell which tokens ever existed.</p>
 <p>Agents using a revoked token will start returning 401 on check-in. They keep running locally &mdash; they just stop reporting until you push a rebuilt installer with a fresh token.</p>
@@ -793,9 +796,16 @@ Remove-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" 
   <li><b>Defaults (on):</b> Client, Host, Internal IP, External IP, OS, Backup, Remote, Last check, Status.</li>
   <li><b>Optional (off):</b> Agent version, Service tag, Model (manufacturer + model), CPU, RAM, C: free, Uptime, VM host.</li>
 </ul>
-<p>Your selection is saved to <code>localStorage</code> on this browser, so each operator can run a different layout without affecting anyone else. The order in the table is fixed (canonical) so toggling a column off and back on doesn't move it around.</p>
+<p>Untick any column to hide it, default columns included. Drag a row by its handle to change the order. Your choice is saved in this browser, so each operator can run a different layout without affecting anyone else.</p>
+<p>On a narrow window the chooser may mark a ticked column <i>(hidden at this width)</i>. The table dropped it to fit; it comes back when the window is wide enough.</p>
 <p>Click <b>Reset to defaults</b> in the modal to restore the original set. The Host column can't be hidden &mdash; the table would be useless without it.</p>
-<p>Sortable optional columns: Agent version, Service tag, Model, RAM, C: free, Uptime. Click the header to toggle the sort direction.</p>
+<p>Sortable optional columns: Agent version, Service tag, Model, RAM, C: free, Uptime.</p>
+
+<h3 id="endpoints-sorting">Sorting</h3>
+<p>Click a column header to sort. The first click sorts ascending, the second descending, and the third goes back to the default order. The header's tooltip says what the next click does. From the keyboard, Tab to a header and press Enter or Space. The Clients table works the same way.</p>
+
+<h3 id="endpoints-tooltips">What a button does</h3>
+<p>Point at a button, column heading or short label such as WSB, OMSA, iDRAC or S1 to see what it does and what happens next. With the keyboard, Tab to it. On a phone, press and hold a button; a tap is enough for a label.</p>
 
 <h3 id="endpoints-cards">Narrow windows and phones</h3>
 <p>The dashboard never scrolls sideways. When the Endpoints table is wider than the window, it adjusts in steps. First it tightens the cell spacing and lets Client and OS wrap onto two lines. If that is not enough, it hides the least important of your chosen columns one at a time (hardware details such as CPU, RAM, uptime, internal IP and agent version go first; Host, Client, Status, Backup, Security, Last check and External IP go last; Host, Client, Status and the column you sorted by are never hidden). A note next to <b>Columns</b> says how many are hidden; click it to open the chooser, where they are marked &ldquo;hidden at this width&rdquo;. Your saved column choice does not change, and widening the window brings them back. When the table area is under 900px wide (phones and small tablets), or too little would be left, the rows turn into cards. Under 640px it is always cards. The Clients table turns into cards on phones.</p>
@@ -805,7 +815,7 @@ Remove-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" 
 <p>The <b>Clients</b> tab lists every customer the MSP monitors, with the number of endpoints + active install tokens per client. Click any row to expand and see the endpoint list and token inventory.</p>
 
 <h3 id="clients-rename">Rename a client</h3>
-<p>Click <b>Rename</b> on a client row. Type the new name. Behind the scenes the worker:</p>
+<p>Click <b>Rename</b> on a client row, type the new name in the window that opens, and click <b>Rename client</b>. Behind the scenes the worker:</p>
 <ol>
   <li>Updates <code>/clients/{id}.name</code> to the new value.</li>
   <li>Cascades to every <code>/agents/{pcId}</code> doc bound to this client (so the Endpoints table stops showing the old name immediately, not after each host's next check-in).</li>
@@ -944,6 +954,9 @@ Remove-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" 
   <li><b>In the Hyper-V host's drawer</b>, a <b>Guest VMs (N)</b> section appears listing every endpoint that reported this host as its parent. Each row shows the guest's client + last check-in age + status, with a click-to-jump link back to the guest.</li>
 </ul>
 <p>Hosts that don't run Watchtower can't be correlated &mdash; you'll see "<b>HYPERV-NAME</b> <span style="background:var(--surface-2);color:#475063;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:600;">not monitored</span>" in the VM drawer until you install the agent on the host too. VMware and other hypervisors don't expose the parent identity to the guest in the same way (VMware via vmtools is on the roadmap); VirtualBox doesn't expose it at all.</p>
+
+<h3 id="hyperv-unset">Amber ring on an empty choice</h3>
+<p>In a host's drawer, the <b>Client assignment</b> list gets an amber ring and a short note when the machine has no client yet. The Hyper-V host list on a VM does the same when Watchtower could not work out which host the VM runs on. The ring pulses three times, then stays. Pick a value and both go away.</p>
 
 <h2 id="backup-monitoring-continued">Backup monitoring (continued)</h2>
 

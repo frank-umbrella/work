@@ -78,6 +78,33 @@ function resolveSentinels(v) {
   return out;
 }
 
+// The worker writes through Firestore REST, and its jsToFsValue() stores
+// any string shaped like an ISO time (with Z or an offset) as a
+// timestampValue, nested maps and arrays included. The web SDK reads
+// those back as Timestamp objects, not strings. workerShape() applies
+// the same rule so sample documents the worker would have written look
+// like production; documents the dashboard writes itself stay strings.
+const ISO_TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})$/;
+export function workerShape(v) {
+  if (typeof v === "string") return ISO_TS_RE.test(v) ? SampleTimestamp.fromMillis(Date.parse(v)) : v;
+  if (v === null || typeof v !== "object") return v;
+  if (v instanceof SampleTimestamp || v instanceof Date) return v;
+  if (Array.isArray(v)) return v.map(workerShape);
+  const out = {};
+  for (const k of Object.keys(v)) out[k] = workerShape(v[k]);
+  return out;
+}
+// Activity types the worker logs for admin actions it carries out
+// (the rest of the admin entries are written by the dashboard).
+const WORKER_LOGGED_ADMIN_TYPES = new Set(["agent_decommissioned", "host_reassigned", "client_renamed", "force_update_requested"]);
+function writtenByWorker(path, data) {
+  if (/^agents\/[^/]+$/.test(path) || /^agents\/[^/]+\/history\/[^/]+$/.test(path)) return true;
+  if (/^activity\/[^/]+$/.test(path)) {
+    return (data && data.actor && data.actor.type === "agent") || WORKER_LOGGED_ADMIN_TYPES.has(data && data.type);
+  }
+  return false;
+}
+
 function isPlainObject(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v)
     && !(v instanceof SampleTimestamp) && !(v instanceof Date);
@@ -1217,9 +1244,9 @@ function createFetch({ store, fs, workerUrl, user }) {
   const json = (body, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }));
   const notAvailable = (what) => json({ ok: false, error: `${what} is not available with sample data. Nothing was sent.` }, 503);
   const readBody = (init) => { try { return JSON.parse((init && init.body) || "{}"); } catch { return {}; } };
-  const logAct = (type, target, client, details) => fs.addDoc(fs.collection(null, "activity"), {
+  const logAct = (type, target, client, details) => fs.addDoc(fs.collection(null, "activity"), workerShape({
     ts: new Date().toISOString(), type, actor: { type: "admin", id: user.email }, target, client: client || null, details: details || {},
-  });
+  }));
   const ensureConfig = (pcId) => {
     const path = `agents/${pcId}/config/current`;
     if (!store.has(path)) store.set(path, { enabled: true, emailEnabled: true, webhookEnabled: null, webhookUrl: null, uninstall: false, autoUpdate: true, clientIdOverride: null });
@@ -1250,7 +1277,7 @@ function createFetch({ store, fs, workerUrl, user }) {
         const p = `agents/${body.pcId}`;
         if (!store.has(p)) return json({ error: "Host not found" }, 404);
         await fs.updateDoc(fs.doc(null, "agents", body.pcId), {
-          decommissioned: true, decommissionedAt: new Date().toISOString(), decommissionedBy: "admin",
+          decommissioned: true, decommissionedAt: SampleTimestamp.now(), decommissionedBy: "admin",
           decommissionedByEmail: user.email, decommissionedReason: body.reason || null,
         });
         await fs.setDoc(ensureConfig(body.pcId), { uninstall: true }, { merge: true });
@@ -1353,7 +1380,7 @@ export function createSampleBackend({ variant = "1", workerUrl = "", now = Date.
   for (const [path, data] of all) {
     // demo=empty: no clients, endpoints, tokens or activity. Settings stay.
     if (v === "empty" && MAIN_COLLECTIONS.has(path.split("/")[0])) continue;
-    store.set(path, data);
+    store.set(path, writtenByWorker(path, data) ? workerShape(data) : data);
   }
   const fsImpl = createFirestore(store, v);
   const authImpl = createAuth();
