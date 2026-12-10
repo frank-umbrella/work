@@ -73,6 +73,16 @@ Pages. Two server-side pieces are deployed separately:
 
 ## Changelog
 
+### v0.12.0 - 2026-12-10
+The dashboard table was feeling crammed. This is a density pass — no columns
+were added or removed and the table still fits without sideways scrolling.
+- Taller rows with more line spacing so wrapped tag and error cells no longer
+  run into the row below.
+- Quieter headers: sentence case instead of ALL CAPS (which also narrows the
+  columns), with a single stronger line under the header row.
+- Backup-solution tags get a little more breathing room, and numbers line up
+  (tabular figures) so dates and counts read cleanly down a column.
+
 ### v0.11.0 - 2026-12-10
 Two dashboard tweaks for working with a growing list.
 - **Retired records are hidden by default.** Audits marked retired (dead or
