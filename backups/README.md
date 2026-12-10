@@ -72,6 +72,13 @@ Pages. Two server-side pieces are deployed separately:
 
 ## Changelog
 
+### v0.9.1 - 2026-12-09
+The wall board TV's account could have opened Backup Audits if the
+onboarding default was ever turned on, even though the Access Portal shows
+its switch as off and locked.
+- The wall board account never opens Backup Audits now, in the app and in
+  the rules. Nothing changes for anyone else.
+
 ### v0.9.0 - 2026-12-09
 Backup Audits now follows the **Access Portal**, like Loadout and Maps, so
 the owner decides who can open it instead of everyone on the domain. It
