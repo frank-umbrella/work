@@ -380,6 +380,12 @@
   button { font: inherit; }
   input, select, textarea { font: inherit; color: inherit; }
   code { font-family: var(--mono); font-size: 0.92em; }
+  /* Keyboard focus ring. Only shows for keyboard focus (:focus-visible),
+     so mouse use looks the same as before. Rows get an inset ring so the
+     table does not clip it; the hidden switch checkbox rings its slider. */
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  tr:focus-visible, th:focus-visible { outline-offset: -2px; }
+  .switch input:focus-visible + .slider { outline: 2px solid var(--accent); outline-offset: 2px; }
 
   /* top bar */
   header.bar { background: var(--surface); border-bottom: 1px solid var(--line); padding: 10px 20px; position: sticky; top: 0; z-index: 50; }
@@ -2533,7 +2539,7 @@
   </footer>
 
   <!-- modal -->
-  <div id="modal" role="dialog" aria-modal="true">
+  <div id="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle" aria-describedby="modalSub">
     <div class="modal-card">
       <div class="modal-head">
         <button type="button" class="modal-close-x" id="modalCloseX" aria-label="Close" title="Close">&times;</button>
@@ -2553,7 +2559,7 @@
 
   <!-- scrim + drawer -->
   <div id="scrim"></div>
-  <aside id="drawer" aria-hidden="true">
+  <aside id="drawer" role="dialog" aria-modal="true" aria-labelledby="dHost" aria-hidden="true" inert>
     <div class="drawer-head">
       <div>
         <h2 id="dHost">—</h2>
@@ -2591,7 +2597,7 @@ const firebaseConfig = {
   appId:             "1:637038228926:web:e8a793889c70162f0935ef"
 };
 
-const APP_VERSION = "0.14.167";
+const APP_VERSION = "0.14.168";
 const ALLOWED_DOMAIN = "umbrellaautomation.com";
 const WORKER_URL = "https://watchtower-worker.umbrelladev.workers.dev";
 
@@ -2608,6 +2614,10 @@ if (_versionChip) {
   _versionChip.textContent = `v${APP_VERSION}`;
   _versionChip.style.cursor = "pointer";
   _versionChip.title = "Click to view what's new in recent versions";
+  // Keyboard: focusable, and Enter/Space open it via the shared
+  // [role="button"] handler in the keyboard section.
+  _versionChip.setAttribute("role", "button");
+  _versionChip.tabIndex = 0;
   _versionChip.addEventListener("click", (e) => {
     // Stop the brand link's <a> from navigating home.
     e.preventDefault();
@@ -2622,6 +2632,11 @@ if (_versionChip) {
 // fixes). Patch-level no-op bumps don't need entries -- only stuff a
 // human reader would want to know about.
 const CHANGELOG = [
+  { version: "0.14.168", date: "2026-12-09", changes: [
+    "The install token window can no longer be lost by accident. Pressing Escape used to close it, and the token can never be shown again. Now only its X and Close buttons close it, and focus starts on Copy token.",
+    "Other windows no longer close when you click beside them. Close them with the X, Cancel, or by pressing Escape, which works like Cancel.",
+    "The dashboard now works from the keyboard. Tab to an endpoint or client row and press Enter to open it. Sort columns, status badges and the alert chip also respond to Enter and Space. Escape closes the top popup, window or details panel, and focus goes back to where you were. A teal ring shows where keyboard focus is.",
+  ]},
   { version: "0.14.167", date: "2026-12-09", changes: [
     "Easier to read in dark mode. The one-time install token was invisible, and the main buttons, toasts and the sign-in button were close to unreadable. They now use colors that hold up in both themes.",
     "Easier to read in light mode. The pale grey used for labels, column headers, tabs and ages was too faint, so it is now a little darker. Form borders and switch tracks are also easier to see.",
@@ -3131,6 +3146,10 @@ function paintSortHeaders(tableSelector, sortState) {
     const isActive = th.dataset.sort === sortState.key;
     th.classList.toggle("sorted-asc", isActive && sortState.dir === "asc");
     th.classList.toggle("sorted-desc", isActive && sortState.dir === "desc");
+    // Keyboard + screen reader: focusable, Enter/Space sort (delegated
+    // handler in the keyboard section), current order announced.
+    th.tabIndex = 0;
+    th.setAttribute("aria-sort", isActive ? (sortState.dir === "desc" ? "descending" : "ascending") : "none");
   });
 }
 
@@ -4296,6 +4315,7 @@ function renderEndpoints() {
   $("#endpointsEmpty").hidden = true;
 
   const cols = activeEndpointsColumns();
+  const _keepFocus = _keepFocusAcross(tbody);  // live re-renders keep keyboard place
   tbody.innerHTML = sortedRows.map(a => {
     // Pre-compute everything any column might need so the per-column
     // renderers stay tiny. Most of this used to live inline in the row
@@ -4558,7 +4578,7 @@ function renderEndpoints() {
       return `<td${cls}${label}>${html}</td>`;
     }).join("");
 
-    return `<tr data-id="${esc(a.id)}" class="${rowClasses}">${cells}</tr>`;
+    return `<tr data-id="${esc(a.id)}" class="${rowClasses}" tabindex="0">${cells}</tr>`;
   }).join("");
 
   $$("#endpointsBody tr").forEach(tr => {
@@ -4598,6 +4618,7 @@ function renderEndpoints() {
       openDrawer(tr.dataset.id);
     });
   });
+  _keepFocus();
 }
 
 // filter wire-up
@@ -7286,7 +7307,7 @@ function renderClients() {
     const activeTokens = tokens.filter(t => !t.revoked).length;
 
     rows.push(`
-      <tr data-id="${esc(c.id)}" class="client-row ${expanded ? 'expanded' : ''}" data-act="toggle">
+      <tr data-id="${esc(c.id)}" class="client-row ${expanded ? 'expanded' : ''}" data-act="toggle" tabindex="0" aria-expanded="${expanded ? "true" : "false"}">
         <td>
           <div class="name">${esc(c.name)} <span class="row-chevron" aria-hidden="true">${expanded ? "▾" : "▸"}</span></div>
           ${c.notes ? `<div class="notes">${esc(c.notes)}</div>` : ""}
@@ -7408,7 +7429,9 @@ function renderClients() {
       `);
     }
   }
+  const _keepFocus = _keepFocusAcross(tbody);  // keep keyboard place across re-renders
   tbody.innerHTML = rows.join("");
+  _keepFocus();
 
   // Wire up row actions. Clicking anywhere on the client row toggles
   // expand/collapse; clicking specific action buttons stops propagation
@@ -7478,11 +7501,24 @@ function renderClients() {
 }
 
 // ============== modal helper ==============
-// `persistent: true` opts out of scrim-click dismissal -- use this for any
+// `persistent: true` opts out of Escape dismissal. Use this for any
 // modal whose contents can't be recovered if closed accidentally (the raw
 // install-token display being the canonical example -- only shown once
 // per generation). The X button + foot button are still wired regardless.
+//
+// Dismissal rules (v0.14.168): a click on the dimmed backdrop never
+// closes a modal. Modals close from the X, a Cancel/Close button or
+// their confirm action. Escape counts as Cancel, except on persistent
+// modals, which ignore Escape too (see the keyboard section below).
+// Focus moves into the modal on open, Tab is kept inside it, and focus
+// goes back to whatever opened it on close.
+let _modalReturn = null;  // { el, relocate } of the element that opened the modal
 function openModal({ title, sub, body, foot, persistent }) {
+  const wasOpen = $("#modal").classList.contains("show");
+  if (!wasOpen) {
+    const opener = document.activeElement;
+    _modalReturn = { el: opener, relocate: _relocator(opener) };
+  }
   $("#modalTitle").textContent = title || "";
   $("#modalSub").textContent = sub || "";
   $("#modalBody").innerHTML = body || "";
@@ -7490,21 +7526,157 @@ function openModal({ title, sub, body, foot, persistent }) {
   $("#modal").classList.add("show");
   $("#modal").dataset.persistent = persistent ? "1" : "";
   $$("#modal [data-modal-close]").forEach(b => b.addEventListener("click", closeModal));
+  // Default focus: first control in the body, else the foot, else the X.
+  // Callers can move it afterwards (New client focuses the name field,
+  // the token modal focuses Copy token).
+  const first = _focusables($("#modalBody"))[0] || _focusables($("#modalFoot"))[0] || $("#modalCloseX");
+  if (first) first.focus({ preventScroll: true });
 }
-function closeModal() { $("#modal").classList.remove("show"); $("#modal").dataset.persistent = ""; }
-$("#modal").addEventListener("click", e => {
-  // Scrim click only closes non-persistent modals; persistent ones must
-  // be dismissed via the X (top-right) or a foot button.
-  if (e.target.id !== "modal") return;
-  if ($("#modal").dataset.persistent === "1") return;
-  closeModal();
-});
+function closeModal() {
+  const wasOpen = $("#modal").classList.contains("show");
+  $("#modal").classList.remove("show");
+  $("#modal").dataset.persistent = "";
+  if (!wasOpen) return;
+  const ret = _modalReturn;
+  _modalReturn = null;
+  if (!_restoreFocus(ret) && $("#drawer").classList.contains("open")) {
+    // Opener was re-rendered away inside the drawer: land on the drawer.
+    $("#closeDrawer").focus({ preventScroll: true });
+  }
+}
 // X button -- the always-on escape hatch. Wired once at startup so we don't
 // re-attach on every openModal() call.
 $("#modalCloseX").addEventListener("click", closeModal);
-// ESC closes any modal (persistent or not) -- keyboard escape hatch.
+
+// ============== keyboard access ==============
+// One place for Escape, Tab trapping and Enter/Space activation.
+//   Escape: the topmost layer closes first. Badge popover, then modal
+//           (persistent modals such as the install token ignore it),
+//           then the detail drawer.
+//   Tab:    stays inside an open modal, else inside the open drawer
+//           (the drawer's backdrop covers the page behind it).
+//   Enter / Space: activate focused table rows, sort headers and any
+//           non-native [role="button"]. Keys pressed inside nested
+//           controls are left alone because only e.target is checked.
+function _focusables(root) {
+  if (!root) return [];
+  return Array.from(root.querySelectorAll('a[href], button, input, select, textarea, summary, [tabindex]'))
+    .filter(el => !el.disabled && el.tabIndex >= 0 && el.type !== "hidden"
+      && !el.closest("[inert]") && el.getClientRects().length > 0);
+}
+// Returns a function that finds "the same" element again after a
+// re-render replaced it (rows, sort headers, badges, client actions).
+function _relocator(el) {
+  if (!el || el === document.body || !el.isConnected || !el.matches) return null;
+  let sel = null;
+  if (el.id) sel = `#${CSS.escape(el.id)}`;
+  else if (el.matches("tr[data-id]") && el.parentElement && el.parentElement.id) {
+    sel = `#${CSS.escape(el.parentElement.id)} > tr[data-id="${CSS.escape(el.dataset.id)}"]`;
+  } else if (el.matches("th[data-sort]") && el.closest("table[data-sort-table]")) {
+    sel = `table[data-sort-table="${CSS.escape(el.closest("table[data-sort-table]").dataset.sortTable)}"] th[data-sort="${CSS.escape(el.dataset.sort)}"]`;
+  } else if (el.dataset.pcid && el.dataset.badgeKind) {
+    sel = `[data-pcid="${CSS.escape(el.dataset.pcid)}"][data-badge-kind="${CSS.escape(el.dataset.badgeKind)}"]`;
+  } else if (el.dataset.feedToggle) {
+    sel = `[data-feed-toggle="${CSS.escape(el.dataset.feedToggle)}"]`;
+  } else if (el.dataset.act && el.dataset.id) {
+    sel = `[data-act="${CSS.escape(el.dataset.act)}"][data-id="${CSS.escape(el.dataset.id)}"]`;
+  }
+  return sel ? () => document.querySelector(sel) : null;
+}
+// ret = { el, relocate }. True when focus actually landed somewhere.
+function _restoreFocus(ret) {
+  if (!ret) return false;
+  let t = (ret.el && ret.el !== document.body && ret.el.isConnected) ? ret.el : null;
+  if (!t && ret.relocate) t = ret.relocate();
+  if (!t || typeof t.focus !== "function") return false;
+  t.focus({ preventScroll: true });
+  return document.activeElement === t;
+}
+// Call before replacing a container's innerHTML; call the result after.
+function _keepFocusAcross(container) {
+  const ae = document.activeElement;
+  if (!container || !ae || !container.contains(ae)) return () => {};
+  const relocate = _relocator(ae);
+  return () => {
+    if (ae.isConnected || !relocate) return;
+    const t = relocate();
+    if (t) t.focus({ preventScroll: true });
+  };
+}
+function _trapTab(e, scope) {
+  const items = _focusables(scope);
+  if (!items.length) { e.preventDefault(); return; }
+  const first = items[0], last = items[items.length - 1];
+  const ae = document.activeElement;
+  if (!scope.contains(ae)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); return; }
+  if (e.shiftKey && ae === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && ae === last) { e.preventDefault(); first.focus(); }
+}
+// Badge popover: when it opens, remember what opened it and move focus
+// into it so its actions can be reached with Tab.
+let _popReturn = null;
+(function () {
+  const pop = document.getElementById("badgePopover");
+  if (!pop || typeof MutationObserver === "undefined") return;
+  new MutationObserver(() => {
+    if (pop.hidden) return;
+    const ae = document.activeElement;
+    if (ae && pop.contains(ae)) return;
+    _popReturn = (ae && ae !== document.body) ? { el: ae, relocate: _relocator(ae) } : null;
+    const first = _focusables(pop)[0];
+    if (first) first.focus({ preventScroll: true });
+  }).observe(pop, { attributes: true, attributeFilter: ["hidden"], childList: true });
+})();
 document.addEventListener("keydown", e => {
-  if (e.key === "Escape" && $("#modal").classList.contains("show")) closeModal();
+  const modalOpen = $("#modal").classList.contains("show");
+  const pop = document.getElementById("badgePopover");
+  const popOpen = !!(pop && !pop.hidden);
+  const drawerOpen = $("#drawer").classList.contains("open");
+
+  if (e.key === "Escape") {
+    if (popOpen) {
+      e.preventDefault();
+      const ret = _popReturn;
+      _closeBadgePopover();
+      const ae = document.activeElement;
+      if (!ae || ae === document.body) _restoreFocus(ret);
+      return;
+    }
+    if (modalOpen) {
+      e.preventDefault();
+      // Persistent (install token): Escape does nothing on purpose.
+      if ($("#modal").dataset.persistent !== "1") closeModal();
+      return;
+    }
+    if (drawerOpen) { e.preventDefault(); closeDrawer(); }
+    return;
+  }
+
+  if (e.key === "Tab") {
+    if (modalOpen) _trapTab(e, $("#modal .modal-card"));
+    else if (popOpen && pop.contains(document.activeElement)) { /* popover: normal Tab order */ }
+    else if (drawerOpen) _trapTab(e, $("#drawer"));
+    return;
+  }
+
+  if (e.key !== "Enter" && e.key !== " ") return;
+  if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+  const t = e.target;
+  if (!(t instanceof HTMLElement)) return;
+  if (t.matches('button, a[href], input, select, textarea, summary, [contenteditable=""], [contenteditable="true"]')) return;
+  const isRow = t.matches("#endpointsBody > tr[data-id], #clientsBody > tr.client-row");
+  const isSort = t.matches("th[data-sort]");
+  const isRoleBtn = t.getAttribute("role") === "button";
+  if (!isRow && !isSort && !isRoleBtn) return;
+  e.preventDefault();  // Space must not scroll the page
+  const relocate = _relocator(t);
+  t.click();
+  // Re-renders (sort, client expand) replace the element: put focus back.
+  const ae = document.activeElement;
+  if (!t.isConnected && (!ae || ae === document.body) && relocate) {
+    const again = relocate();
+    if (again) again.focus({ preventScroll: true });
+  }
 });
 
 // ============== new-client flow ==============
@@ -7632,8 +7804,9 @@ async function generateToken(clientId, opts = {}) {
   openModal({
     title: "Install token generated",
     sub: `Bound to ${client.name}. This is the only time you'll see the raw token.`,
-    // Persistent -- scrim click can't dismiss this. Tokens are shown once
-    // only and a fat-finger close would force a revoke + regenerate.
+    // Persistent: neither a backdrop click nor Escape dismisses this.
+    // Tokens are shown once only and a fat-finger close would force a
+    // revoke + regenerate. Only the X and the Close button close it.
     persistent: true,
     body: `
       <div class="warn"><b>Copy this now.</b> Watchtower only stores the SHA-256 hash, so you can't retrieve the raw token later. If you lose it, revoke and generate a new one.</div>
@@ -7655,6 +7828,7 @@ async function generateToken(clientId, opts = {}) {
       <button class="btn btn-primary" id="copyTokenBtn">Copy token</button>
     `
   });
+  $("#copyTokenBtn").focus({ preventScroll: true });
   $("#copyTokenBtn").addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(rawToken);
@@ -7875,10 +8049,26 @@ async function deleteClient(clientId) {
 // can synchronously include them in the markup without an async fetch.
 // onSnapshot keeps it live -- another admin's note shows up in real time.
 let _drawerNotes = [];
+// Focus bookkeeping for the drawer: where to send focus when it closes.
+// Kept from the FIRST open only, so hopping between hosts inside the
+// drawer still returns to the row (or link) that opened it originally.
+let _drawerReturn = null;
+function _setDrawerA11y(open) {
+  const d = $("#drawer");
+  d.setAttribute("aria-hidden", open ? "false" : "true");
+  d.inert = !open;
+}
 function openDrawer(pcId) {
+  const wasOpen = $("#drawer").classList.contains("open");
+  if (!wasOpen) {
+    const opener = document.activeElement;
+    _drawerReturn = { el: opener, relocate: _relocator(opener), pcId };
+  }
   state.openPcId = pcId;
   $("#drawer").classList.add("open");
   $("#scrim").classList.add("show");
+  _setDrawerA11y(true);
+  if (!wasOpen) $("#closeDrawer").focus({ preventScroll: true });
   _drawerNotes = [];  // reset before subscribing -- avoids flashing the prev host's notes
   renderDrawer(pcId);
 
@@ -7917,11 +8107,20 @@ function closeDrawer() {
   // fresh (Events if it has active alerts, else Overview).
   state.drawerTab = null;
   _drawerTabActive = null;
+  const wasOpen = $("#drawer").classList.contains("open");
   $("#drawer").classList.remove("open");
   $("#scrim").classList.remove("show");
   if (state.unsub.config) { state.unsub.config(); state.unsub.config = null; }
   if (state.unsub.notes)  { state.unsub.notes();  state.unsub.notes  = null; }
   _drawerNotes = [];
+  _setDrawerA11y(false);
+  const ret = _drawerReturn;
+  _drawerReturn = null;
+  if (wasOpen && ret && !_restoreFocus(ret) && ret.pcId) {
+    // Opener is gone (table re-rendered, popover closed): use the row.
+    const row = document.querySelector(`#endpointsBody > tr[data-id="${CSS.escape(ret.pcId)}"]`);
+    if (row) row.focus({ preventScroll: true });
+  }
 }
 $("#closeDrawer").addEventListener("click", closeDrawer);
 $("#scrim").addEventListener("click", closeDrawer);
@@ -11255,6 +11454,8 @@ function renderDrawer(pcId) {
       state.openPcId = null;
       $("#drawer").classList.remove("open");
       $("#scrim").classList.remove("show");
+      _setDrawerA11y(false);
+      _drawerReturn = null;
       const nav = document.querySelector('[data-tab="clients"]');
       if (nav) nav.click();
       if (clientId) {
@@ -11264,6 +11465,7 @@ function renderDrawer(pcId) {
         // delay-after-render case since renderClients is synchronous.
         const row = document.querySelector(`#clientsBody tr.client-row[data-id="${CSS.escape(clientId)}"]`);
         if (row) row.scrollIntoView({ behavior: "smooth", block: "center" });
+        if (row) row.focus({ preventScroll: true });
       }
     });
   }
@@ -12424,7 +12626,14 @@ function openBadgePopover(anchorEl) {
 
 function _closeBadgePopover() {
   const pop = document.getElementById('badgePopover');
-  if (pop) { pop.hidden = true; pop.innerHTML = ''; }
+  if (!pop) return;
+  // If keyboard focus was inside the popover, hand it back to the badge
+  // or chip that opened it instead of dropping it on <body>.
+  const hadFocus = pop.contains(document.activeElement);
+  pop.hidden = true; pop.innerHTML = '';
+  const ret = _popReturn;
+  _popReturn = null;
+  if (hadFocus) _restoreFocus(ret);
 }
 
 // Click-outside + Escape to close. Registered once at module load.
@@ -12435,9 +12644,8 @@ document.addEventListener('click', (e) => {
   if (e.target.closest && e.target.closest('.badge-action')) return;  // re-click on a badge re-opens via row handler
   _closeBadgePopover();
 });
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') _closeBadgePopover();
-});
+// Escape for the popover lives in the shared keyboard handler (topmost
+// layer closes first, then focus goes back to the badge that opened it).
 window.addEventListener('resize', _closeBadgePopover);
 // Close on page scroll, but NOT when the scroll event originated
 // inside the popover itself (a long host list / column-grid of
