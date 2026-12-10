@@ -3,7 +3,10 @@
 Run from the repo root or this directory; output is written to the parent
 folder (work/linklock/).
 """
+from io import BytesIO
 from pathlib import Path
+
+import cairosvg
 from PIL import Image, ImageDraw, ImageFont
 
 HERE = Path(__file__).resolve().parent
@@ -13,6 +16,12 @@ BG = (246, 247, 249)        # --bg     #f6f7f9
 INK = (26, 31, 43)          # --ink    #1a1f2b
 INK_SOFT = (71, 80, 99)     # --ink-soft #475063
 ACCENT = (26, 86, 219)      # --accent #1a56db
+
+# Lucide "link" icon (24x24 viewBox). Kept inline so the build has no asset dep.
+LUCIDE_LINK_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+<path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+</svg>"""
 
 
 def load_font(size, bold=False):
@@ -30,9 +39,18 @@ def load_font(size, bold=False):
     return ImageFont.load_default()
 
 
-def draw_padlock(d: ImageDraw.ImageDraw, cx: int, cy: int, scale: float,
-                 lock_color, hole_color):
-    """Draw a padlock centered at (cx, cy) with overall height ~ 380*scale."""
+def draw_link_icon(img: Image.Image, cx: int, cy: int, size: int, color):
+    """Render the Lucide link icon via cairosvg and composite at (cx, cy)."""
+    hex_color = "#{:02x}{:02x}{:02x}".format(*color[:3])
+    svg = LUCIDE_LINK_SVG.format(color=hex_color).encode("utf-8")
+    png = cairosvg.svg2png(bytestring=svg, output_width=size, output_height=size)
+    icon = Image.open(BytesIO(png)).convert("RGBA")
+    img.paste(icon, (cx - size // 2, cy - size // 2), icon)
+
+
+def draw_padlock(img: Image.Image, d: ImageDraw.ImageDraw, cx: int, cy: int,
+                 scale: float, lock_color, inner_color):
+    """Padlock with a Lucide link icon in the body. Overall height ~ 380*scale."""
     body_w = int(280 * scale)
     body_h = int(220 * scale)
     body_x0 = cx - body_w // 2
@@ -44,7 +62,7 @@ def draw_padlock(d: ImageDraw.ImageDraw, cx: int, cy: int, scale: float,
         radius=int(26 * scale), fill=lock_color,
     )
 
-    # Shackle: thick arc over the body, with vertical legs reaching down into body
+    # Shackle: thick top-half arc with vertical legs reaching down into body
     shackle_w = int(190 * scale)
     shackle_h = int(190 * scale)
     shackle_thickness = int(38 * scale)
@@ -52,14 +70,12 @@ def draw_padlock(d: ImageDraw.ImageDraw, cx: int, cy: int, scale: float,
     shackle_y0 = body_y0 - shackle_h + int(shackle_thickness // 2)
     shackle_x1 = shackle_x0 + shackle_w
     shackle_y1 = shackle_y0 + shackle_h
-    # Top half arc (180° to 360° in PIL = left-to-right across the top)
     d.arc(
         (shackle_x0, shackle_y0, shackle_x1, shackle_y1),
         start=180, end=360, fill=lock_color, width=shackle_thickness,
     )
-    # Legs: connect arc endpoints down into body
     leg_top = shackle_y0 + shackle_h // 2
-    leg_overlap = int(8 * scale)  # tuck slightly into body for clean join
+    leg_overlap = int(8 * scale)
     d.rectangle(
         (shackle_x0, leg_top, shackle_x0 + shackle_thickness, body_y0 + leg_overlap),
         fill=lock_color,
@@ -69,17 +85,13 @@ def draw_padlock(d: ImageDraw.ImageDraw, cx: int, cy: int, scale: float,
         fill=lock_color,
     )
 
-    # Keyhole on body: circle + downward rectangle
-    kh_r = int(22 * scale)
-    kh_cy = body_y0 + body_h // 2 - int(10 * scale)
-    d.ellipse(
-        (cx - kh_r, kh_cy - kh_r, cx + kh_r, kh_cy + kh_r),
-        fill=hole_color,
-    )
-    d.rectangle(
-        (cx - int(11 * scale), kh_cy, cx + int(11 * scale), kh_cy + int(48 * scale)),
-        fill=hole_color,
-    )
+    # Lucide link icon in the body, centered on the body. Lucide's path extents
+    # occupy ~70% of the 24-unit viewBox, so request a slightly larger box than
+    # the visible chain to keep usable body padding.
+    link_size = int(200 * scale)
+    link_cx = cx
+    link_cy = body_y0 + body_h // 2
+    draw_link_icon(img, link_cx, link_cy, link_size, inner_color)
 
 
 def build_og_image():
@@ -87,13 +99,11 @@ def build_og_image():
     img = Image.new("RGB", (W, H), BG)
     d = ImageDraw.Draw(img)
 
-    # Subtle bottom accent bar
     d.rectangle((0, H - 8, W, H), fill=ACCENT)
 
-    # Padlock on left
-    draw_padlock(d, cx=260, cy=H // 2, scale=1.0, lock_color=ACCENT, hole_color=BG)
+    draw_padlock(img, d, cx=260, cy=H // 2, scale=1.0,
+                 lock_color=ACCENT, inner_color=BG)
 
-    # Right side: text block
     text_x = 520
     font_title = load_font(140, bold=True)
     font_sub = load_font(44, bold=False)
@@ -102,7 +112,7 @@ def build_og_image():
     d.text((text_x, 170), "LinkLock", fill=INK, font=font_title)
     d.text((text_x, 340), "One-time encrypted", fill=INK_SOFT, font=font_sub)
     d.text((text_x, 392), "password sharing", fill=INK_SOFT, font=font_sub)
-    d.text((text_x, 490), "Encrypted in browser  •  Burned after first reveal",
+    d.text((text_x, 490), "Encrypted in browser  \u2022  Burned after first reveal",
            fill=INK_SOFT, font=font_foot)
 
     out = OUT_DIR / "og-image.png"
@@ -114,9 +124,8 @@ def build_apple_touch_icon():
     S = 180
     img = Image.new("RGB", (S, S), ACCENT)
     d = ImageDraw.Draw(img)
-    # White padlock on accent background, scaled down
-    draw_padlock(d, cx=S // 2, cy=S // 2, scale=0.42,
-                 lock_color=(255, 255, 255), hole_color=ACCENT)
+    draw_padlock(img, d, cx=S // 2, cy=S // 2, scale=0.42,
+                 lock_color=(255, 255, 255), inner_color=ACCENT)
     out = OUT_DIR / "apple-touch-icon.png"
     img.save(out, "PNG", optimize=True)
     print(f"wrote {out} ({out.stat().st_size} bytes)")
