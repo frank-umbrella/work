@@ -198,6 +198,37 @@ in the dashboard which probes failed and why.
 - **Dashboard**: pushed to `frank-umbrella/work` → GitHub Pages auto-
   publishes at `frank-umbrella.github.io/work/watchtower/`.
 
+## Sample-data mode
+
+The dashboard normally needs a work Google sign-in and live client data,
+so UI changes could not be checked before they shipped. Sample-data mode
+opens the whole dashboard with made-up clients and machines.
+
+- **How to open it**: serve `T:/ClaudeCodeRepo/work` with any static
+  server on your own machine (not ports 8000 or 8188), then open
+  `http://localhost:8742/watchtower/index.html?demo=1`. It only turns on
+  for `localhost`, `127.0.0.1` or `[::1]` AND a `demo` value in the
+  address; on any other host the flag is ignored.
+- **What it does**: `index.html` loads `sample-data.js` with a dynamic
+  `import()` only in that case. The module stands in for Firebase Auth
+  (a signed-in "Sample Admin"), Firestore (an in-memory store; writes
+  re-fire listeners and vanish on reload) and the Cloudflare worker
+  (canned answers). Other network hosts are refused. A yellow strip and a
+  `[Sample]` title prefix mark the page.
+- **State switches**: `?demo=empty` (no clients, endpoints, tokens or
+  activity), `?demo=loading` (listeners attach, nothing ever arrives),
+  `?demo=error` (the agents / clients / install_tokens / activity
+  listeners fail with a permission-denied error).
+- **Storage**: theme and text size are shared with the real dashboard;
+  column choices are stored under `wt.sample.endpointColumns`.
+- **Fixtures stay fictional**: invented names marked "(sample)",
+  documentation IP ranges only (192.0.2.x, 198.51.100.x, 203.0.113.x),
+  MACs from 00:00:5E:00:53:xx, @example.com emails, fake serials and
+  tokens. The repo is public.
+- **New UI states get a fixture**: when a change adds a badge, banner or
+  empty state, add an endpoint spec (or edit one) in `sample-data.js` so
+  it can be checked in both themes and at phone width before it ships.
+
 ## Open questions (deferred)
 
 - Should the agent also report Hyper-V VM list? (Belarc does — easy add)

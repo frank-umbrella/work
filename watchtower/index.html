@@ -2580,8 +2580,11 @@
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.13.0/firebase-app.js";
-import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.13.0/firebase-auth.js";
-import { getFirestore, collection, doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, onSnapshot, query, where, orderBy, limit, serverTimestamp } from "https://www.gstatic.com/firebasejs/12.13.0/firebase-firestore.js";
+// Auth + Firestore functions are imported under _fb aliases; the plain
+// names are bound further down (see "Sample-data mode") so every call
+// site stays unchanged.
+import { getAuth, GoogleAuthProvider, signInWithPopup as _fbSignInWithPopup, signOut as _fbSignOut, onAuthStateChanged as _fbOnAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.13.0/firebase-auth.js";
+import { getFirestore, collection as _fbCollection, doc as _fbDoc, getDoc as _fbGetDoc, setDoc as _fbSetDoc, updateDoc as _fbUpdateDoc, deleteDoc as _fbDeleteDoc, addDoc as _fbAddDoc, onSnapshot as _fbOnSnapshot, query as _fbQuery, where as _fbWhere, orderBy as _fbOrderBy, limit as _fbLimit, serverTimestamp as _fbServerTimestamp } from "https://www.gstatic.com/firebasejs/12.13.0/firebase-firestore.js";
 
 // ------------------------------------------------------------------
 // Firebase config — watchtower-6fbe1 project (separate from the
@@ -2597,13 +2600,63 @@ const firebaseConfig = {
   appId:             "1:637038228926:web:e8a793889c70162f0935ef"
 };
 
-const APP_VERSION = "0.14.168";
+const APP_VERSION = "0.14.169";
 const ALLOWED_DOMAIN = "umbrellaautomation.com";
 const WORKER_URL = "https://watchtower-worker.umbrelladev.workers.dev";
 
-const app = initializeApp(firebaseConfig);
-const auth = getAuth(app);
-const db = getFirestore(app);
+// ------------------------------------------------------------------
+// Sample-data mode (local development only). On when BOTH hold:
+// the page is served from localhost / 127.0.0.1 / [::1], AND the URL
+// has ?demo=1 (or demo=empty / demo=loading / demo=error). Computed
+// once here from the address bar only; storage, the hash and
+// postMessage cannot turn it on. When it is false nothing below
+// changes behavior: the plain names point at the real Firebase
+// functions and sample-data.js is never requested.
+// ------------------------------------------------------------------
+const _SAMPLE_VARIANT = (() => {
+  const h = location.hostname;
+  if (h !== "localhost" && h !== "127.0.0.1" && h !== "[::1]") return null;
+  const v = new URLSearchParams(location.search).get("demo");
+  return (v === "1" || v === "empty" || v === "loading" || v === "error") ? v : null;
+})();
+const SAMPLE_MODE = _SAMPLE_VARIANT !== null;
+// The await below lets DOMContentLoaded fire before the rest of this
+// module runs (sample mode only), so remember whether it already did.
+let _domReadyFired = false;
+document.addEventListener("DOMContentLoaded", () => { _domReadyFired = true; }, { once: true });
+function _onDomReady(fn) {
+  if (SAMPLE_MODE && _domReadyFired) fn();
+  else document.addEventListener("DOMContentLoaded", fn);
+}
+const _sample = SAMPLE_MODE
+  ? (await import("./sample-data.js")).createSampleBackend({ variant: _SAMPLE_VARIANT, workerUrl: WORKER_URL })
+  : null;
+if (SAMPLE_MODE) _sample.installChrome();
+const signInWithPopup    = SAMPLE_MODE ? _sample.authFns.signInWithPopup    : _fbSignInWithPopup;
+const signOut            = SAMPLE_MODE ? _sample.authFns.signOut            : _fbSignOut;
+const onAuthStateChanged = SAMPLE_MODE ? _sample.authFns.onAuthStateChanged : _fbOnAuthStateChanged;
+const collection      = SAMPLE_MODE ? _sample.firestore.collection      : _fbCollection;
+const doc             = SAMPLE_MODE ? _sample.firestore.doc             : _fbDoc;
+const getDoc          = SAMPLE_MODE ? _sample.firestore.getDoc          : _fbGetDoc;
+const setDoc          = SAMPLE_MODE ? _sample.firestore.setDoc          : _fbSetDoc;
+const updateDoc       = SAMPLE_MODE ? _sample.firestore.updateDoc       : _fbUpdateDoc;
+const deleteDoc       = SAMPLE_MODE ? _sample.firestore.deleteDoc       : _fbDeleteDoc;
+const addDoc          = SAMPLE_MODE ? _sample.firestore.addDoc          : _fbAddDoc;
+const onSnapshot      = SAMPLE_MODE ? _sample.firestore.onSnapshot      : _fbOnSnapshot;
+const query           = SAMPLE_MODE ? _sample.firestore.query           : _fbQuery;
+const where           = SAMPLE_MODE ? _sample.firestore.where           : _fbWhere;
+const orderBy         = SAMPLE_MODE ? _sample.firestore.orderBy         : _fbOrderBy;
+const limit           = SAMPLE_MODE ? _sample.firestore.limit           : _fbLimit;
+const serverTimestamp = SAMPLE_MODE ? _sample.firestore.serverTimestamp : _fbServerTimestamp;
+// Every fetch() in this module goes through here. Sample mode answers
+// worker + GitHub calls locally and refuses other hosts.
+const fetch = SAMPLE_MODE ? _sample.fetch : (...args) => globalThis.fetch(...args);
+// localStorage keys that sample mode keeps apart from the real ones.
+const _lsKey = (key) => SAMPLE_MODE ? _sample.storageKey(key) : key;
+
+const app = SAMPLE_MODE ? null : initializeApp(firebaseConfig);
+const auth = SAMPLE_MODE ? _sample.auth : getAuth(app);
+const db = SAMPLE_MODE ? _sample.db : getFirestore(app);
 
 // Populate the header version chip as soon as JS is alive — doesn't
 // depend on sign-in, so it's visible the moment the app shell mounts.
@@ -2632,6 +2685,10 @@ if (_versionChip) {
 // fixes). Patch-level no-op bumps don't need entries -- only stuff a
 // human reader would want to know about.
 const CHANGELOG = [
+  { version: "0.14.169", date: "2026-12-09", changes: [
+    "We could not check changes to the dashboard before they went live, because it only opens with a work sign-in. A sample-data mode now lets a developer open the whole dashboard on their own computer with made-up clients and machines. It does nothing on the live site.",
+    "Sample mode only turns on for a page served from the developer's own computer with ?demo=1 in the address. A yellow strip at the top and a [Sample] tab title make it obvious. Nothing in it is real, nothing is sent anywhere, and changes disappear on reload.",
+  ]},
   { version: "0.14.168", date: "2026-12-09", changes: [
     "The install token window can no longer be lost by accident. Pressing Escape used to close it, and the token can never be shown again. Now only its X and Close buttons close it, and focus starts on Copy token.",
     "Other windows no longer close when you click beside them. Close them with the X, Cancel, or by pressing Escape, which works like Cancel.",
@@ -3036,7 +3093,7 @@ if (document.readyState === "loading") {
 // Wire the header toggles + Settings tab buttons. Uses delegation
 // on the document so the buttons in the Settings tab (which may be
 // hidden until the panel is mounted) still respond.
-document.addEventListener("DOMContentLoaded", () => {
+_onDomReady(() => {
   const themeBtn = document.getElementById("themeToggleBtn");
   if (themeBtn) {
     themeBtn.addEventListener("click", () => {
@@ -3512,7 +3569,7 @@ onAuthStateChanged(auth, async (user) => {
   // adds multiple accounts to their browser). Rules will reject too,
   // but client-side check gives a clearer error message.
   const email = user.email || "";
-  if (!email.toLowerCase().endsWith("@" + ALLOWED_DOMAIN.toLowerCase())) {
+  if (!SAMPLE_MODE && !email.toLowerCase().endsWith("@" + ALLOWED_DOMAIN.toLowerCase())) {
     await signOut(auth);
     $("#signinErr").textContent = `Sign-in must be a @${ALLOWED_DOMAIN} account.`;
     $("#signinErr").hidden = false;
@@ -3555,7 +3612,7 @@ onAuthStateChanged(auth, async (user) => {
     // re-trigger -- and so the URL stays clean if the operator
     // bookmarks it.
     try {
-      const cleanUrl = window.location.origin + window.location.pathname;
+      const cleanUrl = window.location.origin + window.location.pathname + (SAMPLE_MODE ? `?demo=${_SAMPLE_VARIANT}` : "");
       window.history.replaceState({}, '', cleanUrl);
     } catch {}
   }
@@ -3944,7 +4001,7 @@ const FLEET_COLUMNS = [
 
 function getSelectedEndpointsColumns() {
   try {
-    const raw = localStorage.getItem("wt.endpointColumns");
+    const raw = localStorage.getItem(_lsKey("wt.endpointColumns"));
     if (!raw) return FLEET_COLUMNS.filter(c => c.default).map(c => c.key);
     const arr = JSON.parse(raw);
     if (!Array.isArray(arr)) throw new Error();
@@ -3968,7 +4025,7 @@ function getSelectedEndpointsColumns() {
 }
 
 function setSelectedEndpointsColumns(keys) {
-  try { localStorage.setItem("wt.endpointColumns", JSON.stringify(keys)); } catch {}
+  try { localStorage.setItem(_lsKey("wt.endpointColumns"), JSON.stringify(keys)); } catch {}
   // Persist to Firestore so preferences sync across devices and browsers.
   // Fire-and-forget: if the user isn't signed in yet (shouldn't happen in
   // practice -- you can't reach the Endpoints table before auth resolves)
@@ -3994,7 +4051,7 @@ async function loadUserColumnPrefs(uid) {
     // the table (e.g. a column key that was renamed or removed).
     const valid = prefs.endpointColumns.filter(k => FLEET_COLUMNS.some(c => c.key === k));
     if (!valid.length) return;
-    try { localStorage.setItem("wt.endpointColumns", JSON.stringify(valid)); } catch {}
+    try { localStorage.setItem(_lsKey("wt.endpointColumns"), JSON.stringify(valid)); } catch {}
     renderEndpointsHead();
     renderEndpoints();
   } catch {
@@ -5154,6 +5211,7 @@ document.getElementById("clearSkipVersions").addEventListener("click", clearSkip
 // for that release.
 document.getElementById("downloadInstallerLink").addEventListener("click", (e) => {
   e.preventDefault();
+  if (SAMPLE_MODE) { toast("Installer downloads are not available with sample data."); return; }
   const latest = state.latestAgent || {};
   const slimUrl = latest.downloadUrl;
   const lmiUrl = latest.downloadUrlWithLogmein;
@@ -7753,7 +7811,8 @@ async function generateToken(clientId, opts = {}) {
   // string (prefix included) — match exactly when baking into the installer.
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   const b64 = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  const rawToken = `wt_${b64}`;
+  // Sample mode: a short, obviously fake token instead of the real shape.
+  const rawToken = SAMPLE_MODE ? `wt_SAMPLE_${b64.slice(0, 10)}` : `wt_${b64}`;
   const hash = await sha256Hex(rawToken);
 
   let label;
@@ -11484,7 +11543,7 @@ async function loadWarrantyAsync(tag) {
   // Session-cache so closing/reopening the drawer doesn't refetch. The
   // worker also caches server-side for 24h, but this saves us a round
   // trip during normal click-around.
-  const cacheKey = `warranty:${tag}`;
+  const cacheKey = `${SAMPLE_MODE ? "sample:" : ""}warranty:${tag}`;
   const cached = sessionStorage.getItem(cacheKey);
   if (cached) {
     try {

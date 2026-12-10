@@ -1,0 +1,1311 @@
+// Watchtower sample-data mode.
+//
+// Loaded by index.html with a dynamic import() ONLY when the page runs on
+// localhost / 127.0.0.1 / [::1] with ?demo=1 (or demo=empty, demo=loading,
+// demo=error). On any other host this file is never requested.
+//
+// It stands in for Firebase Auth, Firestore and the Cloudflare worker so a
+// developer can open the whole dashboard with made-up data. Everything lives
+// in memory: writes re-fire the affected listeners and vanish on reload.
+//
+// Rules for fixtures (this file is in a public repo):
+//   - every name, host, serial, token and address is invented;
+//   - external IPs only from the documentation ranges 192.0.2.0/24,
+//     198.51.100.0/24 and 203.0.113.0/24; MACs only 00:00:5E:00:53:xx;
+//     emails only @example.com; ASNs only from 64496-64511;
+//   - all times are relative to page load so ages always look right.
+// New UI states should get a fixture here so they can be checked before
+// they ship.
+
+const H = 3600e3;
+const D = 24 * H;
+const MIN = 60e3;
+
+const MAIN_COLLECTIONS = new Set(["agents", "clients", "install_tokens", "activity"]);
+
+// ---------------------------------------------------------------------------
+// Timestamp: same surface the page uses from Firestore's Timestamp
+// (toDate, toMillis, seconds, nanoseconds, valueOf for comparisons).
+// ---------------------------------------------------------------------------
+export class SampleTimestamp {
+  constructor(seconds, nanoseconds) {
+    this.seconds = seconds;
+    this.nanoseconds = nanoseconds;
+  }
+  static fromMillis(ms) {
+    const seconds = Math.floor(ms / 1000);
+    return new SampleTimestamp(seconds, Math.round((ms - seconds * 1000) * 1e6));
+  }
+  static now() { return SampleTimestamp.fromMillis(Date.now()); }
+  toMillis() { return this.seconds * 1000 + Math.floor(this.nanoseconds / 1e6); }
+  toDate() { return new Date(this.toMillis()); }
+  isEqual(o) { return o instanceof SampleTimestamp && o.seconds === this.seconds && o.nanoseconds === this.nanoseconds; }
+  // Firestore's Timestamp.valueOf returns a sortable string, not a number.
+  valueOf() {
+    const s = String(this.seconds + 62135596800).padStart(12, "0");
+    return s + "." + String(this.nanoseconds).padStart(9, "0");
+  }
+  toJSON() { return { seconds: this.seconds, nanoseconds: this.nanoseconds }; }
+}
+
+const SERVER_TS = Object.freeze({ __sampleServerTimestamp: true });
+
+function clone(v) {
+  if (v === null || typeof v !== "object") return v;
+  if (v instanceof SampleTimestamp) return v;
+  if (v instanceof Date) return new Date(v.getTime());
+  if (Array.isArray(v)) return v.map(clone);
+  const out = {};
+  for (const k of Object.keys(v)) out[k] = clone(v[k]);
+  return out;
+}
+
+function resolveSentinels(v) {
+  if (v === SERVER_TS) return SampleTimestamp.now();
+  if (v === null || typeof v !== "object") return v;
+  if (v instanceof SampleTimestamp || v instanceof Date) return v;
+  if (Array.isArray(v)) return v.map(resolveSentinels);
+  const out = {};
+  for (const k of Object.keys(v)) {
+    if (v[k] !== undefined) out[k] = resolveSentinels(v[k]);
+  }
+  return out;
+}
+
+function isPlainObject(v) {
+  return v !== null && typeof v === "object" && !Array.isArray(v)
+    && !(v instanceof SampleTimestamp) && !(v instanceof Date);
+}
+
+function deepMerge(base, patch) {
+  const out = isPlainObject(base) ? { ...base } : {};
+  for (const k of Object.keys(patch)) {
+    const pv = patch[k];
+    out[k] = (isPlainObject(pv) && isPlainObject(out[k])) ? deepMerge(out[k], pv) : pv;
+  }
+  return out;
+}
+
+function getField(obj, fieldPath) {
+  let cur = obj;
+  for (const part of String(fieldPath).split(".")) {
+    if (cur === null || typeof cur !== "object" || !(part in cur)) return undefined;
+    cur = cur[part];
+  }
+  return cur;
+}
+
+function setField(obj, fieldPath, value) {
+  const parts = String(fieldPath).split(".");
+  let cur = obj;
+  for (let i = 0; i < parts.length - 1; i++) {
+    if (!isPlainObject(cur[parts[i]])) cur[parts[i]] = {};
+    cur = cur[parts[i]];
+  }
+  cur[parts[parts.length - 1]] = value;
+}
+
+// Firestore orders values by type first, then by value.
+function typeRank(v) {
+  if (v === null) return 0;
+  if (typeof v === "boolean") return 1;
+  if (typeof v === "number") return 2;
+  if (v instanceof SampleTimestamp || v instanceof Date) return 3;
+  if (typeof v === "string") return 4;
+  return 5;
+}
+function compareValues(a, b) {
+  const ra = typeRank(a);
+  const rb = typeRank(b);
+  if (ra !== rb) return ra - rb;
+  if (ra === 3) {
+    const ma = a instanceof Date ? a.getTime() : a.toMillis();
+    const mb = b instanceof Date ? b.getTime() : b.toMillis();
+    return ma - mb;
+  }
+  if (ra === 1 || ra === 2) return Number(a) - Number(b);
+  if (ra === 4) return a < b ? -1 : a > b ? 1 : 0;
+  return 0;
+}
+
+function autoId() {
+  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  let s = "";
+  for (let i = 0; i < 20; i++) s += chars[Math.floor(Math.random() * chars.length)];
+  return s;
+}
+
+function permissionDenied() {
+  const e = new Error("Missing or insufficient permissions.");
+  e.name = "FirebaseError";
+  e.code = "permission-denied";
+  return e;
+}
+
+// ---------------------------------------------------------------------------
+// Fake Firestore: in-memory store keyed by document path.
+// Supports exactly the shapes index.html uses: doc / collection refs,
+// query(collection, orderBy, limit, where), onSnapshot on docs and queries,
+// getDoc, setDoc (with merge), updateDoc (dotted field paths), deleteDoc,
+// addDoc, serverTimestamp.
+// ---------------------------------------------------------------------------
+class DocRef {
+  constructor(path) {
+    const segs = path.split("/");
+    this.type = "document";
+    this.path = path;
+    this.id = segs[segs.length - 1];
+    this.parentPath = segs.slice(0, -1).join("/");
+  }
+}
+class ColRef {
+  constructor(path) {
+    const segs = path.split("/");
+    this.type = "collection";
+    this.path = path;
+    this.id = segs[segs.length - 1];
+  }
+}
+class SampleQuery {
+  constructor(col, constraints) {
+    this.type = "query";
+    this.col = col;
+    this.constraints = constraints;
+  }
+}
+
+function joinPath(first, rest) {
+  const base = (first && first.path) ? [first.path] : [];
+  return base.concat(rest.map(String)).join("/");
+}
+
+function createFirestore(store, variant) {
+  const listeners = new Set();
+  let pending = new Set();
+  let flushScheduled = false;
+
+  const db = { type: "firestore", sample: true };
+
+  function docSnapshot(path) {
+    const data = store.get(path);
+    const ref = new DocRef(path);
+    return {
+      id: ref.id,
+      ref,
+      exists: () => data !== undefined,
+      data: () => (data === undefined ? undefined : clone(data)),
+      get: (f) => clone(getField(data, f)),
+      metadata: { hasPendingWrites: false, fromCache: false },
+    };
+  }
+
+  function runQuery(target) {
+    const col = target.type === "query" ? target.col : target;
+    const constraints = target.type === "query" ? target.constraints : [];
+    let rows = [];
+    for (const [path, data] of store) {
+      if (new DocRef(path).parentPath === col.path) rows.push([path, data]);
+    }
+    for (const c of constraints) {
+      if (c.kind !== "where") continue;
+      rows = rows.filter(([, d]) => {
+        const v = getField(d, c.field);
+        switch (c.op) {
+          case "==": return v !== undefined && compareValues(v, c.value) === 0;
+          case "!=": return v !== undefined && compareValues(v, c.value) !== 0;
+          case "<": return v !== undefined && compareValues(v, c.value) < 0;
+          case "<=": return v !== undefined && compareValues(v, c.value) <= 0;
+          case ">": return v !== undefined && compareValues(v, c.value) > 0;
+          case ">=": return v !== undefined && compareValues(v, c.value) >= 0;
+          case "in": return Array.isArray(c.value) && c.value.some(x => compareValues(v, x) === 0);
+          case "array-contains": return Array.isArray(v) && v.some(x => compareValues(x, c.value) === 0);
+          default: throw new Error(`sample Firestore: where op ${c.op} not supported`);
+        }
+      });
+    }
+    const orders = constraints.filter(c => c.kind === "orderBy");
+    if (orders.length) {
+      // Like Firestore: documents missing an orderBy field are left out.
+      rows = rows.filter(([, d]) => orders.every(o => getField(d, o.field) !== undefined));
+      rows.sort((a, b) => {
+        for (const o of orders) {
+          const cmp = compareValues(getField(a[1], o.field), getField(b[1], o.field));
+          if (cmp) return o.dir === "desc" ? -cmp : cmp;
+        }
+        return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0;
+      });
+    } else {
+      rows.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+    }
+    const lim = constraints.find(c => c.kind === "limit");
+    if (lim) rows = rows.slice(0, lim.n);
+    return rows;
+  }
+
+  function querySnapshot(target) {
+    const docs = runQuery(target).map(([path]) => docSnapshot(path));
+    return {
+      docs,
+      size: docs.length,
+      empty: docs.length === 0,
+      forEach: (cb) => docs.forEach(cb),
+      metadata: { hasPendingWrites: false, fromCache: false },
+    };
+  }
+
+  function snapshotFor(target) {
+    return target.type === "document" ? docSnapshot(target.path) : querySnapshot(target);
+  }
+
+  function listenerMatches(l, path) {
+    if (l.target.type === "document") return l.target.path === path;
+    const col = l.target.type === "query" ? l.target.col : l.target;
+    return new DocRef(path).parentPath === col.path;
+  }
+
+  function deliver(l) {
+    if (!l.active) return;
+    try { l.next(snapshotFor(l.target)); } catch (e) { console.error("[sample] listener threw", e); }
+  }
+
+  function flush() {
+    flushScheduled = false;
+    const paths = pending;
+    pending = new Set();
+    for (const l of listeners) {
+      if (!l.active || l.silent) continue;
+      for (const p of paths) {
+        if (listenerMatches(l, p)) { deliver(l); break; }
+      }
+    }
+  }
+
+  function touched(path) {
+    pending.add(path);
+    if (!flushScheduled) {
+      flushScheduled = true;
+      setTimeout(flush, 0);
+    }
+  }
+
+  function rootCollection(target) {
+    const p = target.type === "query" ? target.col.path : target.path;
+    return p.split("/")[0];
+  }
+
+  const api = {
+    doc(first, ...rest) {
+      const path = joinPath(first, rest);
+      if (path.split("/").length % 2 !== 0) throw new Error(`sample Firestore: "${path}" is not a document path`);
+      return new DocRef(path);
+    },
+    collection(first, ...rest) {
+      const path = joinPath(first, rest);
+      if (path.split("/").length % 2 !== 1) throw new Error(`sample Firestore: "${path}" is not a collection path`);
+      return new ColRef(path);
+    },
+    query(col, ...constraints) {
+      return new SampleQuery(col.type === "query" ? col.col : col, (col.constraints || []).concat(constraints));
+    },
+    where(field, op, value) { return { kind: "where", field, op, value }; },
+    orderBy(field, dir = "asc") { return { kind: "orderBy", field, dir }; },
+    limit(n) { return { kind: "limit", n }; },
+    serverTimestamp() { return SERVER_TS; },
+
+    onSnapshot(target, next, error) {
+      if (next && typeof next === "object") { error = next.error; next = next.next; }
+      const l = { target, next: next || (() => {}), error, active: true, silent: false };
+      listeners.add(l);
+      if (variant === "loading") {
+        // Listener attaches, nothing ever arrives.
+        l.silent = true;
+      } else if (variant === "error" && MAIN_COLLECTIONS.has(rootCollection(target))) {
+        l.silent = true;
+        setTimeout(() => {
+          if (!l.active) return;
+          const err = permissionDenied();
+          if (typeof l.error === "function") l.error(err);
+          else console.error("[sample] Uncaught Error in snapshot listener:", err);
+        }, 0);
+      } else {
+        setTimeout(() => deliver(l), 0);
+      }
+      return () => { l.active = false; listeners.delete(l); };
+    },
+
+    getDoc(ref) {
+      if (variant === "loading") return new Promise(() => {});
+      return Promise.resolve(docSnapshot(ref.path));
+    },
+
+    setDoc(ref, data, opts) {
+      const resolved = resolveSentinels(data);
+      const prev = store.get(ref.path);
+      store.set(ref.path, (opts && opts.merge && prev) ? deepMerge(prev, resolved) : resolved);
+      touched(ref.path);
+      return Promise.resolve();
+    },
+
+    updateDoc(ref, data) {
+      const prev = store.get(ref.path);
+      if (prev === undefined) {
+        const e = new Error(`No document to update: ${ref.path}`);
+        e.name = "FirebaseError";
+        e.code = "not-found";
+        return Promise.reject(e);
+      }
+      const next = clone(prev);
+      const resolved = resolveSentinels(data);
+      for (const k of Object.keys(resolved)) setField(next, k, resolved[k]);
+      store.set(ref.path, next);
+      touched(ref.path);
+      return Promise.resolve();
+    },
+
+    deleteDoc(ref) {
+      store.delete(ref.path);
+      touched(ref.path);
+      return Promise.resolve();
+    },
+
+    addDoc(col, data) {
+      const ref = new DocRef(`${col.path}/${autoId()}`);
+      return api.setDoc(ref, data).then(() => ref);
+    },
+  };
+
+  return { db, api, _listeners: listeners };
+}
+
+// ---------------------------------------------------------------------------
+// Fake auth: a signed-in "Sample Admin". No Firebase Auth call is made.
+// ---------------------------------------------------------------------------
+function createAuth() {
+  const user = {
+    uid: "sample-admin",
+    email: "sample.admin@example.com",
+    displayName: "Sample Admin",
+    photoURL: null,
+    emailVerified: true,
+    isAnonymous: false,
+    providerData: [],
+    getIdToken: async () => "sample-id-token-not-real",
+  };
+  const callbacks = new Set();
+  const auth = { name: "sample-auth", currentUser: user };
+  const fire = () => { for (const cb of callbacks) cb(auth.currentUser); };
+  const fns = {
+    onAuthStateChanged(_auth, cb) {
+      callbacks.add(cb);
+      setTimeout(() => { if (callbacks.has(cb)) cb(auth.currentUser); }, 0);
+      return () => callbacks.delete(cb);
+    },
+    // Sign out shows the real sign-in screen; "Sign in with Google" then
+    // signs straight back in as Sample Admin without any popup.
+    signOut() {
+      auth.currentUser = null;
+      setTimeout(fire, 0);
+      return Promise.resolve();
+    },
+    signInWithPopup() {
+      auth.currentUser = user;
+      setTimeout(fire, 0);
+      return Promise.resolve({ user });
+    },
+  };
+  return { auth, fns, user };
+}
+
+// ---------------------------------------------------------------------------
+// Fixtures
+// ---------------------------------------------------------------------------
+const LATEST_AGENT = "0.14.55";
+
+function buildFixtures(now) {
+  const iso = (ago) => new Date(now - ago).toISOString();
+  const ahead = (ms) => new Date(now + ms).toISOString();
+  const ts = (ago) => SampleTimestamp.fromMillis(now - ago);
+  const pad = (n) => String(n).padStart(2, "0");
+  const cim = (ago) => {
+    const d = new Date(now - ago);
+    return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}`;
+  };
+  const docs = new Map();
+  const put = (path, data) => docs.set(path, data);
+  const ADMIN = "sample.admin@example.com";
+  const TECH = "alex.tech@example.com";
+
+  // ----- clients -----
+  const clients = {
+    nwd: { id: "sample-client-northwind", name: "Northwind Dental (sample)", notes: "Two-chair dental office. Front desk opens at 7:30.", helpDeskUrl: "https://helpdesk.example.com/northwind", sentinelOneToken: "SAMPLE-S1-SITE-TOKEN-NORTHWIND-NOT-REAL", createdAt: iso(420 * D), createdBy: ADMIN },
+    hsl: { id: "sample-client-harbor", name: "Harbor Street Law (sample)", notes: "Hyper-V host with three guests. Partners travel with laptops.", helpDeskUrl: "https://helpdesk.example.com/harbor-street", sentinelOneToken: "SAMPLE-S1-SITE-TOKEN-HARBOR-NOT-REAL", createdAt: iso(380 * D), createdBy: ADMIN },
+    bvp: { id: "sample-client-bluevalley", name: "Blue Valley Pediatrics (sample)", notes: null, createdAt: iso(300 * D), createdBy: TECH },
+    crf: { id: "sample-client-cedar", name: "Cedar Ridge Farm Supply (sample)", notes: "Shop floor PCs are shared logins.", createdAt: iso(250 * D), createdBy: TECH },
+    lrv: { id: "sample-client-longname", name: "The Lakeside Regional Cooperative of Independent Veterinary Clinics and Animal Hospitals (sample)", notes: "Very long client name on purpose: checks wrapping in the table, the drawer subhead and the client filter.", helpDeskUrl: "https://helpdesk.example.com/a/very/long/path/for/the/lakeside/regional/veterinary/cooperative/portal", createdAt: iso(90 * D), createdBy: ADMIN },
+    qpb: { id: "sample-client-quietpines", name: "Quiet Pines Bookkeeping (sample)", notes: "Signed last week. No machines installed yet.", createdAt: iso(5 * D), createdBy: ADMIN },
+  };
+  for (const c of Object.values(clients)) {
+    const { id, ...rest } = c;
+    put(`clients/${id}`, rest);
+  }
+
+  // ----- install tokens (doc id = hash; these are fake hashes) -----
+  const tokHash = (n) => `sample${String(n).padStart(2, "0")}-hash-not-real-${"0".repeat(36)}`;
+  const tokens = [
+    [clients.nwd, { label: "Initial", createdAt: iso(420 * D), createdBy: ADMIN, revoked: false }],
+    [clients.hsl, { label: "Initial rollout", createdAt: iso(380 * D), createdBy: ADMIN, revoked: false }],
+    [clients.hsl, { label: "Laptop refresh 2025", createdAt: iso(200 * D), createdBy: TECH, revoked: true, revokedAt: iso(120 * D), revokedBy: ADMIN }],
+    // Legacy-shaped token doc: no label, no createdAt, no createdBy.
+    [clients.hsl, { revoked: false }],
+    [clients.bvp, { label: "Initial", createdAt: iso(300 * D), createdBy: TECH, revoked: false }],
+    [clients.crf, { label: "Initial", createdAt: iso(250 * D), createdBy: TECH, revoked: false }],
+    [clients.lrv, { label: "Initial", createdAt: iso(90 * D), createdBy: ADMIN, revoked: false }],
+    [clients.qpb, { label: "Initial", createdAt: iso(5 * D), createdBy: ADMIN, revoked: false }],
+  ];
+  tokens.forEach(([c, t], i) => put(`install_tokens/${tokHash(i + 1)}`, { clientId: c.id, clientName: c.name, label: null, ...t }));
+
+  // ----- settings -----
+  put("settings/webhook", { url: "https://hooks.example.com/watchtower-sample", updatedAt: iso(30 * D), updatedBy: ADMIN });
+  put("settings/agentVersion", {
+    version: LATEST_AGENT,
+    downloadUrl: `https://example.com/sample/Watchtower-Setup-${LATEST_AGENT}.exe`,
+    sha256: "0123456789abcdef".repeat(4),
+    notes: "Sample release notes. Not a real build.",
+    skipVersions: ["0.14.50"],
+    updatedAt: iso(12 * D),
+    updatedBy: ADMIN,
+  });
+  put("settings/notifications", { intake: true, ipChange: true, omsaWarning: true, diskLow: false, backupDiskAged: true, backupFailure: true, uninstall: true, updatedAt: iso(40 * D), updatedBy: ADMIN });
+  // settings/backupDiskAge and settings/alertSnooze are left out on purpose
+  // so the default threshold and "no fleet snooze" paths render.
+
+  // ----- small builders -----
+  let macSeq = 1;
+  const mac = () => `00:00:5E:00:53:${(macSeq++ & 0xff).toString(16).toUpperCase().padStart(2, "0")}`;
+  const nic = (ip, o = {}) => ({
+    description: o.description || "Example Gigabit Network Connection",
+    name: o.name || "Ethernet",
+    mac: mac(),
+    speedMbps: o.speedMbps === undefined ? 1000 : o.speedMbps,
+    ipv4: ip ? [ip] : [],
+    ipv6: [],
+    gateways: o.gateways || [ip ? ip.replace(/\.\d+$/, ".1") : "10.0.0.1"],
+    dnsServers: o.dns || ["10.0.0.10"],
+    dhcpEnabled: o.dhcp !== false,
+    dhcpServer: o.dhcp === false ? null : "10.0.0.10",
+    interfaceIndex: 4,
+  });
+  let drvSeq = 1;
+  const drive = (model, sizeGB, o = {}) => ({
+    model, interfaceType: o.iface || "SCSI", sizeGB, serial: `SAMPLE-DRV-${String(drvSeq++).padStart(4, "0")}`,
+    status: o.status || "OK", partitions: o.partitions || 3,
+    firmwareRevision: o.fw || "SMPL01", manufacturer: o.mfr || "(Standard disk drives)",
+    vendorId: o.vendorId || null, productId: o.productId || null, pnpDeviceId: null,
+  });
+  const vol = (letter, sizeGB, freeGB, o = {}) => ({ letter, label: o.label || (letter === "C:" ? "OS" : "Data"), filesystem: o.fs || "NTFS", type: o.type || "Local Disk", sizeGB, freeGB });
+  const SOFTWARE_NAMES = [
+    ["Sample Browser", "Sample Software Co."], ["Example Office Suite", "Example Software Inc."], ["Contoso PDF Viewer", "Contoso Ltd."],
+    ["Fabrikam Imaging Bridge", "Fabrikam Inc."], ["Sample Runtime Libraries", "Sample Software Co."], ["Example Practice Manager", "Example Software Inc."],
+    ["Contoso Scanner Driver", "Contoso Ltd."], ["Sample Archive Tool", "Sample Software Co."], ["Example Media Player", "Example Software Inc."],
+    ["Fabrikam Label Printer Utility", "Fabrikam Inc."], ["Sample Remote Help", "Sample Software Co."], ["Example Chat", "Example Software Inc."],
+  ];
+  const software = (n) => {
+    const installed = [];
+    for (let i = 0; i < n; i++) {
+      const [name, publisher] = SOFTWARE_NAMES[i % SOFTWARE_NAMES.length];
+      const suffix = i >= SOFTWARE_NAMES.length ? ` (component ${Math.floor(i / SOFTWARE_NAMES.length) + 1})` : "";
+      installed.push({ name: name + suffix, version: `${1 + (i % 9)}.${i % 7}.${100 + i}`, publisher, installDate: "20250314", scope: "machine" });
+    }
+    return { count: installed.length, installed };
+  };
+  const hotfixes = (n) => {
+    const recent = [];
+    for (let i = 0; i < Math.min(n, 12); i++) recent.push({ id: `KB99901${String(n - i).padStart(2, "0")}`, description: i % 3 ? "Update" : "Security Update", installedOn: iso((i * 9 + 3) * D).slice(0, 10), installedBy: "NT AUTHORITY\\SYSTEM" });
+    return { total: n, recent };
+  };
+  const updateItem = (n, severity, o = {}) => ({
+    title: o.title || `2026-12 Sample Cumulative Update for Windows (KB99902${String(n).padStart(2, "0")})`,
+    kb: `KB99902${String(n).padStart(2, "0")}`, severity, category: o.category || "Security Updates",
+    sizeMB: o.sizeMB || 312, sizeBytes: (o.sizeMB || 312) * 1048576, releaseDate: iso((n + 2) * D).slice(0, 10),
+  });
+  const wuPatched = () => ({ pendingCount: 0, severityBreakdown: {}, rebootRequired: false, updates: [] });
+  const wuPending = (sev, reboot = false) => {
+    const updates = [];
+    let n = 1;
+    for (const [s, count] of Object.entries(sev)) for (let i = 0; i < count; i++) updates.push(updateItem(n++, s, s === "Unspecified" ? { category: "Definition Updates", title: `Sample Defender definition update (KB99902${String(n).padStart(2, "0")})`, sizeMB: 0 } : {}));
+    return { pendingCount: updates.length, severityBreakdown: sev, rebootRequired: reboot, updates };
+  };
+  const defender = (mode) => {
+    if (mode === "absent") return undefined;
+    const base = { enabled: true, realtimeOn: true, serviceEnabled: true, definitionsVersion: "1.999.123.0", definitionsUpdated: iso(6 * H), lastQuickScan: iso(20 * H), lastFullScan: iso(9 * D), engineVersion: "1.1.99999.1", productVersion: "4.18.99999.1" };
+    if (mode === "realtime-off") return { ...base, realtimeOn: false };
+    if (mode === "passive") return { ...base, enabled: false, realtimeOn: false, lastFullScan: null };
+    if (mode === "stale-defs") return { ...base, definitionsVersion: "1.990.001.0", definitionsUpdated: iso(19 * D) };
+    return base;
+  };
+  const admins = (host, o = {}) => ({
+    members: o.members || [
+      { name: `${host}\\Administrator`, type: "user", principalSource: "Local" },
+      { name: "SAMPLEDOM\\Domain Admins", type: "group", principalSource: "ActiveDirectory" },
+    ],
+    builtinAdministratorEnabled: !!o.builtinEnabled,
+    usedAdsiFallback: !!o.adsi,
+  });
+  const ISPS = [
+    { isp: "Example Fiber", ispRaw: "EXAMPLE-FIBER-64500", asn: "64500", geo: "Sample City, Example State, US", lat: 39.1, lng: -94.6, cfColo: "SMP1" },
+    { isp: "Sample Cable Co", ispRaw: "SAMPLE-CABLE-64501", asn: "64501", geo: "Harbor Town, Example State, US", lat: 41.5, lng: -81.7, cfColo: "SMP2" },
+    { isp: "Demo Wireless Broadband", ispRaw: "DEMO-WISP-64502", asn: "64502", geo: "Valley View, Example State, US", lat: 35.1, lng: -106.6, cfColo: "SMP3" },
+  ];
+  const speed = (ispIdx, o = {}) => {
+    if (o.state === "testing") return { downloadMbps: null, uploadMbps: null, latencyMs: null, tested_at: null, error: null };
+    if (o.state === "failed") return { ...ISPS[ispIdx], downloadMbps: null, uploadMbps: null, latencyMs: null, tested_at: iso(2 * D), error: "speed test timed out after 30 s (sample)" };
+    return { ...ISPS[ispIdx], downloadMbps: o.down || 212.4, uploadMbps: o.up || 38.9, latencyMs: o.lat || 14.2, tested_at: iso(o.testedAgo || 3 * D), error: null };
+  };
+  const outage = (startAgo, durMs, reason = "internet_down") => ({
+    startedAt: iso(startAgo), endedAt: iso(startAgo - durMs), durationSec: Math.round(durMs / 1000), reason, attempts: Math.max(1, Math.round(durMs / (5 * MIN))),
+  });
+  const OS = {
+    w11: { name: "Microsoft Windows 11 Pro", version: "10.0.22631", build: "22631" },
+    w10: { name: "Microsoft Windows 10 Pro", version: "10.0.19045", build: "19045" },
+    s2022: { name: "Microsoft Windows Server 2022 Standard", version: "10.0.20348", build: "20348" },
+    s2019: { name: "Microsoft Windows Server 2019 Standard", version: "10.0.17763", build: "17763" },
+    s2016: { name: "Microsoft Windows Server 2016 Standard", version: "10.0.14393", build: "14393" },
+    s2012: { name: "Microsoft Windows Server 2012 R2 Standard", version: "6.3.9600", build: "9600" },
+  };
+  const HW = {
+    optiplex: { manufacturer: "Dell Inc.", model: "OptiPlex 7090" },
+    latitude: { manufacturer: "Dell Inc.", model: "Latitude 5440" },
+    t340: { manufacturer: "Dell Inc.", model: "PowerEdge T340" },
+    t150: { manufacturer: "Dell Inc.", model: "PowerEdge T150" },
+    r650: { manufacturer: "Dell Inc.", model: "PowerEdge R650" },
+    t330: { manufacturer: "Dell Inc.", model: "PowerEdge T330" },
+    generic: { manufacturer: "Example Computers", model: "EX-Tower 400" },
+    genericLaptop: { manufacturer: "Sample Systems", model: "SampleBook 14 G3" },
+    hyperv: { manufacturer: "Microsoft Corporation", model: "Virtual Machine", hypervisor: "Microsoft Hyper-V" },
+    vmware: { manufacturer: "VMware, Inc.", model: "VMware7,1", hypervisor: "VMware" },
+  };
+
+  // Build one /agents doc from a compact spec. Everything not given gets a
+  // healthy default so each spec only lists what makes that host special.
+  const agentIds = {};
+  function endpoint(s) {
+    const id = `sample-${s.host.toLowerCase()}`;
+    agentIds[s.host] = id;
+    const client = clients[s.client];
+    const hw = HW[s.hw || "optiplex"];
+    const os = OS[s.os || "w11"];
+    const checkinAgo = s.checkinAgo === undefined ? 2 * H : s.checkinAgo;
+    const collectedAgo = s.collectedAgo === undefined ? checkinAgo : s.collectedAgo;
+    const c = s.cDrive || [237, 141];
+    const cPct = Math.round((c[1] / c[0]) * 100);
+    const ramGB = s.ramGB || 16;
+    const report = {
+      collectedAt: iso(collectedAgo),
+      collectionMs: s.collectionMs || 21450,
+      system: {
+        hostname: s.host,
+        workgroup: s.domain || "WORKGROUP",
+        partOfDomain: !!s.domain,
+        manufacturer: hw.manufacturer,
+        model: hw.model,
+        isVirtual: !!hw.hypervisor,
+        hypervisor: hw.hypervisor || null,
+        isHypervisor: !!s.isHypervisor,
+        ...(s.physicalHost ? { physicalHost: s.physicalHost } : {}),
+        serviceTag: hw.hypervisor ? "SAMPLE-VM-UUID-0000" : (s.tag || ""),
+        biosVersion: "1.2.3",
+        biosDate: "20240115",
+        os: { ...os, installDate: cim(s.osAge || 500 * D), lastBoot: cim(s.uptime || 3 * D + 4 * H), edition: 48, architecture: "64-bit" },
+        cpu: { name: s.cpu || "Example Core i7-11700 @ 2.50GHz", cores: 8, logicalProcessors: 16, speedMhz: 2500, socketCount: 1 },
+        memory: { totalGB: ramGB, modules: [{ slot: "DIMM1", sizeGB: ramGB, speedMhz: 3200, manufacturer: "Example Memory" }] },
+        tpm: s.tpm === false ? { present: false } : { present: true, enabled: true, activated: true, specVersion: "2.0, 0, 1.59" },
+      },
+      network: { externalIp: s.ext, nics: s.nics || [nic(s.int)], _source: "Get-NetAdapter", _diagnostics: {} },
+      storage: {
+        drives: s.drives || [drive("Example NVMe SSD 256GB", 238.47, { vendorId: "SMPL", productId: "NVME256" })],
+        volumes: s.volumes || [vol("C:", c[0], c[1])],
+      },
+      software: software(s.softwareCount || 34),
+      hotfixes: hotfixes(s.hotfixCount || 41),
+      users: { accounts: [{ name: "Administrator", fullName: "", disabled: !s.builtinEnabled, lockout: false, passwordExpires: false, passwordRequired: true, sid: "S-1-5-21-0-0-0-500", sidType: 1 }] },
+      usb: { devices: s.usb || [], count: (s.usb || []).length },
+      windowsUpdates: s.wu || wuPatched(),
+      speed: s.speed === null ? undefined : (s.speed || speed(s.isp || 0)),
+      ...(s.admins === undefined ? { localAdmins: admins(s.host) } : (s.admins === null ? {} : { localAdmins: s.admins })),
+      ...(defender(s.defender || "on") ? { defender: defender(s.defender || "on") } : {}),
+      ...(s.probes || {}),
+    };
+    if (report.speed === undefined) delete report.speed;
+    const doc = {
+      pcId: id,
+      hostname: s.host,
+      client: client.name,
+      clientId: client.id,
+      helpDeskUrl: client.helpDeskUrl || null,
+      tokenLegacy: false,
+      agentVersion: s.agentVersion || LATEST_AGENT,
+      lastCheckin: iso(checkinAgo),
+      installedAt: iso(s.installedAgo || 200 * D),
+      externalIp: s.ext,
+      externalIpChangedAt: iso(s.ipChangedAgo || 60 * D),
+      internalIp: s.int,
+      physicalHost: s.physicalHost ? s.physicalHost.name : null,
+      omsaFirstWarnAt: null,
+      cDriveSizeGB: c[0],
+      cDriveFreeGB: c[1],
+      cDriveFreePct: cPct,
+      cDriveLowFirstWarnAt: cPct < 10 ? iso(4 * D) : null,
+      backupDiskAgeFirstWarnAt: null,
+      omsaLastNotifiedAt: null,
+      cDriveLowLastNotifiedAt: cPct < 10 ? iso(4 * D) : null,
+      wsbLastNotifiedAt: null,
+      backupDiskAgeLastNotifiedAt: null,
+      intakeFirstSeenAt: iso(s.installedAgo || 200 * D),
+      intakeEmailSent: true,
+      wsbPendingFailures: [],
+      monitorWsb: true,
+      monitorOmsa: true,
+      monitorDisk: true,
+      alertsSnoozeUntil: null,
+      lifecycle: "active",
+      offlinePeriods: s.outages || [],
+      lastFailureKind: null,
+      reportCollectedAt: iso(collectedAgo),
+      report,
+      ...(s.top || {}),
+    };
+    if (s.noOfflineHistory) delete doc.offlinePeriods;
+    put(`agents/${id}`, doc);
+    if (s.config) {
+      put(`agents/${id}/config/current`, {
+        enabled: true, emailEnabled: true, webhookEnabled: null, webhookUrl: null, uninstall: false,
+        autoUpdate: true, clientIdOverride: null, updatedAt: iso(20 * D), updatedBy: ADMIN, ...s.config,
+      });
+    }
+    return id;
+  }
+
+  // ----- probe builders -----
+  const idrac = (state = "running") => ({ installed: true, version: "5.3.0.0", serviceName: "dcismeng", serviceState: state });
+  const lmi = (desc, o = {}) => ({ installed: true, version: "4.1.99999", serviceState: o.state || "running", guardianServiceState: "running", description: desc, descriptionSource: desc ? "HKLM\\SOFTWARE\\LogMeIn\\V5\\Gui (sample)" : null });
+  const s1 = (state = "running", version = "24.1.2.6") => ({ installed: true, version, serviceState: state, helperServiceState: state });
+  const omsaOk = () => ({
+    installed: true, version: "11.0.0.0", healthRollup: "ok",
+    controllers: [{ id: "0", name: "PERC H330 Adapter (sample)", firmware: "25.5.9.0001", driver: "6.604.06.00", status: "Ok" }],
+    virtualDisks: [{ id: "0", name: "OS", layout: "RAID-1", size: "446.63 GB", state: "Ready", status: "Ok", controllerId: "0" }],
+    physicalDisks: [
+      { id: "0:1:0", name: "Physical Disk 0:1:0", controllerId: "0", product: "Example SSD 480GB", vendor: "EXAMPLE", serial: "SAMPLE-PD-0001", capacity: "446.63 GB", status: "Ok", predictiveFailure: "No" },
+      { id: "0:1:1", name: "Physical Disk 0:1:1", controllerId: "0", product: "Example SSD 480GB", vendor: "EXAMPLE", serial: "SAMPLE-PD-0002", capacity: "446.63 GB", status: "Ok", predictiveFailure: "No" },
+    ],
+  });
+  const wsbJob = (ago, result, err) => ({ startTime: iso(ago), jobType: "Backup", result, jobState: "Completed", errorDescription: err || null });
+
+  // ---------------------------------------------------------------------
+  // Northwind Dental
+  // ---------------------------------------------------------------------
+  endpoint({
+    host: "NWD-FRONT-01", client: "nwd", tag: "SAMPLE1", int: "10.20.0.21", ext: "203.0.113.10", isp: 0,
+    probes: { logmein: lmi("NWD-FRONT-01"), sentinelone: s1("running") },
+    defender: "passive",
+    outages: [outage(6 * D, 12 * MIN, "internet_down")],
+    usb: [{ product: "Example_USB_Flash_Drive", serial: "SAMPLE-USB-0001", friendlyName: "Example USB Flash Drive USB Device" }],
+  });
+  endpoint({
+    host: "NWD-FRONT-02", client: "nwd", tag: "SAMPLE2", int: "10.20.0.22", ext: "203.0.113.10", isp: 0,
+    uptime: 74 * D,
+    probes: { logmein: lmi("Reception PC"), sentinelone: s1("stopped") },
+    wu: wuPending({ Important: 2, Moderate: 1 }),
+  });
+  endpoint({
+    host: "NWD-XRAY-01", client: "nwd", tag: "SAMPLE3", int: "10.20.0.30", ext: "203.0.113.10", isp: 0,
+    checkinAgo: 41 * H, defender: "realtime-off", os: "w10",
+    outages: [outage(2 * D, 3 * H, "internet_down")],
+  });
+  endpoint({
+    host: "NWD-SRV-01", client: "nwd", hw: "t340", os: "s2022", tag: "SAMPLE4", int: "10.20.0.5", ext: "203.0.113.10", isp: 0,
+    domain: "nwd.sample.example", ramGB: 64, cpu: "Example Xeon E-2236 @ 3.40GHz", cDrive: [446, 302],
+    volumes: [vol("C:", 446, 302), vol("D:", 1862, 1203, { label: "Shares" })],
+    drives: [drive("PERC H330 Adapter Virtual Disk", 446.63), drive("Example USB Backup Drive 4TB", 3726, { iface: "USB", vendorId: "VID_1234", productId: "PID_5678", mfr: "Example Storage" })],
+    probes: {
+      omsa: omsaOk(), idrac: idrac(), sentinelone: s1("running"),
+      wsb: {
+        installed: true, version: "10.0.20348", hasPolicy: true,
+        lastBackupTime: iso(9 * H), lastBackupResult: "Success", lastSuccessfulBackup: iso(9 * H), nextBackupTime: ahead(15 * H),
+        numberOfVersions: 41, totalBackups: 58, frequency: "Daily at 21:00",
+        schedule: ["21:00"], vssMode: "VssCopyBackup", allowDeleteOldBackups: true, currentOperation: "NoOperationInProgress",
+        targets: [
+          { path: "\\\\?\\Volume{00000000-0000-0000-0000-000000000001}", label: "NWD-SRV-01 2025_06_02 DISK_01", type: "Disk", sizeBytes: 4000787030016, freeBytes: 1610612736000, formatDate: iso(190 * D) },
+          { path: "\\\\?\\Volume{00000000-0000-0000-0000-000000000002}", label: "NWD-SRV-01 2025_06_02 DISK_02", type: "Disk", sizeBytes: 4000787030016, freeBytes: 2199023255552, formatDate: iso(190 * D) },
+        ],
+        sources: [
+          { category: "bare-metal", label: "Bare metal recovery" },
+          { category: "system-state", label: "System state" },
+          { category: "volume", label: "C:", detail: "OS" },
+          { category: "volume", label: "D:", detail: "Shares" },
+        ],
+        backupsByTarget: [
+          { target: "NWD-SRV-01 2025_06_02 DISK_01", count: 31, oldestBackup: iso(185 * D), newestBackup: iso(9 * H) },
+          { target: "NWD-SRV-01 2025_06_02 DISK_02", count: 27, oldestBackup: iso(184 * D), newestBackup: iso(8 * D) },
+        ],
+        recentJobs: [wsbJob(9 * H, "Success"), wsbJob(33 * H, "Success"), wsbJob(57 * H, "Success")],
+        perBackupVss: [{ backupTime: iso(9 * H), target: "NWD-SRV-01 2025_06_02 DISK_01", vssOption: "VssCopyBackup" }, { backupTime: iso(33 * H), target: "NWD-SRV-01 2025_06_02 DISK_01", vssOption: "VssCopyBackup" }],
+      },
+    },
+    defender: "passive",
+    outages: [outage(14 * D, 2 * H + 10 * MIN, "worker_down"), outage(3 * D, 6 * MIN, "internet_down")],
+    config: {},
+  });
+  endpoint({
+    host: "NWD-OLDPC-07", client: "nwd", tag: "SAMPLE5", int: "10.20.0.47", ext: "203.0.113.10", isp: 0, os: "w10",
+    checkinAgo: 12 * D, agentVersion: "0.14.41",
+    outages: [outage(12 * D, 12 * D, "internet_down")],
+  });
+  endpoint({
+    host: "NWD-THIN-01", client: "nwd", hw: "vmware", os: "w10", int: "10.20.0.60", ext: "203.0.113.10", isp: 0,
+    cpu: "Example Virtual CPU @ 2.40GHz", ramGB: 8, cDrive: [80, 31],
+  });
+
+  // ---------------------------------------------------------------------
+  // Harbor Street Law
+  // ---------------------------------------------------------------------
+  endpoint({
+    host: "HSL-HYP-01", client: "hsl", hw: "r650", os: "s2022", tag: "SAMPLE6", int: "10.30.0.5", ext: "198.51.100.20", isp: 1,
+    domain: "hsl.sample.example", isHypervisor: true, ramGB: 256, cpu: "Example Xeon Silver 4310 @ 2.10GHz", cDrive: [222, 118],
+    volumes: [vol("C:", 222, 118), vol("E:", 7450, 2210, { label: "VMs" })],
+    probes: {
+      idrac: idrac(),
+      omsa: {
+        ...omsaOk(), healthRollup: "warn",
+        physicalDisks: [
+          ...omsaOk().physicalDisks,
+          { id: "0:1:2", name: "Physical Disk 0:1:2", controllerId: "0", product: "Example HDD 2TB", vendor: "EXAMPLE", serial: "SAMPLE-PD-0003", capacity: "1,862.50 GB", status: "Non-Critical", predictiveFailure: "Yes" },
+        ],
+      },
+      wsb: {
+        installed: true, version: "10.0.20348", hasPolicy: true,
+        lastBackupTime: iso(10 * H), lastBackupResult: "Failed", lastSuccessfulBackup: iso(2 * D + 3 * H), nextBackupTime: ahead(14 * H),
+        detail: "The backup target ran out of space during the copy. (sample)",
+        numberOfVersions: 12, totalBackups: 12, frequency: "Daily at 22:00", schedule: ["22:00"], vssMode: "VssFullBackup", allowDeleteOldBackups: false,
+        targets: [{ path: "\\\\SAMPLE-NAS\\backups\\hsl-hyp-01", type: "Network", sizeBytes: null, freeBytes: null, formatDate: null }],
+        sources: [{ category: "system-state", label: "System state" }, { category: "files", label: "E:\\Exports", detail: "case files export" }],
+        backupsByTarget: [{ target: "\\\\SAMPLE-NAS\\backups\\hsl-hyp-01", count: 12, oldestBackup: iso(40 * D), newestBackup: iso(2 * D + 3 * H) }],
+        recentJobs: [
+          wsbJob(10 * H, "Failed", "There is not enough disk space on the backup target. (sample)"),
+          wsbJob(34 * H, "Failed", "The network path was not found. (sample)"),
+          wsbJob(2 * D + 3 * H, "Success"), wsbJob(3 * D + 3 * H, "Success"),
+        ],
+      },
+    },
+    defender: "on",
+    top: {
+      omsaFirstWarnAt: iso(4 * D), omsaLastNotifiedAt: iso(4 * D), wsbLastNotifiedAt: iso(34 * H),
+      wsbPendingFailures: [{ at: iso(10 * H), result: "Failed", detail: "Not enough disk space (sample)" }],
+    },
+    outages: [outage(20 * D, 45 * MIN, "worker_down")],
+    config: {},
+  });
+  endpoint({
+    host: "HSL-DC-01", client: "hsl", hw: "hyperv", os: "s2022", int: "10.30.0.10", ext: "198.51.100.20", isp: 1,
+    domain: "hsl.sample.example", ramGB: 8, cDrive: [127, 71], physicalHost: { name: "HSL-HYP-01", fqdn: "HSL-HYP-01.hsl.sample.example" },
+    defender: "on",
+    config: { physicalHostManual: { hostname: "HSL-HYP-01", setAt: iso(30 * D), setBy: ADMIN } },
+  });
+  endpoint({
+    host: "HSL-FILE-01", client: "hsl", hw: "hyperv", os: "s2019", int: "10.30.0.11", ext: "198.51.100.20", isp: 1,
+    domain: "hsl.sample.example", ramGB: 16, cDrive: [127, 3.6], physicalHost: { name: "HSL-HYP-01", fqdn: "HSL-HYP-01.hsl.sample.example" },
+    volumes: [vol("C:", 127, 3.6), vol("D:", 2047, 96.2, { label: "Client files" })],
+    probes: { sentinelone: s1("running") },
+    defender: "passive",
+    config: { physicalHostManual: { hostname: "HSL-HYP-02", setAt: iso(10 * D), setBy: TECH } },
+  });
+  endpoint({
+    host: "HSL-VBR-01", client: "hsl", hw: "hyperv", os: "s2022", int: "10.30.0.12", ext: "198.51.100.20", isp: 1,
+    domain: "hsl.sample.example", ramGB: 32, cDrive: [127, 44],
+    probes: {
+      veeam: {
+        installed: true,
+        products: [
+          {
+            edition: "br", version: "12.1.2.172", lastJob: null,
+            recentSessions: [
+              { jobName: "HSL nightly VMs (sample)", result: "Success", state: "Stopped", endTime: iso(8 * H) },
+              { jobName: "HSL nightly VMs (sample)", result: "Warning", state: "Stopped", endTime: iso(32 * H) },
+              { jobName: "HSL file share copy (sample)", result: "Failed", state: "Stopped", endTime: iso(2 * D) },
+              { jobName: "HSL nightly VMs (sample)", result: "Success", state: "Stopped", endTime: iso(56 * H) },
+              { jobName: "HSL weekly offsite (sample)", result: "Running", state: "Working", endTime: null, creationTime: iso(40 * MIN) },
+            ],
+          },
+          {
+            edition: "agent", version: "6.1.2.134",
+            lastJob: { result: "Success", endTime: iso(7 * H) },
+            jobs: [
+              { name: "Entire computer to repository (sample)", policyType: "EntireComputer", destination: "Repository", schedule: "Daily 01:00", jobId: "00000000-0000-0000-0000-00000000a001", folder: "Job_sample_entire", clientId: "00000000-0000-0000-0000-00000000c001", subclientId: "00000000-0000-0000-0000-00000000d001", backupId: "00000000-0000-0000-0000-00000000b001" },
+              { name: "Config volume (sample)", policyType: "Volume", destination: "LocalDisk", schedule: "Daily 03:00", jobId: "00000000-0000-0000-0000-00000000a002" },
+              { name: "Old documents copy (sample)", policyType: "File", destination: "NetworkShare", source: "logScan", jobId: "00000000-0000-0000-0000-00000000a003", folder: "Job_sample_files" },
+            ],
+          },
+        ],
+      },
+    },
+    config: { physicalHostManual: { hostname: "HSL-HYP-01", setAt: iso(2 * D), setBy: ADMIN } },
+  });
+  endpoint({
+    host: "HSL-PARTNER-LT", client: "hsl", hw: "genericLaptop", int: "192.168.1.44", ext: "203.0.113.77", isp: 2,
+    ipChangedAgo: 3 * H, defender: "on", cDrive: [476, 211],
+    nics: [nic("192.168.1.44", { name: "Wi-Fi", description: "Example Wireless AX Adapter", speedMbps: 866 })],
+    usb: [
+      { product: "Example_Portable_SSD", serial: "SAMPLE-USB-0101", friendlyName: "Example Portable SSD USB Device" },
+      { product: "Sample_Card_Reader", serial: "SAMPLE-USB-0102", friendlyName: "Sample Card Reader USB Device" },
+    ],
+    outages: [outage(1 * D, 20 * MIN, "internet_down"), outage(5 * D, 9 * H, "internet_down"), outage(9 * D, 4 * MIN, "http_error")],
+  });
+  endpoint({
+    host: "HSL-RECEPTION", client: "hsl", hw: "generic", os: "w10", int: "10.30.0.40", ext: "198.51.100.20", isp: 1,
+    config: { enabled: false },
+  });
+
+  // ---------------------------------------------------------------------
+  // Blue Valley Pediatrics
+  // ---------------------------------------------------------------------
+  endpoint({
+    host: "BVP-SRV-01", client: "bvp", hw: "t150", os: "s2016", tag: "SAMPLE7", int: "10.40.0.5", ext: "192.0.2.50", isp: 2,
+    domain: "bvp.sample.example", isHypervisor: true, ramGB: 32, cDrive: [278, 61],
+    volumes: [vol("C:", 278, 61), vol("D:", 931, 74, { label: "EHR data" })],
+    probes: {
+      idrac: idrac("stopped"),
+      omsa: {
+        installed: true, version: "10.3.0.0", healthRollup: "bad",
+        controllers: [{ id: "0", name: "PERC H355 Front (sample)", firmware: "52.16.1-4405", driver: "7.716.03.00", status: "Non-Critical" }],
+        virtualDisks: [{ id: "0", name: "Data", layout: "RAID-5", size: "1,862.00 GB", state: "Degraded", status: "Critical", controllerId: "0" }],
+        physicalDisks: [
+          { id: "0:0:0", name: "Physical Disk 0:0:0", controllerId: "0", product: "Example HDD 1TB", vendor: "EXAMPLE", serial: "SAMPLE-PD-0101", capacity: "931.00 GB", status: "Ok", predictiveFailure: "No" },
+          { id: "0:0:1", name: "Physical Disk 0:0:1", controllerId: "0", product: "Example HDD 1TB", vendor: "EXAMPLE", serial: "SAMPLE-PD-0102", capacity: "931.00 GB", status: "Critical", predictiveFailure: "No" },
+          { id: "0:0:2", name: "Physical Disk 0:0:2", controllerId: "0", product: "Example HDD 1TB", vendor: "EXAMPLE", serial: "SAMPLE-PD-0103", capacity: "931.00 GB", status: "Ok", predictiveFailure: "Yes" },
+        ],
+      },
+      wsb: {
+        installed: true, version: "10.0.14393", hasPolicy: true,
+        lastBackupTime: iso(11 * H), lastBackupResult: "Failed", lastSuccessfulBackup: iso(6 * D + 2 * H), nextBackupTime: ahead(13 * H),
+        detail: "The backup disk could not be found. Reconnect the disk and try again. (sample)",
+        numberOfVersions: 214, totalBackups: 214, frequency: "Daily at 23:00", schedule: ["23:00"], vssMode: "VssCopyBackup", allowDeleteOldBackups: true,
+        targets: [{ path: "\\\\?\\Volume{00000000-0000-0000-0000-000000000101}", label: "BVP-SRV-01 2023_10_18 DISK_01", type: "Disk", sizeBytes: 2000398934016, freeBytes: 120259084288, formatDate: iso(1160 * D) }],
+        sources: [{ category: "bare-metal", label: "Bare metal recovery" }, { category: "volume", label: "D:", detail: "EHR data" }],
+        backupsByTarget: [{ target: "BVP-SRV-01 2023_10_18 DISK_01", count: 214, oldestBackup: iso(1150 * D), newestBackup: iso(6 * D + 2 * H) }],
+        recentJobs: [
+          wsbJob(11 * H, "Failed", "The backup disk could not be found. (sample)"),
+          wsbJob(35 * H, "Failed", "The backup disk could not be found. (sample)"),
+          wsbJob(59 * H, "Failed", "The backup disk could not be found. (sample)"),
+          wsbJob(6 * D + 2 * H, "Success"),
+        ],
+        perBackupVss: [{ backupTime: iso(6 * D + 2 * H), target: "BVP-SRV-01 2023_10_18 DISK_01", vssOption: "VssCopyBackup" }],
+      },
+    },
+    defender: "on",
+    top: {
+      omsaFirstWarnAt: iso(9 * D), omsaLastNotifiedAt: iso(2 * D), wsbLastNotifiedAt: iso(5 * D),
+      wsbPendingFailures: [{ at: iso(11 * H), result: "Failed" }, { at: iso(35 * H), result: "Failed" }],
+      backupDiskAgeFirstWarnAt: iso(240 * D), backupDiskAgeLastNotifiedAt: iso(3 * D),
+    },
+    outages: [outage(25 * D, 3 * H, "worker_down"), outage(11 * D, 15 * MIN, "internet_down"), outage(4 * D, 50 * MIN, "internet_down")],
+    config: { eventSnoozes: { omsa: { until: ahead(5 * D), by: TECH, reason: "Replacement disk ordered, arriving Friday (sample)", at: iso(2 * D) } } },
+  });
+  endpoint({
+    host: "BVP-NURSE-01", client: "bvp", int: "10.40.0.31", ext: "192.0.2.50", isp: 2,
+    wu: wuPending({ Critical: 2, Important: 1 }, true),
+    top: { alertsSnoozeUntil: ahead(2 * D) },
+    config: { alertsSnoozeUntil: ahead(2 * D) },
+  });
+  endpoint({
+    host: "BVP-NURSE-02", client: "bvp", int: "10.40.0.32", ext: "192.0.2.50", isp: 2,
+    wu: { pendingCount: 0, severityBreakdown: {}, rebootRequired: true, updates: [] },
+  });
+  endpoint({
+    host: "BVP-LAB-PC", client: "bvp", hw: "generic", os: "w10", int: "10.40.0.40", ext: "192.0.2.50", isp: 2, cDrive: [237, 13],
+    probes: {
+      carbonite: {
+        installed: true,
+        products: [{ name: "Carbonite Safe Server Backup (sample entry)", publisher: "Example Publisher", version: "6.9.9" }],
+        services: [{ name: "CarboniteService", state: "running" }],
+        protected: true, protectedSource: "HKLM\\SOFTWARE\\Carbonite (sample)", filesProtected: 48211, filesProtectedSource: "HKU\\S-1-5-21-sample\\Carbonite",
+        lastBackupResult: "Success", lastBackupAt: iso(5 * H),
+        recentSessions: [
+          { result: "Success", endTime: iso(5 * H), provider: "Carbonite", eventId: 1001 },
+          { result: "Failed", endTime: iso(29 * H), provider: "Carbonite", eventId: 1003 },
+          { result: "Warning", endTime: iso(53 * H), provider: "Carbonite", eventId: 1002 },
+        ],
+      },
+    },
+    top: { monitorDisk: false, monitorWsb: false },
+    config: { monitorDisk: false, monitorWsb: false },
+  });
+  endpoint({
+    host: "BVP-NEW-01", client: "bvp", int: "10.40.0.55", ext: "192.0.2.50", isp: 2,
+    checkinAgo: 8 * MIN, installedAgo: 8 * MIN, ipChangedAgo: 8 * MIN,
+    speed: speed(2, { state: "testing" }),
+    top: { intakeEmailSent: false },
+  });
+
+  // ---------------------------------------------------------------------
+  // Cedar Ridge Farm Supply
+  // ---------------------------------------------------------------------
+  endpoint({
+    host: "CRF-OFFICE-01", client: "crf", hw: "latitude", int: "10.50.0.21", ext: "198.51.100.88", isp: 0, tag: "SAMPLE8",
+    defender: "stale-defs",
+    probes: {
+      ibackup: {
+        installed: true,
+        products: [{ name: "IBackup for Windows (sample entry)", publisher: "Example Publisher", version: "5.9.9" }],
+        services: [{ name: "IBackupService", state: "running" }],
+        lastBackupAt: iso(14 * H), lastBackupResult: "Success", lastBackupSource: "HKLM\\SOFTWARE\\Pro Softnet Corporation\\IBackup (sample)",
+        recentSessions: [{ result: "Success", endTime: iso(14 * H), provider: "IBackup", eventId: 4 }, { result: "Failed", endTime: iso(38 * H), provider: "IBackup", eventId: 5 }],
+      },
+    },
+  });
+  endpoint({
+    host: "CRF-POS-01", client: "crf", hw: "generic", os: "w10", int: "10.50.0.30", ext: "198.51.100.88", isp: 0,
+    probes: {
+      carbonite: { installed: true, products: [], services: [{ name: "CarboniteService", state: "stopped" }], protected: null, filesProtected: null },
+      ibackup: { installed: true, products: [], services: [] },
+    },
+  });
+  endpoint({
+    host: "CRF-SRV-01", client: "crf", hw: "t330", os: "s2012", tag: "SAMPLE9", int: "10.50.0.5", ext: "198.51.100.88", isp: 0,
+    ramGB: 16, cDrive: [136, 20], collectedAgo: 5 * D + 2 * H, collectionMs: 184220,
+    probes: {
+      omsa: { installed: true, version: "9.5.0", healthRollup: "unknown", controllers: [], virtualDisks: [], physicalDisks: [] },
+      wsb: {
+        installed: true, version: "6.3.9600", hasPolicy: true,
+        lastBackupTime: iso(5 * D + 3 * H), lastBackupResult: "Failed",
+        detail: "Access is denied. (sample)",
+        numberOfVersions: 0, frequency: "Daily at 20:00", schedule: ["20:00"],
+        targets: [{ path: "\\\\?\\Volume{00000000-0000-0000-0000-000000000201}", label: "CRF-SRV-01 DISK_01", type: "Disk", sizeBytes: 1000204886016, freeBytes: 999653638144, formatDate: iso(30 * D) }],
+        recentJobs: [wsbJob(5 * D + 3 * H, "Failed", "Access is denied. (sample)")],
+      },
+      probeErrors: [
+        { probe: "veeam", error: "probe timed out after 60 s (sample)", timeout: true },
+        { probe: "usb", error: "usb probe failed: access to the registry key is denied (sample)", timeout: false },
+      ],
+    },
+    admins: admins("CRF-SRV-01", { adsi: true, builtinEnabled: true }),
+    wu: { _error: "WUApi search did not return within 90 s (WSUS timeout, sample)", rebootRequired: true },
+    defender: "absent",
+    outages: [outage(28 * D, 26 * H, "internet_down"), outage(8 * D, 35 * MIN, "worker_down")],
+  });
+  endpoint({
+    host: "CRF-SHOP-PC", client: "crf", hw: "generic", os: "w10", int: "10.50.0.44", ext: "198.51.100.88", isp: 0,
+    checkinAgo: 30 * H,
+    top: { decommissioned: true, decommissionedAt: iso(6 * H), decommissionedBy: "admin", decommissionedByEmail: ADMIN, decommissionedReason: "Replaced by a new shop PC (sample)" },
+    config: { uninstall: true },
+  });
+  endpoint({
+    host: "CRF-OLD-SRV", client: "crf", hw: "t330", os: "s2012", tag: "SAMPLE10", int: "10.50.0.6", ext: "198.51.100.88", isp: 0,
+    checkinAgo: 45 * D, agentVersion: "0.14.47",
+    top: { decommissioned: true, decommissionedAt: iso(45 * D), decommissionedBy: "agent-uninstall", decommissionedReason: null },
+  });
+  endpoint({
+    host: "CRF-WAREHOUSE", client: "crf", hw: "generic", os: "w10", int: "10.50.0.60", ext: "198.51.100.88", isp: 0,
+    checkinAgo: 10 * D, collectedAgo: 14 * D,
+    top: { lifecycle: "retired" },
+    config: { lifecycle: "retired" },
+  });
+
+  // ---------------------------------------------------------------------
+  // Lakeside Regional (very long client name)
+  // ---------------------------------------------------------------------
+  const longHost = "LRV-EASTSIDE-RECEPTION-WORKSTATION-0001";
+  const manyAdmins = [
+    { name: `${longHost}\\Administrator`, type: "user", principalSource: "Local" },
+    { name: "LRV\\Domain Admins", type: "group", principalSource: "ActiveDirectory" },
+    { name: "LRV\\Everyone", type: "group", principalSource: "ActiveDirectory" },
+    { name: "LRV\\svc_backup", type: "user", principalSource: "ActiveDirectory" },
+    { name: "LRV\\svc-printers", type: "user", principalSource: "ActiveDirectory" },
+    { name: "AzureAD\\sample.user.one@example.com", type: "user", principalSource: "AzureAD" },
+    { name: "AzureAD\\sample.user.two@example.com", type: "user", principalSource: "AzureAD" },
+    { name: `${longHost}\\frontdesk`, type: "user", principalSource: "Local" },
+    { name: `${longHost}\\vendor-support`, type: "user", principalSource: "Local" },
+    { name: "LRV\\Clinic Managers", type: "group", principalSource: "ActiveDirectory" },
+    { name: "LRV\\IT Helpers", type: "group", principalSource: "ActiveDirectory" },
+    { name: "LRV\\backup-service", type: "user", principalSource: "ActiveDirectory" },
+  ];
+  endpoint({
+    host: longHost, client: "lrv", tag: "SAMPLE11", int: "10.60.10.101", ext: "192.0.2.140", isp: 1,
+    domain: "lrv.sample.example", cDrive: [953, 512], softwareCount: 64, hotfixCount: 118,
+    nics: [
+      nic("10.60.10.101"),
+      nic("10.60.20.101", { name: "Ethernet 2 (imaging VLAN with a very long connection name)", description: "Example Dual Port Server Adapter #2" }),
+      nic("10.60.30.101", { name: "Wi-Fi", description: "Example Wireless AX Adapter", speedMbps: 1201 }),
+      nic(null, { name: "Bluetooth Network Connection", description: "Example Bluetooth Device (Personal Area Network)", speedMbps: 3 }),
+      nic("10.255.0.2", { name: "Sample VPN", description: "Example VPN Virtual Adapter", speedMbps: 100, dhcp: false }),
+      nic("169.254.12.34", { name: "Ethernet 3", description: "Example USB 2.5GbE Adapter", speedMbps: null }),
+    ],
+    volumes: [
+      vol("C:", 953, 512), vol("D:", 1863, 1500, { label: "Imaging archive" }), vol("E:", 465, 12, { label: "Scratch" }),
+      vol("F:", 29, 28, { type: "Removable Disk", fs: "FAT32", label: "USB" }), vol("G:", 0.5, 0.1, { type: "CD-ROM Disc", fs: "CDFS", label: "Driver disc" }),
+      vol("H:", 3726, 3011, { type: "Network Drive", label: "Shared records" }), vol("I:", 100, 99, { label: "Spare" }), vol("Z:", 50, 2, { type: "Network Drive", label: "Old scans" }),
+    ],
+    drives: [
+      drive("Example NVMe SSD 1TB With An Unusually Long Model Name String", 953.87, { vendorId: "SMPL", productId: "NVME1TB" }),
+      drive("Example SATA HDD 2TB", 1863.01, { iface: "IDE", fw: "SMPL02" }),
+      drive("Example SATA SSD 500GB", 465.76, { iface: "IDE", status: "Pred Fail", fw: "SMPL03" }),
+      drive("Example USB Flash 32GB", 28.9, { iface: "USB", vendorId: "VID_ABCD", productId: "PID_0001", mfr: "Example Storage" }),
+    ],
+    usb: Array.from({ length: 9 }, (_, i) => ({ product: `Example_USB_Device_${i + 1}`, serial: `SAMPLE-USB-02${String(i).padStart(2, "0")}`, friendlyName: `Example USB Device number ${i + 1} with a longer friendly name USB Device` })),
+    admins: { members: manyAdmins, builtinAdministratorEnabled: true, usedAdsiFallback: false },
+    probes: { logmein: lmi(""), sentinelone: s1("running") },
+    defender: "passive",
+    wu: wuPending({ Important: 3, Moderate: 2, Low: 1, Unspecified: 2 }),
+  });
+  endpoint({
+    host: "LRV-SURGERY-01", client: "lrv", int: "10.60.10.110", ext: "192.0.2.140", isp: 1, domain: "lrv.sample.example",
+    probes: { sentinelone: s1("unknown", "22.1.4.10010") },
+    defender: "passive",
+  });
+  endpoint({
+    host: "LRV-KENNEL-TAB", client: "lrv", hw: "genericLaptop", int: "10.60.10.120", ext: "192.0.2.140", isp: 1,
+    probes: { wsb: { installed: true, version: "10.0.22631", hasPolicy: false, numberOfVersions: 0, targets: [] } },
+  });
+  endpoint({
+    host: "LRV-ADMIN-01", client: "lrv", hw: "t150", os: "s2019", tag: "SAMPLE12", int: "10.60.10.5", ext: "192.0.2.140", isp: 1, domain: "lrv.sample.example",
+    probes: {
+      idrac: idrac(),
+      omsa: omsaOk(),
+      wsb: {
+        installed: true, version: "10.0.17763", hasPolicy: true, numberOfVersions: 0, nextBackupTime: ahead(6 * H), frequency: "Daily at 21:30", schedule: ["21:30"],
+        targets: [{ path: "\\\\?\\Volume{00000000-0000-0000-0000-000000000301}", label: "LRV-ADMIN-01 DISK_01", type: "Disk", sizeBytes: 4000787030016, freeBytes: 4000000000000, formatDate: iso(1 * D) }],
+      },
+    },
+    admins: admins("LRV-ADMIN-01", { builtinEnabled: true }),
+    installedAgo: 2 * D,
+  });
+  endpoint({
+    host: "LRV-XRAY-02", client: "lrv", int: "10.60.10.130", ext: "192.0.2.140", isp: 1,
+    probes: { network: { externalIp: "192.0.2.140", nics: [], _source: null, _error: "Get-NetAdapter and Win32_NetworkAdapterConfiguration both returned nothing (sample)", _diagnostics: { getNetAdapter: "timed out after 20 s", wmiFallback: "0 rows" } } },
+    admins: { _error: "Get-LocalGroupMember: Failed to compare two elements in the array. ADSI fallback: access denied (sample)" },
+    wu: { _error: "Windows Update service is disabled (sample)", rebootRequired: false },
+    speed: speed(1, { state: "failed" }),
+  });
+  // Pre-0.14.27 agent: no offlinePeriods field and no localAdmins probe.
+  const oldId = endpoint({
+    host: "LRV-OLD-WIN10", client: "lrv", os: "w10", int: "10.60.10.140", ext: "192.0.2.140", isp: 1,
+    agentVersion: "0.14.24", noOfflineHistory: true, admins: null, speed: null,
+    config: { autoUpdate: false, forceUpdate: true, webhookEnabled: false, webhookUrl: "https://hooks.example.com/per-host-override", emailEnabled: false },
+  });
+  const oldDoc = docs.get(`agents/${oldId}`);
+  oldDoc.report.network.nics[0].speedMbps = 100;
+
+  // ----- notes -----
+  const note = (pcHost, agoMs, body, eventKind, extra = {}) => {
+    put(`agents/${agentIds[pcHost]}/notes/${autoId()}`, {
+      body, eventKind: eventKind || null, snoozeApplied: null,
+      createdBy: extra.by || TECH, createdByName: extra.name || "Alex Tech (sample)", createdAt: ts(agoMs), ...extra.fields,
+    });
+  };
+  note("BVP-SRV-01", 2 * D, "Disk 0:0:1 failed. Replacement ordered, arriving Friday. Snoozing OMSA emails until then.", "omsa",
+    { fields: { snoozeApplied: { until: ahead(5 * D), reason: "Replacement disk ordered (sample)" } } });
+  note("BVP-SRV-01", 30 * H, "Backup disk was unplugged by the cleaning crew. Asked the office manager to reconnect it.", "wsb",
+    { by: ADMIN, name: "Sample Admin" });
+  note("BVP-SRV-01", 10 * D, "Server is due for replacement in Q2. Quote sent.\nKeep an eye on the RAID until then.", null);
+  note("HSL-HYP-01", 3 * D, "SMART warning on 0:1:2. Disk is a hot spare, low urgency.", "omsa");
+  note("HSL-HYP-01", 20 * H, "NAS share filled up. Pruned old exports, should recover tonight.", "wsb", { by: ADMIN, name: "Sample Admin" });
+  note("NWD-FRONT-01", 15 * D, "Front desk PC. Do not reboot during office hours (7:30 to 17:00).", null);
+
+  // ----- activity -----
+  const host = (h) => ({ type: "host", id: agentIds[h], label: h });
+  const agentActor = (h) => ({ type: "agent", id: agentIds[h] });
+  const adminActor = (email = ADMIN) => ({ type: "admin", id: email });
+  let actSeq = 0;
+  const act = (agoMs, type, target, client, details, actor) => {
+    const t = iso(agoMs);
+    put(`activity/${t.replace(/[:.]/g, "-")}-s${String(actSeq++).padStart(3, "0")}`, { ts: t, type, actor, target, client: client ? clients[client].name : null, details: details || {} });
+  };
+  act(8 * MIN, "host_first_seen", host("BVP-NEW-01"), "bvp", { agentVersion: LATEST_AGENT, externalIp: "192.0.2.50" }, agentActor("BVP-NEW-01"));
+  act(3 * H, "ip_change", host("HSL-PARTNER-LT"), "hsl", { previousIp: "198.51.100.20", newIp: "203.0.113.77" }, agentActor("HSL-PARTNER-LT"));
+  act(6 * H, "agent_decommissioned", host("CRF-SHOP-PC"), "crf", { reason: "Replaced by a new shop PC (sample)" }, adminActor());
+  act(10 * H, "wsb_failure", host("HSL-HYP-01"), "hsl", { result: "Failed" }, agentActor("HSL-HYP-01"));
+  act(11 * H, "wsb_failure", host("BVP-SRV-01"), "bvp", { result: "Failed" }, agentActor("BVP-SRV-01"));
+  act(20 * H, "endpoint_note_added", host("HSL-HYP-01"), "hsl", { eventKind: "wsb" }, adminActor());
+  act(26 * H, "alerts_snoozed", host("BVP-NURSE-01"), "bvp", { kind: "wu-critical", hours: 72 }, adminActor(TECH));
+  act(30 * H, "monitoring_disabled", host("BVP-LAB-PC"), "bvp", { kind: "disk", monitorField: "monitorDisk" }, adminActor(TECH));
+  act(30 * H + 5 * MIN, "marked_false_positive", host("BVP-LAB-PC"), "bvp", { kind: "wsb", monitorField: "monitorWsb", reason: "Lab PC uses Carbonite, not WSB (sample)" }, adminActor(TECH));
+  act(2 * D, "force_update_requested", host("LRV-OLD-WIN10"), "lrv", { currentVersion: "0.14.24" }, adminActor());
+  act(2 * D + 1 * H, "update_applied", host("LRV-SURGERY-01"), "lrv", { from: "0.14.54", to: LATEST_AGENT }, agentActor("LRV-SURGERY-01"));
+  act(3 * D, "backup_disk_aged", host("BVP-SRV-01"), "bvp", { target: "BVP-SRV-01 2023_10_18 DISK_01", ageDays: 1147, thresholdDays: 913, newestBackup: iso(6 * D) }, agentActor("BVP-SRV-01"));
+  act(4 * D, "omsa_warning", host("HSL-HYP-01"), "hsl", { rollup: "warn", issues: ["1 disk flagged by SMART"] }, agentActor("HSL-HYP-01"));
+  act(5 * D, "monitoring_enabled", host("NWD-FRONT-02"), "nwd", { kind: "omsa", monitorField: "monitorOmsa" }, adminActor());
+  act(6 * D, "omsa_cleared", host("NWD-SRV-01"), "nwd", {}, agentActor("NWD-SRV-01"));
+  act(7 * D, "alerts_unsnoozed", host("NWD-XRAY-01"), "nwd", { kind: "snooze" }, adminActor(TECH));
+  act(9 * D, "omsa_warning", host("BVP-SRV-01"), "bvp", { rollup: "bad", issues: ["1 physical disk not healthy", "1 RAID array not healthy"] }, agentActor("BVP-SRV-01"));
+  act(10 * D, "host_retired", host("CRF-WAREHOUSE"), "crf", { from: "active", to: "retired" }, adminActor());
+  act(12 * D, "host_reassigned", host("HSL-RECEPTION"), "hsl", { previousClient: clients.nwd.name, newClient: clients.hsl.name }, adminActor());
+  act(14 * D, "force_update_applied", host("NWD-FRONT-02"), "nwd", { version: LATEST_AGENT }, agentActor("NWD-FRONT-02"));
+  act(16 * D, "agent_reactivated", host("NWD-THIN-01"), "nwd", {}, agentActor("NWD-THIN-01"));
+  act(20 * D, "token_revoked", { type: "client", id: clients.hsl.id, label: clients.hsl.name }, null, { label: "Laptop refresh 2025" }, adminActor());
+  act(25 * D, "client_help_desk_url_set", { type: "client", id: clients.lrv.id, label: clients.lrv.name }, null, { url: clients.lrv.helpDeskUrl }, adminActor());
+  act(32 * D, "client_deleted", { type: "client", id: "sample-client-gone", label: "Old Mill Bakery (sample)" }, null, { tokenCount: 1 }, adminActor());
+  act(45 * D, "agent_uninstalled", host("CRF-OLD-SRV"), "crf", { reason: "Uninstalled from Programs and Features (sample)" }, agentActor("CRF-OLD-SRV"));
+  act(5 * D + 1 * H, "token_generated", { type: "client", id: clients.qpb.id, label: clients.qpb.name }, null, { label: "Initial", auto: true }, adminActor());
+  act(5 * D + 2 * H, "client_added", { type: "client", id: clients.qpb.id, label: clients.qpb.name }, null, { notes: clients.qpb.notes }, adminActor());
+
+  return docs;
+}
+
+// ---------------------------------------------------------------------------
+// Fake network: worker endpoints answer from the in-memory store; GitHub gets
+// a canned release list; same-origin files pass through; everything else is
+// refused so sample mode never reaches a real service.
+// ---------------------------------------------------------------------------
+function createFetch({ store, fs, workerUrl, user }) {
+  const json = (body, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }));
+  const notAvailable = (what) => json({ ok: false, error: `${what} is not available with sample data. Nothing was sent.` }, 503);
+  const readBody = (init) => { try { return JSON.parse((init && init.body) || "{}"); } catch { return {}; } };
+  const logAct = (type, target, client, details) => fs.addDoc(fs.collection(null, "activity"), {
+    ts: new Date().toISOString(), type, actor: { type: "admin", id: user.email }, target, client: client || null, details: details || {},
+  });
+  const ensureConfig = (pcId) => {
+    const path = `agents/${pcId}/config/current`;
+    if (!store.has(path)) store.set(path, { enabled: true, emailEnabled: true, webhookEnabled: null, webhookUrl: null, uninstall: false, autoUpdate: true, clientIdOverride: null });
+    return fs.doc(null, "agents", pcId, "config", "current");
+  };
+  const originalClient = new Map();
+
+  async function workerRoute(path, query, init) {
+    const body = readBody(init);
+    switch (path) {
+      case "/latest-version":
+        return json({ ok: true, version: LATEST_AGENT, downloadUrl: `https://example.com/sample/Watchtower-Setup-${LATEST_AGENT}.exe`, sha256: "0123456789abcdef".repeat(4), notes: "Sample release (canned answer).", source: "github" });
+      case "/warranty": {
+        const tag = query.get("serviceTag") || "";
+        const today = new Date();
+        const day = (n) => new Date(today.getTime() + n * D).toISOString();
+        if (tag === "SAMPLE1" || tag === "SAMPLE4") return json({ status: "active", daysRemaining: 412, endDate: day(412), level: "Sample ProSupport, next business day", productLine: "Sample product line", machineDescription: "Sample Dell machine", shipDate: day(-683), entitlementCount: 2 });
+        if (tag === "SAMPLE6") return json({ status: "active", daysRemaining: 21, endDate: day(21), level: "Sample Basic hardware", shipDate: day(-1074), entitlementCount: 1 });
+        if (tag === "SAMPLE7" || tag === "SAMPLE9") return json({ status: "expired", daysRemaining: -230, endDate: day(-230), level: "Sample Basic hardware", shipDate: day(-1325), entitlementCount: 1 });
+        if (tag === "SAMPLE12") return json({ error: "Dell API unavailable" }, 503);
+        return json({ error: "not found" }, 404);
+      }
+      case "/test-webhook":
+        return json({ ok: false, error: "Webhook tests are not available with sample data. Nothing was sent." });
+      case "/resend-intake":
+        return notAvailable("Resending the intake email");
+      case "/decommission": {
+        const p = `agents/${body.pcId}`;
+        if (!store.has(p)) return json({ error: "Host not found" }, 404);
+        await fs.updateDoc(fs.doc(null, "agents", body.pcId), {
+          decommissioned: true, decommissionedAt: new Date().toISOString(), decommissionedBy: "admin",
+          decommissionedByEmail: user.email, decommissionedReason: body.reason || null,
+        });
+        await fs.setDoc(ensureConfig(body.pcId), { uninstall: true }, { merge: true });
+        const a = store.get(p);
+        await logAct("agent_decommissioned", { type: "host", id: body.pcId, label: a.hostname }, a.client, { reason: body.reason || null });
+        return json({ ok: true });
+      }
+      case "/force-update": {
+        const a = store.get(`agents/${body.pcId}`);
+        if (!a) return json({ error: "Host not found" }, 404);
+        await fs.setDoc(ensureConfig(body.pcId), { forceUpdate: true }, { merge: true });
+        await logAct("force_update_requested", { type: "host", id: body.pcId, label: a.hostname }, a.client, { currentVersion: a.agentVersion });
+        return json({ ok: true });
+      }
+      case "/reassign-client": {
+        const a = store.get(`agents/${body.pcId}`);
+        if (!a) return json({ ok: false, error: "Host not found" }, 404);
+        if (!originalClient.has(body.pcId)) originalClient.set(body.pcId, { client: a.client, clientId: a.clientId });
+        let target = originalClient.get(body.pcId);
+        if (body.clientId) {
+          const c = store.get(`clients/${body.clientId}`);
+          if (!c) return json({ ok: false, error: "Client not found" }, 404);
+          target = { client: c.name, clientId: body.clientId };
+        }
+        await fs.updateDoc(fs.doc(null, "agents", body.pcId), { client: target.client, clientId: target.clientId });
+        await fs.setDoc(ensureConfig(body.pcId), { clientIdOverride: body.clientId || null }, { merge: true });
+        await logAct("host_reassigned", { type: "host", id: body.pcId, label: a.hostname }, target.client, { previousClient: a.client, newClient: target.client });
+        return json({ ok: true, client: target.client });
+      }
+      case "/rename-client": {
+        const c = store.get(`clients/${body.clientId}`);
+        if (!c) return json({ ok: false, error: "Client not found" }, 404);
+        if (c.name === body.newName) return json({ ok: true, noop: true });
+        let cascadedAgents = 0;
+        let cascadedTokens = 0;
+        for (const [path, d] of Array.from(store)) {
+          if (/^agents\/[^/]+$/.test(path) && d.clientId === body.clientId) { await fs.updateDoc(fs.doc(null, path), { client: body.newName }); cascadedAgents++; }
+          if (/^install_tokens\/[^/]+$/.test(path) && d.clientId === body.clientId) { await fs.updateDoc(fs.doc(null, path), { clientName: body.newName }); cascadedTokens++; }
+        }
+        await fs.updateDoc(fs.doc(null, "clients", body.clientId), { name: body.newName });
+        await logAct("client_renamed", { type: "client", id: body.clientId, label: body.newName }, null, { from: c.name, to: body.newName });
+        return json({ ok: true, newName: body.newName, cascadedAgents, cascadedTokens });
+      }
+      default:
+        return json({ ok: false, error: `Sample data has no answer for ${path}.` }, 501);
+    }
+  }
+
+  return async function sampleFetch(input, init) {
+    const raw = typeof input === "string" ? input : (input && input.url) || String(input);
+    const here = typeof location !== "undefined" ? location : null;
+    const url = new URL(raw, here ? here.href : "http://localhost/");
+    if (workerUrl && raw.startsWith(workerUrl)) {
+      console.info(`[sample] worker call answered locally: ${url.pathname}`);
+      return workerRoute(url.pathname, url.searchParams, init);
+    }
+    if (url.hostname === "api.github.com") {
+      console.info("[sample] GitHub releases call answered locally");
+      return json([
+        { tag_name: "watchtower-v0.14.56", draft: false, name: "Sample newer release (canned)" },
+        { tag_name: `watchtower-v${LATEST_AGENT}`, draft: false, name: "Sample release (canned)" },
+      ]);
+    }
+    if (here && url.origin === here.origin) return globalThis.fetch(input, init);
+    console.warn(`[sample] blocked network call to ${url.origin}`);
+    throw new TypeError(`Blocked in sample mode: ${url.origin}`);
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Visible labelling: a strip above the app and a [Sample] title prefix.
+// ---------------------------------------------------------------------------
+function installChrome(variant) {
+  if (typeof document === "undefined") return;
+  if (!document.title.startsWith("[Sample] ")) document.title = "[Sample] " + document.title;
+  if (document.getElementById("sampleModeStrip")) return;
+  const strip = document.createElement("div");
+  strip.id = "sampleModeStrip";
+  strip.setAttribute("role", "note");
+  strip.style.cssText = [
+    "background:var(--warn-soft)", "color:var(--ink)", "border-bottom:1px solid var(--line-strong)",
+    "padding:7px 16px", "font:600 13px/1.4 var(--sans)", "text-align:center",
+    "overflow-wrap:anywhere", "box-sizing:border-box", "width:100%", "max-width:100%",
+  ].join(";");
+  const extra = variant && variant !== "1" ? ` State switch: ${variant}.` : "";
+  strip.textContent = "Sample data. Nothing here is real and changes are not saved." + extra;
+  document.body.insertBefore(strip, document.body.firstChild);
+}
+
+// ---------------------------------------------------------------------------
+// Entry point used by index.html.
+// ---------------------------------------------------------------------------
+export function createSampleBackend({ variant = "1", workerUrl = "", now = Date.now() } = {}) {
+  const v = ["1", "empty", "loading", "error"].includes(variant) ? variant : "1";
+  const all = buildFixtures(now);
+  const store = new Map();
+  for (const [path, data] of all) {
+    // demo=empty: no clients, endpoints, tokens or activity. Settings stay.
+    if (v === "empty" && MAIN_COLLECTIONS.has(path.split("/")[0])) continue;
+    store.set(path, data);
+  }
+  const fsImpl = createFirestore(store, v);
+  const authImpl = createAuth();
+  const fetchImpl = createFetch({ store, fs: fsImpl.api, workerUrl, user: authImpl.user });
+  return {
+    variant: v,
+    db: fsImpl.db,
+    auth: authImpl.auth,
+    firestore: fsImpl.api,
+    authFns: authImpl.fns,
+    fetch: fetchImpl,
+    installChrome: () => installChrome(v),
+    storageKey: (key) => `wt.sample.${key.replace(/^wt\./, "")}`,
+    _store: store,
+    _listeners: fsImpl._listeners,
+  };
+}
