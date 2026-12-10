@@ -642,7 +642,9 @@ function buildFixtures(now) {
   function endpoint(s) {
     const id = `sample-${s.host.toLowerCase()}`;
     agentIds[s.host] = id;
-    const client = clients[s.client];
+    // client: null = a machine installed with the old shared token, so
+    // it has no client yet (the drawer's client picker glows for it).
+    const client = s.client === null ? { id: null, name: null } : clients[s.client];
     const hw = HW[s.hw || "optiplex"];
     const os = OS[s.os || "w11"];
     const checkinAgo = s.checkinAgo === undefined ? 2 * H : s.checkinAgo;
@@ -693,7 +695,7 @@ function buildFixtures(now) {
       client: client.name,
       clientId: client.id,
       helpDeskUrl: client.helpDeskUrl || null,
-      tokenLegacy: false,
+      tokenLegacy: s.client === null,
       agentVersion: s.agentVersion || LATEST_AGENT,
       lastCheckin: iso(checkinAgo),
       installedAt: iso(s.installedAgo || 200 * D),
@@ -899,6 +901,12 @@ function buildFixtures(now) {
       },
     },
     config: { physicalHostManual: { hostname: "HSL-HYP-01", setAt: iso(2 * D), setBy: ADMIN } },
+  });
+  // Unassigned VM: installed with the legacy shared token, no client and
+  // no known Hyper-V parent, so both drawer pickers are decisions to make.
+  endpoint({
+    host: "LEGACY-APP-07", client: null, hw: "hyperv", os: "s2019", int: "10.99.0.7", ext: "198.51.100.99", isp: 1,
+    ramGB: 8, cDrive: [127, 60], defender: "on", installedAgo: 3 * D,
   });
   endpoint({
     host: "HSL-PARTNER-LT", client: "hsl", hw: "genericLaptop", int: "192.168.1.44", ext: "203.0.113.77", isp: 2,

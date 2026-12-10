@@ -3,9 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Watchtower &middot; Umbrella Automation</title>
+<!-- The version in this title is also set from APP_VERSION at boot; bump both. -->
+<title>Watchtower v0.14.173 &middot; Umbrella Automation</title>
 <meta name="description" content="Internal endpoint monitoring dashboard for Umbrella Automation client PCs.">
-<meta name="robots" content="noindex">
+<meta name="robots" content="noindex, nofollow">
 <!-- Force browsers + GitHub Pages CDN to revalidate index.html on every
      load. Without this, stale CSS (which is inlined in this file) keeps
      showing for up to 10 minutes after a deploy -- operators kept
@@ -16,6 +17,15 @@
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="icon-32.png" type="image/png" sizes="32x32">
+<!-- Home-screen install (phones and tablets). The header and toasts
+     already pad for env(safe-area-inset-*) (viewport-fit=cover above). -->
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0a6b6b">
+<meta name="apple-mobile-web-app-title" content="Watchtower">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 
 <!-- Open Graph / Twitter card for social previews -->
 <meta property="og:title" content="Watchtower &middot; Umbrella Automation">
@@ -799,7 +809,7 @@
      or shadow on the card itself (the parent .pair owns the shadow +
      radius). Width is fixed at 420px so the banner has a stable
      reference to stretch against. */
-  #signin .card { background: var(--surface); padding: 40px 36px; width: min(420px, calc(100vw - 32px)); text-align: center; }
+  #signin .card { background: var(--surface); padding: 40px 36px; width: min(420px, calc(100vw - 32px)); text-align: left; }  /* wordmark lockup is left-aligned everywhere (owner rule) */
   #signin svg.logo { width: 64px; height: 64px; }
   #signin h1 { font-size: 22px; margin: 14px 0 4px; }
   #signin p { color: var(--ink-soft); margin: 0 0 22px; font-size: 13.5px; }
@@ -1534,10 +1544,16 @@
      toast would fire below the fold on smaller windows and the
      operator wouldn't notice the "Reassigned to JT Family Dental"
      confirmation. Top-center puts it in the natural reading path. */
-  .toast { position: fixed; top: 24px; left: 50%; transform: translateX(-50%); background: var(--inverse-bg); color: var(--inverse-ink); padding: 10px 18px; border-radius: 9px; font-size: 13px; box-shadow: var(--shadow-lift); z-index: 100; }
+  /* v0.14.173: a stack instead of one box, so two toasts that arrive
+     together are both read (newest at the bottom, at most 3 visible).
+     Passive: no buttons or links inside. Sits above an open modal. */
+  .toast-stack { position: fixed; top: max(24px, calc(env(safe-area-inset-top, 0px) + 12px)); left: 50%; transform: translateX(-50%); z-index: 300; display: flex; flex-direction: column; align-items: center; gap: 8px; width: max-content; max-width: calc(100vw - 32px); pointer-events: none; }
+  .toast-stack:empty { display: none; }
+  .toast { background: var(--inverse-bg); color: var(--inverse-ink); padding: 10px 18px; border-radius: 9px; font-size: 13px; box-shadow: var(--shadow-lift); text-align: center; max-width: 100%; overflow-wrap: anywhere; animation: toast-in .18s ease-out; }
+  @keyframes toast-in { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
   .toast.err { background: var(--danger); color: #fff; }
   html[data-theme="dark"] .toast.err { background: var(--danger-soft); color: var(--danger); }
-  .toast[hidden] { display: none; }
 
   .empty { padding: 60px 20px; text-align: center; color: var(--ink-faint); }
   .empty h3 { color: var(--ink); margin: 0 0 8px; font-size: 18px; }
@@ -1679,6 +1695,41 @@
   html[data-theme="dark"] #modal .warn { border-color: var(--warn); color: var(--warn); }
   html[data-theme="dark"] #modal .info { border-color: var(--info); color: var(--info-ink); }
   html[data-theme="dark"] #modal .info code { background: rgba(0,0,0,0.3); }
+  /* askText / askConfirm (v0.14.173): the app's own replacements for
+     the browser's prompt / confirm / alert boxes. */
+  #modal .ask-msg { margin: 0 0 10px; font-size: 14px; line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; }
+  #modal .ask-list { margin: 0 0 10px 18px; padding: 0; font-size: 13px; line-height: 1.55; color: var(--ink-soft); }
+  #modal .ask-hint { margin: -8px 0 10px; font-size: 12.5px; color: var(--ink-soft); }
+  #modal .ask-err { margin: 0 0 6px; font-size: 13px; color: var(--danger); font-weight: 600; overflow-wrap: anywhere; }
+  #modal .ask-err[hidden] { display: none; }
+  #modal input[aria-invalid="true"] { border-color: var(--danger); }
+
+  /* Attention glow (v0.14.173): a decision the operator still has to
+     make (an empty select that decides where data lands). Amber ring,
+     three pulses, then it rests; clears as soon as a value is picked.
+     Never the only cue: .attn-hint text sits next to it. */
+  select.attn-empty, select.attn-empty:hover { border-color: var(--warn) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 35%, transparent); animation: attn-pulse 1.1s ease-in-out 3; }
+  @keyframes attn-pulse { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--warn) 55%, transparent); } }
+  select.attn-empty.attn-rest, select.attn-empty.attn-wait { animation: none; }
+  @media (prefers-reduced-motion: reduce) { select.attn-empty, select.attn-empty:hover { animation: none; } }
+  .attn-hint { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12.5px; font-weight: 600; color: var(--warn); }
+  .attn-hint[hidden] { display: none; }
+
+  /* Tooltip (v0.14.173): one shared bubble for every [data-tip]
+     element. Shown on hover (after a short delay), keyboard focus and
+     touch; Escape hides it. Placed below or above its element, never
+     over it, and kept inside the viewport. */
+  #wtTip { position: fixed; z-index: 400; max-width: min(300px, calc(100vw - 16px)); padding: 7px 10px; border-radius: 7px; background: var(--inverse-bg); color: var(--inverse-ink); font-size: 12.5px; line-height: 1.45; font-weight: 400; text-transform: none; letter-spacing: normal; text-align: left; box-shadow: var(--shadow-lift); pointer-events: none; overflow-wrap: anywhere; white-space: normal; }
+  #wtTip[hidden] { display: none; }
+  .tip-term { cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
+
+  /* Dates and numbers (v0.14.173): a date never wraps or truncates
+     mid-value; numeric columns line up digit for digit. */
+  .dt { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  table.endpoints td.age, table.endpoints td.ip, table.endpoints td.meta, table.clients td.num,
+  table.compact td, #drawer .kv .v, .activity-row, .version-chip, .count, .tmeta, .hmeta,
+  .stat-card, input[type="number"] { font-variant-numeric: tabular-nums; }
+  table.endpoints td.age, table.endpoints td.ip, table.clients td[data-label="Created"] { white-space: nowrap; }
 
   /* Activity feed — one row per event */
   .activity-row { display: flex; gap: 12px; align-items: flex-start; padding: 10px 18px; border-bottom: 1px solid var(--line); }
@@ -1859,7 +1910,7 @@
   #drawer .drawer-body { padding-bottom: calc(60px + env(safe-area-inset-bottom, 0px)); padding-right: max(22px, env(safe-area-inset-right, 0px)); }
   #modal .modal-card { max-width: min(520px, calc(100vw - 24px)); }
   #modal .modal-foot { flex-wrap: wrap; }
-  .toast { top: max(24px, calc(env(safe-area-inset-top, 0px) + 12px)); max-width: calc(100vw - 24px); }
+  .toast-stack { max-width: calc(100vw - 24px); }
 
   /* Touch screens: every tap target is at least 44px in its tap
      dimension. Buttons, tabs and selects grow by padding; small pills
@@ -2090,8 +2141,8 @@
         </div>
       </a>
       <div class="userbar">
-        <a class="btn btn-sm" href="#" id="downloadInstallerLink" title="Download Watchtower-Setup.exe (latest published version)"><i data-icon="download" data-size="14" class="dl-ico"></i>Download installer <span class="installer-ver" id="installerVerChip"></span></a>
-        <a class="btn btn-sm" href="docs.html" target="_blank" rel="noopener">Docs</a>
+        <a class="btn btn-sm" href="#" id="downloadInstallerLink" data-tip="Downloads Watchtower-Setup.exe, the agent installer. Run it on a client PC and paste that client's install token when it asks. The number is the installer version."><i data-icon="download" data-size="14" class="dl-ico"></i>Download installer <span class="installer-ver" id="installerVerChip"></span></a>
+        <a class="btn btn-sm" href="docs.html" target="_blank" rel="noopener" data-tip="Opens the Operator's Guide in a new tab.">Docs</a>
         <!-- Appearance quick-toggles. Sun/moon flips data-theme on
              <html>; A-/A+ flips data-text-size on <body>. Both
              persist to localStorage immediately + to /users/{uid}
@@ -2102,12 +2153,12 @@
           <span id="themeToggleIcon"><i data-icon="sun" data-size="16"></i></span>
         </button>
         <div class="appearance-text-group" role="group" aria-label="Text size">
-          <button class="btn btn-sm appearance-btn appearance-text-btn" id="textSizeDownBtn" title="Smaller text" aria-label="Smaller text">A&minus;</button>
-          <button class="btn btn-sm appearance-btn appearance-text-btn" id="textSizeUpBtn" title="Larger text" aria-label="Larger text">A&plus;</button>
+          <button class="btn btn-sm appearance-btn appearance-text-btn" id="textSizeDownBtn" data-tip="Smaller text. Saved for your account, so it follows you to other devices." aria-label="Smaller text">A&minus;</button>
+          <button class="btn btn-sm appearance-btn appearance-text-btn" id="textSizeUpBtn" data-tip="Larger text. Saved for your account, so it follows you to other devices." aria-label="Larger text">A&plus;</button>
         </div>
         <div class="who"><span class="e" id="userEmail"></span><span class="r">MSP admin</span></div>
         <img class="avatar" id="userAvatar" alt="">
-        <button class="btn btn-sm" id="signoutBtn">Sign out</button>
+        <button class="btn btn-sm" id="signoutBtn" data-tip="Signs you out of Watchtower in this browser.">Sign out</button>
       </div>
     </div>
   </header>
@@ -2121,11 +2172,11 @@
          width when the chip is absent. -->
     <div class="tabs-row" style="display:flex;align-items:center;gap:12px;margin:0 12px 12px;">
       <div class="tabs" style="margin:0;flex:1 1 auto;">
-        <button class="tab active" data-tab="endpoints">Endpoints</button>
-        <button class="tab" data-tab="clients">Clients</button>
-        <button class="tab" data-tab="stats">Stats</button>
-        <button class="tab" data-tab="activity">Activity</button>
-        <button class="tab" data-tab="settings">Settings</button>
+        <button class="tab active" data-tab="endpoints" data-tip="Every machine that reports in, with its health.">Endpoints</button>
+        <button class="tab" data-tab="clients" data-tip="Customers, their install tokens and per-client settings.">Clients</button>
+        <button class="tab" data-tab="stats" data-tip="Charts and counts across all machines.">Stats</button>
+        <button class="tab" data-tab="activity" data-tip="A log of what agents reported and what admins changed.">Activity</button>
+        <button class="tab" data-tab="settings" data-tip="Settings shared by every admin: webhooks, alert snooze, email alerts and the agent version.">Settings</button>
       </div>
       <div id="alertChipWrap" style="flex:0 0 auto;">
         <div id="alertChip" hidden style="display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px 6px 12px; border-width: 1px; border-style: solid; border-radius: 999px; font-size: 12.5px; cursor: pointer;" role="button" tabindex="0" title="Click for details"></div>
@@ -2135,11 +2186,11 @@
     <div class="tab-pane" data-tab="endpoints">
       <div class="panel">
         <div class="filters">
-          <input type="search" id="search" placeholder="Search hostname, IP, client...">
+          <input type="search" id="search" placeholder="Search hostname, IP, client..." aria-label="Search endpoints" data-tip="Narrows the table to machines whose name, IP address or client contains what you type.">
           <label>Client</label>
-          <select id="clientFilter"><option value="">All</option></select>
+          <select id="clientFilter" data-tip="Shows only one client's machines."><option value="">All</option></select>
           <label>Status</label>
-          <select id="statusFilter">
+          <select id="statusFilter" data-tip="Shows only machines in one state, e.g. Stale: no check-in for over 30 hours. Decommissioned machines are hidden unless you pick them here.">
             <option value="">All (active)</option>
             <option value="ok">Healthy</option>
             <option value="stale">Stale (&gt;30h)</option>
@@ -2162,7 +2213,7 @@
                dropdown. The second dropdown is populated dynamically from
                whichever property is selected. -->
           <label>Filter by</label>
-          <select id="propFilter">
+          <select id="propFilter" data-tip="Filter by a property, then pick a value in the box that appears, e.g. Defender, then Off.">
             <option value="">&mdash;</option>
             <option value="defender">Defender</option>
             <option value="backup">Backup tool</option>
@@ -2185,11 +2236,11 @@
           <span class="spacer"></span>
           <span class="count" id="endpointsCount"></span>
           <div class="filter-actions">
-            <button class="btn btn-sm" id="endpointsRefresh" title="Re-paint the table. Live Firestore subscription keeps host data current automatically, so this is just an escape hatch -- click it if a row looks stale or the 'Last check' relative timestamps haven't updated."><i data-icon="refresh-cw" data-size="14"></i> Refresh</button>
-            <button class="btn btn-sm" id="endpointsColumns" title="Pick which columns are visible in this table. Your selection is remembered in this browser.">Columns</button>
+            <button class="btn btn-sm" id="endpointsRefresh" data-tip="Redraws the table. The data updates live on its own, so use this only if a row or a time looks out of date."><i data-icon="refresh-cw" data-size="14"></i> Refresh</button>
+            <button class="btn btn-sm" id="endpointsColumns" data-tip="Choose which columns show and in what order. Saved for your account.">Columns</button>
             <button type="button" class="shed-note" id="endpointsShedNote" hidden></button>
-            <button class="btn btn-sm" id="endpointsExportCsv" title="Download the visible endpoint rows as CSV">CSV</button>
-            <button class="btn btn-sm" id="endpointsExportXlsx" title="Download the visible endpoint rows as an Excel workbook">Excel</button>
+            <button class="btn btn-sm" id="endpointsExportCsv" data-tip="Downloads the rows you can see now (after filters) as a CSV file.">CSV</button>
+            <button class="btn btn-sm" id="endpointsExportXlsx" data-tip="Downloads the rows you can see now (after filters) as an Excel workbook.">Excel</button>
           </div>
         </div>
         <!-- Loading / error panel or "live updates stopped" bar
@@ -2306,7 +2357,7 @@
           <div class="filters">
             <input type="search" id="feedSearch" placeholder="Search hostname, client, event type..." style="min-width:260px;">
             <label style="display:flex;gap:6px;align-items:center;cursor:pointer;font-size:12.5px;">
-              <input type="checkbox" id="feedAgentOnly" checked style="margin:0;">
+              <input type="checkbox" id="feedAgentOnly" checked style="margin:0;" data-tip="Hides admin actions and shows only what the agents reported.">
               Agent-detected only
             </label>
             <span class="spacer"></span>
@@ -2359,7 +2410,7 @@
             </div>
           </div>
           <div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-            <button class="btn btn-sm" id="appearanceResetBtn" title="Reset theme to Light and text size to Medium">Reset to defaults</button>
+            <button class="btn btn-sm" id="appearanceResetBtn" data-tip="Sets the theme back to Light and the text size back to Medium.">Reset to defaults</button>
             <span class="meta" id="appearanceStatus" style="margin-left:6px;"></span>
           </div>
 
@@ -2371,8 +2422,8 @@
           <div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <button class="btn btn-primary btn-sm" id="saveMasterWebhook">Save</button>
             <button class="btn btn-sm" id="clearMasterWebhook">Clear</button>
-            <button class="btn btn-sm" id="testMasterWebhook" title="POST a sample event to the URL above via the worker (matches the real webhook code path; bypasses browser CORS).">Test webhook</button>
-            <button class="btn btn-sm btn-danger" id="resetAllHostsWebhook" title="Clears per-host webhookUrl on every agent — they all fall back to the master URL above.">Reset all hosts to master</button>
+            <button class="btn btn-sm" id="testMasterWebhook" data-tip="Sends a sample event to the URL above through the worker, the same way real alerts go, so you can check it arrives.">Test webhook</button>
+            <button class="btn btn-sm btn-danger" id="resetAllHostsWebhook" data-tip="Removes every per-host webhook URL, so all machines send to the master URL above. Asks first.">Reset all hosts to master</button>
             <span class="meta" id="masterWebhookStatus" style="margin-left:6px;"></span>
           </div>
           <div id="testWebhookResult" class="meta" style="margin-top:8px;font-family:var(--mono);font-size:11.5px;word-break:break-all;"></div>
@@ -2389,14 +2440,14 @@
                meaning (e.g. "Mute alerts for 1 hour" instead of the
                cramped "1h"). -->
           <div class="snooze-chips" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-            <button class="btn btn-sm snooze-chip" data-snooze-mins="60" title="Mute alerts for 1 hour"><i data-icon="bell-off" data-size="14"></i>1h</button>
-            <button class="btn btn-sm snooze-chip" data-snooze-mins="240" title="Mute alerts for 4 hours"><i data-icon="bell-off" data-size="14"></i>4h</button>
-            <button class="btn btn-sm snooze-chip" data-snooze-mins="endOfDay" title="Mute alerts until midnight (end of today)"><i data-icon="bell-off" data-size="14"></i>EOD</button>
-            <button class="btn btn-sm snooze-chip" data-snooze-mins="tomorrow8am" title="Mute alerts until 8 AM tomorrow"><i data-icon="bell-off" data-size="14"></i>8AM</button>
-            <button class="btn btn-sm snooze-chip" data-snooze-mins="4320" title="Mute alerts for 3 days"><i data-icon="bell-off" data-size="14"></i>3d</button>
-            <button class="btn btn-sm snooze-chip" data-snooze-mins="7200" title="Mute alerts for 5 days"><i data-icon="bell-off" data-size="14"></i>5d</button>
-            <button class="btn btn-sm snooze-chip" data-snooze-mins="10080" title="Mute alerts for 1 week"><i data-icon="bell-off" data-size="14"></i>1w</button>
-            <button class="btn btn-sm snooze-chip" data-snooze-mins="20160" title="Mute alerts for 2 weeks"><i data-icon="bell-off" data-size="14"></i>2w</button>
+            <button class="btn btn-sm snooze-chip" data-snooze-mins="60" data-tip="Stops the tab icon blinking for critical machines for 1 hour, for every admin. Emails and webhooks still go out."><i data-icon="bell-off" data-size="14"></i>1h</button>
+            <button class="btn btn-sm snooze-chip" data-snooze-mins="240" data-tip="Stops the tab icon blinking for critical machines for 4 hours, for every admin. Emails and webhooks still go out."><i data-icon="bell-off" data-size="14"></i>4h</button>
+            <button class="btn btn-sm snooze-chip" data-snooze-mins="endOfDay" data-tip="Stops the tab icon blinking for critical machines until midnight tonight, for every admin. Emails and webhooks still go out."><i data-icon="bell-off" data-size="14"></i>EOD</button>
+            <button class="btn btn-sm snooze-chip" data-snooze-mins="tomorrow8am" data-tip="Stops the tab icon blinking for critical machines until 8 AM tomorrow, for every admin. Emails and webhooks still go out."><i data-icon="bell-off" data-size="14"></i>8AM</button>
+            <button class="btn btn-sm snooze-chip" data-snooze-mins="4320" data-tip="Stops the tab icon blinking for critical machines for 3 days, for every admin. Emails and webhooks still go out."><i data-icon="bell-off" data-size="14"></i>3d</button>
+            <button class="btn btn-sm snooze-chip" data-snooze-mins="7200" data-tip="Stops the tab icon blinking for critical machines for 5 days, for every admin. Emails and webhooks still go out."><i data-icon="bell-off" data-size="14"></i>5d</button>
+            <button class="btn btn-sm snooze-chip" data-snooze-mins="10080" data-tip="Stops the tab icon blinking for critical machines for 1 week, for every admin. Emails and webhooks still go out."><i data-icon="bell-off" data-size="14"></i>1w</button>
+            <button class="btn btn-sm snooze-chip" data-snooze-mins="20160" data-tip="Stops the tab icon blinking for critical machines for 2 weeks, for every admin. Emails and webhooks still go out."><i data-icon="bell-off" data-size="14"></i>2w</button>
             <button class="btn btn-sm btn-danger" id="snoozeClearSettingsBtn" hidden>Clear snooze</button>
             <span class="meta" id="snoozeStatusText" style="margin-left:6px;"></span>
           </div>
@@ -2413,7 +2464,7 @@
           </div>
           <div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <button class="btn btn-primary btn-sm" id="saveBackupDiskAge">Save</button>
-            <button class="btn btn-sm" id="resetBackupDiskAge" title="Restore the 913-day (2.5-year) default">Reset to default</button>
+            <button class="btn btn-sm" id="resetBackupDiskAge" data-tip="Puts the threshold back to 913 days (2.5 years).">Reset to default</button>
             <span class="meta" id="backupDiskAgeStatus" style="margin-left:6px;"></span>
           </div>
 
@@ -2471,7 +2522,7 @@
           </div>
           <div style="margin-top:14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <button class="btn btn-primary btn-sm" id="saveNotifPrefs">Save</button>
-            <button class="btn btn-sm" id="enableAllNotifPrefs" title="Tick every box and save -- restores default behavior">Enable all</button>
+            <button class="btn btn-sm" id="enableAllNotifPrefs" data-tip="Ticks every email type and saves, which is the default.">Enable all</button>
             <span class="meta" id="notifPrefsStatus" style="margin-left:6px;"></span>
           </div>
 
@@ -2494,7 +2545,7 @@
           </div>
           <div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <button class="btn btn-primary btn-sm" id="saveLatestAgent">Save pin</button>
-            <button class="btn btn-sm" id="clearLatestAgent" title="Delete the Firestore /settings/agentVersion doc — Download Installer falls back to whatever's latest on GitHub Releases">Clear pin (use GitHub latest)</button>
+            <button class="btn btn-sm" id="clearLatestAgent" data-tip="Removes the pin, so Download installer and auto-update use the newest GitHub release again. Also empties Skip versions. Asks first.">Clear pin (use GitHub latest)</button>
             <span class="meta" id="latestAgentStatus" style="margin-left:6px;"></span>
           </div>
           <div class="callout" id="latestAgentDriftWarning" hidden style="background:#fef3c7;border:1px solid #fde68a;color:#78350f;padding:10px 12px;border-radius:8px;margin-top:14px;font-size:12.5px;line-height:1.5;">
@@ -2532,7 +2583,7 @@
         <div class="panel-header">
           <h2>Clients</h2>
           <div class="right">
-            <button class="btn btn-primary btn-sm" id="newClientBtn">+ New client</button>
+            <button class="btn btn-primary btn-sm" id="newClientBtn" data-tip="Adds a customer. Watchtower then makes its first install token for you.">+ New client</button>
           </div>
         </div>
         <div id="clientsState" class="src-slot" aria-live="polite" hidden></div>
@@ -2545,10 +2596,10 @@
           <table class="clients sortable" data-sort-table="clients">
             <thead>
               <tr>
-                <th data-sort="name">Name</th>
-                <th data-sort="agents">Agents</th>
-                <th data-sort="tokens">Tokens</th>
-                <th data-sort="created">Created</th>
+                <th data-sort="name" data-col-tip="The customer's name. Click a row to see its machines, help desk link and install tokens.">Name</th>
+                <th data-sort="agents" data-col-tip="How many machines report under this client.">Agents</th>
+                <th data-sort="tokens" data-col-tip="Install tokens that still work for new installs. Revoked ones are counted in brackets.">Tokens</th>
+                <th data-sort="created" data-col-tip="How long ago the client was added.">Created</th>
                 <th></th>
               </tr>
             </thead>
@@ -2607,9 +2658,9 @@
         <div class="sub" id="dSub"></div>
       </div>
       <div class="right" style="display:flex;gap:6px;">
-        <button class="btn btn-sm" id="exportPdfBtn" title="Generate a PDF report for this host">PDF</button>
-        <button class="btn btn-sm" id="exportCsvBtn" title="Download this host's data as CSV">CSV</button>
-        <button class="btn btn-sm" id="exportXlsxBtn" title="Download this host's data as an Excel workbook (one sheet per section)">Excel</button>
+        <button class="btn btn-sm" id="exportPdfBtn" data-tip="Makes a PDF report of this machine to save or send.">PDF</button>
+        <button class="btn btn-sm" id="exportCsvBtn" data-tip="Downloads this machine's details as a CSV file.">CSV</button>
+        <button class="btn btn-sm" id="exportXlsxBtn" data-tip="Downloads this machine's details as an Excel workbook, one sheet per section.">Excel</button>
         <button class="btn btn-sm" id="closeDrawer">Close</button>
       </div>
     </div>
@@ -2617,7 +2668,7 @@
   </aside>
 </div>
 
-<div class="toast" id="toast" hidden></div>
+<div class="toast-stack" id="toast" aria-live="polite"></div>
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.13.0/firebase-app.js";
@@ -2641,7 +2692,9 @@ const firebaseConfig = {
   appId:             "1:637038228926:web:e8a793889c70162f0935ef"
 };
 
-const APP_VERSION = "0.14.172";
+// Release chore: also bump the version chip in docs.html (hard-coded
+// there) and the <title> literal at the top of this file.
+const APP_VERSION = "0.14.173";
 const ALLOWED_DOMAIN = "umbrellaautomation.com";
 const WORKER_URL = "https://watchtower-worker.umbrelladev.workers.dev";
 
@@ -2788,6 +2841,10 @@ const db = SAMPLE_MODE ? _sample.db : getFirestore(app);
 // depend on sign-in, so it's visible the moment the app shell mounts.
 // `defer` on the script tag would also work, but doing it at module
 // init means we don't need to wait for DOMContentLoaded.
+// Tab title carries the version (owner standard), driven from
+// APP_VERSION so it never drifts. Sample mode keeps its "[Sample] "
+// prefix (sample-data.js adds it before this runs).
+document.title = `${SAMPLE_MODE ? "[Sample] " : ""}Watchtower v${APP_VERSION} · Umbrella Automation`;
 const _versionChip = document.getElementById("versionChip");
 if (_versionChip) {
   _versionChip.textContent = `v${APP_VERSION}`;
@@ -2811,6 +2868,14 @@ if (_versionChip) {
 // fixes). Patch-level no-op bumps don't need entries -- only stuff a
 // human reader would want to know about.
 const CHANGELOG = [
+  { version: "0.14.173", date: "2026-12-10", changes: [
+    "Buttons, column headings and short labels such as WSB, OMSA, iDRAC and S1 now explain themselves. Point at one, tab to it with the keyboard, or press and hold it on a phone (a tap is enough for a label) to read what it does and what happens next.",
+    "Questions and warnings now open in the dashboard's own window instead of the browser's grey box. Each names exactly what will change, puts Cancel first, and uses a clear button such as Delete client or Revoke token. If saving fails, the window stays open with the reason and your typing kept.",
+    "A machine with no client, or a virtual machine whose host is unknown, gets an amber ring and a short note on that choice in its drawer, so it is not missed. The ring pulses three times, then stays still, and goes away once you pick.",
+    "Clicking a column heading a third time puts the table back in its default order. The card view's direction button does the same.",
+    "Several messages that arrive together now stack instead of replacing each other. The tab title shows the version, the page can be added to a phone's home screen, and dates no longer break across two lines.",
+    "The Operator's Guide has a new left-hand contents list that scrolls on its own, with sections you can collapse.",
+  ]},
   { version: "0.14.172", date: "2026-12-10", changes: [
     "One icon set everywhere. The dashboard mixed emoji, three icon styles and hand-drawn shapes, so the same screen looked different on every computer and phone, and emoji could not follow dark mode. Every icon is now a simple line icon from the same family, in the color of the text around it.",
     "The shapes picked earlier are kept, only redrawn in the new style: the shield for healthy, the triangle, cross and dash for warning, critical and off, and the activity icons. Status still never relies on color alone: each state has its own shape next to its word.",
@@ -3366,6 +3431,12 @@ function paintSortHeaders(tableSelector, sortState) {
     // handler in the keyboard section), current order announced.
     th.tabIndex = 0;
     th.setAttribute("aria-sort", isActive ? (sortState.dir === "desc" ? "descending" : "ascending") : "none");
+    // Tooltip: what the column holds (data-col-tip) plus what the next
+    // click does, so the reset step is discoverable.
+    const next = !isActive ? "Click to sort ascending." : sortState.dir === "asc" ? "Click to sort descending." : "Click to go back to the default order.";
+    const base = th.dataset.colTip ? th.dataset.colTip + " " : "";
+    th.dataset.tip = base + next;
+    th.removeAttribute("title");
   });
 }
 
@@ -3378,8 +3449,10 @@ function wireSortableHeaders(tableSelector, stateKey, rerender) {
       const key = th.dataset.sort;
       const cur = state.sort[stateKey];
       if (cur.key === key) {
-        // Same column clicked -> flip direction.
-        cur.dir = cur.dir === "asc" ? "desc" : "asc";
+        // Same column again: ascending -> descending -> back to the
+        // table's default order (owner rule: a third click resets).
+        if (cur.dir === "asc") cur.dir = "desc";
+        else { cur.key = null; cur.dir = "asc"; }
       } else {
         cur.key = key;
         cur.dir = "asc";
@@ -3524,7 +3597,9 @@ function _paintCardSort(tableKey, options) {
   const desc = cur.dir === "desc";
   btn.disabled = !cur.key;
   btn.innerHTML = (desc ? "Descending " : "Ascending ") + icon(desc ? "arrow-down" : "arrow-up", { size: 14 });
-  btn.setAttribute("aria-label", `Sort direction: ${desc ? "descending" : "ascending"}. Activate to flip it.`);
+  btn.setAttribute("aria-label", !cur.key ? "Sort direction: pick a column first."
+    : `Sort direction: ${desc ? "descending. Activate to go back to the default order." : "ascending. Activate for descending."}`);
+  btn.dataset.tip = !cur.key ? "Pick a column in Sort by first." : desc ? "Next: back to the default order." : "Next: descending.";
 }
 function _wireCardSort(tableKey, rerender) {
   const sel = document.getElementById(tableKey + "CardSortKey");
@@ -3536,26 +3611,33 @@ function _wireCardSort(tableKey, rerender) {
     if (!cur.dir) cur.dir = "asc";
     rerender();
   });
+  // Same three steps as the column headers: ascending -> descending ->
+  // default order.
   btn.addEventListener("click", () => {
     const cur = state.sort[tableKey];
     if (!cur.key) return;
-    cur.dir = cur.dir === "desc" ? "asc" : "desc";
+    if (cur.dir === "desc") { cur.key = null; cur.dir = "asc"; }
+    else cur.dir = "desc";
     rerender();
+    if (btn.disabled) sel.focus({ preventScroll: true });
   });
 }
 
 // Passive top-center toast. Errors stay 8 seconds (long enough to read
 // what failed and what to do) and are announced as alerts; confirmations
 // stay 4.5 seconds and are announced politely.
+// Toasts stack (v0.14.173): two that arrive together are both shown,
+// newest at the bottom, at most 3 at once (the oldest goes first).
 function toast(msg, isErr = false) {
-  const t = $("#toast");
+  const stack = $("#toast");
+  if (!stack) return;
+  const t = document.createElement("div");
+  t.className = "toast" + (isErr ? " err" : "");
+  if (isErr) t.setAttribute("role", "alert");
   t.textContent = msg;
-  t.classList.toggle("err", !!isErr);
-  t.setAttribute("role", isErr ? "alert" : "status");
-  t.setAttribute("aria-live", isErr ? "assertive" : "polite");
-  t.hidden = false;
-  clearTimeout(toast._t);
-  toast._t = setTimeout(() => { t.hidden = true; }, isErr ? 8000 : 4500);
+  stack.appendChild(t);
+  while (stack.children.length > 3) stack.firstElementChild.remove();
+  setTimeout(() => t.remove(), isErr ? 8000 : 4500);
 }
 
 // Busy state for a button that starts an async action: disabled, a
@@ -4635,6 +4717,29 @@ function activeEndpointsColumns() {
   return out;
 }
 
+// Plain-words explanation for each Endpoints column header (v0.14.173).
+const FLEET_COL_TIPS = {
+  client: "The customer this machine belongs to, set by the install token it was installed with, e.g. Acme Corp.",
+  hostname: "The Windows computer name. The tag in front says what kind of machine it is: PHY a physical machine, VM a virtual machine, HYP a Hyper-V host that runs VMs.",
+  internalIp: "The machine's address on the office network, e.g. 192.168.1.20.",
+  externalIp: "The public internet address the office connects from, e.g. 203.0.113.7. A change can mean an internet provider failover.",
+  os: "The Windows edition and version the machine reports, e.g. Windows Server 2019.",
+  backup: "Backup software found on the machine: Veeam, WSB (Windows Server Backup), Carb (Carbonite) or IBack (iBackup). A failing backup shows in Status.",
+  remote: "Remote access found on the machine: LMI (LogMeIn) or iDRAC (Dell's server management card).",
+  security: "Endpoint protection beyond Windows Defender. S1 means SentinelOne, the managed antivirus (EDR), is installed.",
+  diskFree: "Free space on the C: drive, in GB and percent. Under 10% or 10 GB free raises a low-capacity alert.",
+  serviceTag: "Dell's serial number for the machine, used for warranty lookups and support calls. Virtual machines show VM.",
+  model: "Hardware model, e.g. PE R240 for a Dell PowerEdge R240 server. Hover a value for the full name.",
+  status: "Overall health: the worst problem on this machine. Click a pill to see every issue and snooze or mute it.",
+  agentVersion: "Version of the Watchtower agent on the machine, e.g. 0.14.60. Lower than the latest release means an update is due.",
+  lastCheckin: "How long ago the machine last reported in. Agents report once a day, so over 30 hours is stale and over 7 days is dead. Hover a value for the exact time.",
+  cpu: "Processor model the machine reports.",
+  memory: "Installed memory, e.g. 16 GB.",
+  uptime: "Time since the machine last restarted, e.g. 12d. Very long uptimes often mean updates are waiting for a reboot.",
+  vmHost: "For a virtual machine, the physical host it runs on.",
+  speed: "Internet speed from the weekly test: download / upload in Mbps, then latency, e.g. 300/20 Mbps and 12ms.",
+};
+
 function renderEndpointsHead() {
   const cols = activeEndpointsColumns();
   const head = $("#endpointsHead");
@@ -4643,7 +4748,12 @@ function renderEndpointsHead() {
     const classes = [c.thClass, _endpointsShed.has(c.key) ? "is-shed" : ""].filter(Boolean).join(" ");
     const cls = classes ? ` class="${classes}"` : "";
     const sort = c.sortKey ? ` data-sort="${c.sortKey}"` : "";
-    return `<th${cls}${sort} data-col="${esc(c.key)}">${esc(c.label)}</th>`;
+    // Column explanation: sortable headers get it through
+    // paintSortHeaders (plus the next-click hint); the others carry it
+    // directly and take keyboard focus so it can be read.
+    const tipText = FLEET_COL_TIPS[c.key] || "";
+    const tip = !tipText ? "" : c.sortKey ? ` data-col-tip="${esc(tipText)}"` : ` data-tip="${esc(tipText)}" tabindex="0"`;
+    return `<th${cls}${sort}${tip} data-col="${esc(c.key)}">${esc(c.label)}</th>`;
   }).join("")}</tr>`;
   // Re-wire sort handlers since thead was rebuilt.
   wireSortableHeaders("table.endpoints", "endpoints", renderEndpoints);
@@ -5100,7 +5210,7 @@ function renderEndpoints() {
     const offBadge = offBadges.length ? ' ' + offBadges.join(' ') : '';
     const r = a.report || {};
     const backupPills = [];
-    if (r.veeam && r.veeam.installed) backupPills.push(`<span class="pill pill-veeam" title="Veeam">Veeam</span>`);
+    if (r.veeam && r.veeam.installed) backupPills.push(`<span class="pill pill-veeam" title="Veeam Backup is installed on this machine. Its job results are in the drawer.">Veeam</span>`);
     // WSB pill: only show when the feature is installed AND there's
     // actually a backup policy configured. A bare "WSB feature
     // installed via Add Roles wizard but never set up" host should
@@ -5115,13 +5225,13 @@ function renderEndpoints() {
       (Array.isArray(r.wsb.targets) && r.wsb.targets.length > 0) ||
       (typeof r.wsb.numberOfVersions === "number" && r.wsb.numberOfVersions > 0) ||
       r.wsb.lastBackupTime
-    )) backupPills.push(`<span class="pill pill-wsb" title="Windows Server Backup">WSB</span>`);
-    if (r.carbonite && r.carbonite.installed) backupPills.push(`<span class="pill pill-carbonite" title="Carbonite">Carb</span>`);
-    if (r.ibackup && r.ibackup.installed) backupPills.push(`<span class="pill pill-ibackup" title="IBackup (Pro Softnet)">IBack</span>`);
+    )) backupPills.push(`<span class="pill pill-wsb" title="WSB: Windows Server Backup is set up here (it has a target or past backups). Failures raise an alert.">WSB</span>`);
+    if (r.carbonite && r.carbonite.installed) backupPills.push(`<span class="pill pill-carbonite" title="Carbonite cloud backup is installed on this machine.">Carb</span>`);
+    if (r.ibackup && r.ibackup.installed) backupPills.push(`<span class="pill pill-ibackup" title="iBackup (Pro Softnet) cloud backup is installed on this machine.">IBack</span>`);
     const backupCell = backupPills.length ? backupPills.join(" ") : `<span class="meta">—</span>`;
     const remotePills = [];
-    if (r.logmein && r.logmein.installed) remotePills.push(`<span class="pill pill-lmi" title="LogMeIn">LMI</span>`);
-    if (r.idrac && r.idrac.installed) remotePills.push(`<span class="pill pill-idrac" title="Dell iDRAC iSM">iDRAC</span>`);
+    if (r.logmein && r.logmein.installed) remotePills.push(`<span class="pill pill-lmi" title="LMI: LogMeIn remote access is installed, so a technician can connect to this machine.">LMI</span>`);
+    if (r.idrac && r.idrac.installed) remotePills.push(`<span class="pill pill-idrac" title="iDRAC: the Dell iDRAC Service Module is installed, linking Windows to the server's built-in management card for remote power and console.">iDRAC</span>`);
     const remoteCell = remotePills.length ? remotePills.join(" ") : `<span class="meta">—</span>`;
     // Security pills -- SentinelOne surfaces here so the Endpoints
     // table shows at-a-glance which hosts are covered by our EDR vs.
@@ -5143,7 +5253,7 @@ function renderEndpoints() {
                      : svc === "stopped" ? "service STOPPED (no EDR coverage!)"
                      : svc ? `service ${svc}`
                      : "service state unknown";
-      const title = `SentinelOne v${r.sentinelone.version || "?"} &middot; ${svcLabel}`;
+      const title = `S1: SentinelOne managed antivirus (EDR) v${r.sentinelone.version || "?"} &middot; ${svcLabel}`;
       securityPills.push(`<span class="pill pill-s1" title="${title}">S1</span>`);
     }
     const securityCell = securityPills.length ? securityPills.join(" ") : `<span class="meta">—</span>`;
@@ -5824,16 +5934,24 @@ document.getElementById("resetAllHostsWebhook").addEventListener("click", async 
     toast("No per-host overrides to reset.");
     return;
   }
-  if (!confirm(`Reset webhook overrides on ${overrides.length} host${overrides.length === 1 ? "" : "s"}? They'll all use the master URL after their next config read.`)) return;
+  const n = overrides.length, hostWord = `host${n === 1 ? "" : "s"}`;
   let failed = 0;
-  for (const a of overrides) {
-    try {
-      await writeConfig(a.id, "webhookUrl", null);
-    } catch { failed++; }
-  }
+  const ok = await askConfirm({
+    title: `Reset webhook on ${n} ${hostWord}?`,
+    message: `The per-host webhook URL on ${n} ${hostWord} is removed, so they all send to the master URL after their next config read. The old per-host URLs are not kept.`,
+    confirmLabel: `Reset ${n} ${hostWord}`, busyLabel: "Resetting",
+    // writeConfig reports each host's own failure in a toast.
+    action: async () => {
+      failed = 0;
+      for (const a of overrides) {
+        try { await writeConfig(a.id, "webhookUrl", null); } catch { failed++; }
+      }
+    },
+  });
+  if (!ok) return;
   toast(failed === 0
-    ? `Reset ${overrides.length} host${overrides.length === 1 ? "" : "s"} to master URL.`
-    : `Reset ${overrides.length - failed} hosts; ${failed} failed.`, failed > 0);
+    ? `Reset ${n} ${hostWord} to master URL.`
+    : `Reset ${n - failed} hosts; ${failed} failed.`, failed > 0);
 });
 document.getElementById("saveLatestAgent").addEventListener("click", saveLatestAgent);
 document.getElementById("clearLatestAgent").addEventListener("click", clearLatestAgent);
@@ -6199,11 +6317,11 @@ function _openAlertChipPopover() {
     // meant for fast-triage muting, not vacation planning.
     controls = `
       <div style="display:flex;flex-wrap:wrap;gap:5px;padding:8px 12px 10px;">
-        <button class="btn btn-sm snooze-chip" data-chip-action="snooze-1h"   title="Mute alerts for 1 hour">${icon("bell-off", { size: 14 })}1h</button>
-        <button class="btn btn-sm snooze-chip" data-chip-action="snooze-4h"   title="Mute alerts for 4 hours">${icon("bell-off", { size: 14 })}4h</button>
-        <button class="btn btn-sm snooze-chip" data-chip-action="snooze-24h"  title="Mute alerts for 24 hours">${icon("bell-off", { size: 14 })}1d</button>
-        <button class="btn btn-sm snooze-chip" data-chip-action="snooze-3d"   title="Mute alerts for 3 days">${icon("bell-off", { size: 14 })}3d</button>
-        <button class="btn btn-sm snooze-chip" data-chip-action="snooze-1w"   title="Mute alerts for 1 week">${icon("bell-off", { size: 14 })}1w</button>
+        <button class="btn btn-sm snooze-chip" data-chip-action="snooze-1h"   data-tip="Stops the tab icon blinking for critical machines for 1 hour, for every admin. Emails and webhooks still go out.">${icon("bell-off", { size: 14 })}1h</button>
+        <button class="btn btn-sm snooze-chip" data-chip-action="snooze-4h"   data-tip="Stops the tab icon blinking for critical machines for 4 hours, for every admin. Emails and webhooks still go out.">${icon("bell-off", { size: 14 })}4h</button>
+        <button class="btn btn-sm snooze-chip" data-chip-action="snooze-24h"  data-tip="Stops the tab icon blinking for critical machines for 24 hours, for every admin. Emails and webhooks still go out.">${icon("bell-off", { size: 14 })}1d</button>
+        <button class="btn btn-sm snooze-chip" data-chip-action="snooze-3d"   data-tip="Stops the tab icon blinking for critical machines for 3 days, for every admin. Emails and webhooks still go out.">${icon("bell-off", { size: 14 })}3d</button>
+        <button class="btn btn-sm snooze-chip" data-chip-action="snooze-1w"   data-tip="Stops the tab icon blinking for critical machines for 1 week, for every admin. Emails and webhooks still go out.">${icon("bell-off", { size: 14 })}1w</button>
       </div>
     `;
   }
@@ -6550,26 +6668,25 @@ async function clearLatestAgent() {
   // the latest watchtower-v* tag. Use this when you previously pinned a
   // version for testing and want to go back to "use whatever GitHub has."
   const status = document.getElementById("latestAgentStatus");
-  if (!confirm(
-    "Clear the pinned agent version override?\n\n" +
-    "The Download Installer link + auto-update will fall back to whatever's the latest watchtower-v* tag on GitHub Releases.\n\n" +
-    "Use this when you're done with a rollback / staging pin and want to ship the latest build to every endpoint."
-  )) return;
-  try {
-    await deleteDoc(doc(db, "settings", "agentVersion"));
-    // Clear the form fields too so the UI matches.
-    for (const id of ["latestAgentVersion", "latestAgentUrl", "latestAgentSha", "latestAgentNotes"]) {
-      const el = document.getElementById(id);
-      if (el) el.value = "";
-    }
-    if (status) status.textContent = "Pin cleared. Falling back to GitHub Releases…";
-    // The onSnapshot listener for /settings/agentVersion will fire with
-    // snap.exists()=false next, which triggers the GitHub fallback fetch
-    // and updates state.latestAgent + the header chip automatically.
-    setTimeout(() => { if (status) status.textContent = ""; }, 4000);
-  } catch (e) {
-    if (status) status.textContent = "Clear failed: " + (e.message || e);
+  const ok = await askConfirm({
+    title: "Clear the pinned agent version?",
+    message: "The Download installer link and auto-update go back to the newest watchtower-v release on GitHub, so every endpoint updates to it.",
+    details: ["Use this when a rollback or staging pin is no longer needed.", "The skip-versions list is saved in the same record and is emptied too."],
+    confirmLabel: "Clear pin", busyLabel: "Clearing", danger: false,
+    failText: "Could not clear the pin.",
+    action: () => deleteDoc(doc(db, "settings", "agentVersion")),
+  });
+  if (!ok) return;
+  // Clear the form fields too so the UI matches.
+  for (const id of ["latestAgentVersion", "latestAgentUrl", "latestAgentSha", "latestAgentNotes"]) {
+    const el = document.getElementById(id);
+    if (el) el.value = "";
   }
+  if (status) status.textContent = "Pin cleared. Falling back to GitHub Releases…";
+  // The onSnapshot listener for /settings/agentVersion will fire with
+  // snap.exists()=false next, which triggers the GitHub fallback fetch
+  // and updates state.latestAgent + the header chip automatically.
+  setTimeout(() => { if (status) status.textContent = ""; }, 4000);
 }
 
 // Save the skipVersions blocklist into /settings/agentVersion. Parses
@@ -7269,6 +7386,9 @@ function renderStats() {
         <div class="stats-grid">${cards.join("")}</div>
       </section>
     ` : "");
+  // Odd last card stretches to the end of its row (measured; the Stats
+  // tab may be hidden now, so the ResizeObserver redoes it when shown).
+  fillLastRows(body);
 
   // Initialize the ISP location map (Leaflet) after the placeholder
   // div lands in the DOM. Lazy-loads the library on first invocation.
@@ -8111,9 +8231,9 @@ function renderClients() {
         <td class="num" data-label="Tokens">${activeTokens}${tokens.length > activeTokens ? ` <span class="meta">(+${tokens.length - activeTokens} revoked)</span>` : ""}</td>
         <td class="num" data-label="Created" data-card-wide>${fmtAge(c.createdAt)}</td>
         <td class="actions">
-          <button class="btn btn-sm btn-primary" data-act="gen" data-id="${esc(c.id)}">+ Token</button>
-          <button class="btn btn-sm" data-act="rename" data-id="${esc(c.id)}" title="Rename this client. Cascades through every endpoint and install token bound to this client so the dashboard stays consistent.">Rename</button>
-          <button class="btn btn-sm btn-danger" data-act="del" data-id="${esc(c.id)}">Delete</button>
+          <button class="btn btn-sm btn-primary" data-act="gen" data-id="${esc(c.id)}" data-tip="Creates a new install token for this client. You paste it into the installer on each machine. It is shown only once.">+ Token</button>
+          <button class="btn btn-sm" data-act="rename" data-id="${esc(c.id)}" data-tip="Changes this client's name everywhere: on its machines and its install tokens too.">Rename</button>
+          <button class="btn btn-sm btn-danger" data-act="del" data-id="${esc(c.id)}" data-tip="Removes this client. Only possible once no machines report under it. Asks first.">Delete</button>
         </td>
       </tr>
     `);
@@ -8159,7 +8279,7 @@ function renderClients() {
             <div class="tmeta">${fmtAge(t.createdAt)} &middot; by ${esc((t.createdBy || "").split("@")[0])}${!t.revoked && hosts.length ? ` &middot; <span title="Agents don't record which specific token they were installed with -- the worker only validates the SHA hash on each check-in. So we know this client has ${hosts.length} host(s), and any of them could be using this token.">${hosts.length} host${hosts.length === 1 ? "" : "s"} in scope</span>` : ""}</div>
             ${t.revoked
               ? `<span class="badge muted">Revoked</span>`
-              : `<button class="btn btn-sm btn-danger" data-act="revoke" data-hash="${esc(t.hash)}">Revoke</button>`}
+              : `<button class="btn btn-sm btn-danger" data-act="revoke" data-hash="${esc(t.hash)}" data-id="${esc(t.hash)}" data-tip="Stops this token for good: no new installs with it, and machines installed with it are refused from their next check-in. Asks first.">Revoke</button>`}
           </div>
         `).join("")}</div>
       ` : `<div class="client-section-label">Install tokens</div><div class="meta" style="padding:6px 12px 14px;">No tokens yet. Click <b>+ Token</b> to generate one.</div>`;
@@ -8176,8 +8296,8 @@ function renderClients() {
                  value="${esc(c.helpDeskUrl || '')}"
                  placeholder="https://support.example.com/portal"
                  style="flex:1;min-width:240px;padding:6px 9px;border:1px solid var(--control-line);border-radius:6px;font-size:13px;background:var(--surface);">
-          <button class="btn btn-sm btn-primary" data-act="savehelpdesk" data-id="${esc(c.id)}">Save</button>
-          ${c.helpDeskUrl ? `<button class="btn btn-sm" data-act="clearhelpdesk" data-id="${esc(c.id)}">Clear</button>` : ''}
+          <button class="btn btn-sm btn-primary" data-act="savehelpdesk" data-id="${esc(c.id)}" data-tip="Saves the link. Each machine of this client adds it to its tray menu on its next check-in.">Save</button>
+          ${c.helpDeskUrl ? `<button class="btn btn-sm" data-act="clearhelpdesk" data-id="${esc(c.id)}" data-tip="Removes the help desk link; the tray menu item goes away on each machine's next check-in.">Clear</button>` : ''}
           <span class="meta" style="font-size:11.5px;flex-basis:100%;">When set, every endpoint under this client gets an &ldquo;Open client help desk&rdquo; item in its system tray menu. Each host picks up the URL on its next check-in.</span>
         </div>
       `;
@@ -8199,9 +8319,9 @@ function renderClients() {
                  placeholder="Paste the site token from Pax8 -> SentinelOne"
                  autocomplete="off" spellcheck="false"
                  style="flex:1;min-width:240px;padding:6px 9px;border:1px solid var(--control-line);border-radius:6px;font-size:13px;background:var(--surface);font-family:var(--mono);">
-          <button class="btn btn-sm" data-act="togs1token" data-id="${esc(c.id)}" title="Show / hide the token value">Reveal</button>
-          <button class="btn btn-sm btn-primary" data-act="saves1token" data-id="${esc(c.id)}">Save</button>
-          ${c.sentinelOneToken ? `<button class="btn btn-sm" data-act="clears1token" data-id="${esc(c.id)}">Clear</button>` : ''}
+          <button class="btn btn-sm" data-act="togs1token" data-id="${esc(c.id)}" data-tip="Shows or hides the token on screen. Nothing is saved.">Reveal</button>
+          <button class="btn btn-sm btn-primary" data-act="saves1token" data-id="${esc(c.id)}" data-tip="Saves the SentinelOne site token for this client, so its machines' drawers offer a Copy button. It is never sent to the machines.">Save</button>
+          ${c.sentinelOneToken ? `<button class="btn btn-sm" data-act="clears1token" data-id="${esc(c.id)}" data-tip="Removes the saved SentinelOne token from this client.">Clear</button>` : ''}
           <span class="meta" style="font-size:11.5px;flex-basis:100%;">When set, every endpoint drawer for a host under this client shows a one-click Copy button for the install token -- useful when an operator needs to run the SentinelOne MSI on a machine still on Defender only. The token is stored on this client doc only (never sent to the agent, never bundled into check-ins).</span>
         </div>
       `;
@@ -8242,9 +8362,10 @@ function renderClients() {
       e.stopPropagation();
       const act = btn.dataset.act;
       const id = btn.dataset.id;
-      if (act === "gen") withBusy(btn, "Generating", () => generateToken(id));
+      // Generate and Rename open a dialog that shows its own busy state.
+      if (act === "gen") generateToken(id);
       else if (act === "del") deleteClient(id);
-      else if (act === "rename") withBusy(btn, "Renaming", () => renameClient(id));
+      else if (act === "rename") renameClient(id);
       else if (act === "revoke") revokeToken(btn.dataset.hash);
       else if (act === "savehelpdesk") saveHelpDeskUrl(id);
       else if (act === "clearhelpdesk") saveHelpDeskUrl(id, "");
@@ -8300,9 +8421,36 @@ function renderClients() {
 // modals, which ignore Escape too (see the keyboard section below).
 // Focus moves into the modal on open, Tab is kept inside it, and focus
 // goes back to whatever opened it on close.
+//
+// Stacking (v0.14.173): `stack: true` opens a modal ON TOP of one that
+// is already open (askConfirm from inside another modal). The open
+// modal's nodes are parked with their listeners and typed values
+// intact, and closeModal() puts them back and refocuses what had focus.
+// `onClose` runs once when this layer closes, however it closes (X,
+// Cancel, Escape or its confirm action).
 let _modalReturn = null;  // { el, relocate } of the element that opened the modal
-function openModal({ title, sub, body, foot, persistent }) {
+let _modalOnClose = null;
+const _modalStack = [];
+function _takeChildren(el) {
+  const f = document.createDocumentFragment();
+  while (el.firstChild) f.appendChild(el.firstChild);
+  return f;
+}
+function openModal({ title, sub, body, foot, persistent, stack, onClose }) {
   const wasOpen = $("#modal").classList.contains("show");
+  if (wasOpen && stack) {
+    const ae = document.activeElement;
+    _modalStack.push({
+      title: $("#modalTitle").textContent, sub: $("#modalSub").textContent,
+      body: _takeChildren($("#modalBody")), foot: _takeChildren($("#modalFoot")),
+      persistent: $("#modal").dataset.persistent || "", onClose: _modalOnClose,
+      focus: ae, relocate: _relocator(ae), scroll: $("#modal .modal-card").scrollTop,
+    });
+  } else if (wasOpen && _modalOnClose) {
+    // Replaced without stacking: settle the old layer's promise.
+    const cb = _modalOnClose; _modalOnClose = null; cb();
+  }
+  _modalOnClose = onClose || null;
   if (!wasOpen) {
     const opener = document.activeElement;
     _modalReturn = { el: opener, relocate: _relocator(opener) };
@@ -8322,15 +8470,333 @@ function openModal({ title, sub, body, foot, persistent }) {
 }
 function closeModal() {
   const wasOpen = $("#modal").classList.contains("show");
+  const cb = _modalOnClose;
+  _modalOnClose = null;
+  if (wasOpen && _modalStack.length) {
+    // Back to the modal underneath, exactly as it was.
+    const prev = _modalStack.pop();
+    $("#modalTitle").textContent = prev.title;
+    $("#modalSub").textContent = prev.sub;
+    $("#modalBody").replaceChildren(prev.body);
+    $("#modalFoot").replaceChildren(prev.foot);
+    $("#modal").dataset.persistent = prev.persistent;
+    $("#modal .modal-card").scrollTop = prev.scroll;
+    _modalOnClose = prev.onClose;
+    if (!_restoreFocus({ el: prev.focus, relocate: prev.relocate })) {
+      const first = _focusables($("#modalBody"))[0] || _focusables($("#modalFoot"))[0] || $("#modalCloseX");
+      if (first) first.focus({ preventScroll: true });
+    }
+    if (cb) cb();
+    return;
+  }
   $("#modal").classList.remove("show");
   $("#modal").dataset.persistent = "";
-  if (!wasOpen) return;
+  if (!wasOpen) { if (cb) cb(); return; }
   const ret = _modalReturn;
   _modalReturn = null;
   if (!_restoreFocus(ret) && $("#drawer").classList.contains("open")) {
     // Opener was re-rendered away inside the drawer: land on the drawer.
     $("#closeDrawer").focus({ preventScroll: true });
   }
+  if (cb) cb();
+}
+
+// ============== askText / askConfirm (v0.14.173) ==============
+// The app's own replacements for window.prompt / confirm / alert, built
+// on openModal so they look like the rest of the dashboard, follow the
+// theme and can be tested. Both stack on top of an open modal.
+//
+// The work runs inside the dialog (`action`), under withBusy: on
+// success the dialog closes and the promise resolves with the value
+// (askText) or true (askConfirm); on failure the reason shows inline,
+// what was typed stays, and the operator can retry or Cancel. Cancel,
+// the X and Escape resolve null / false. Backdrop clicks never close.
+function _askErr(e, failText) {
+  return `${failText ? failText + " " : ""}${failReason(e)}`;
+}
+function askText({ title, sub = "", label, value = "", placeholder = "", hint = "", confirmLabel, busyLabel = "Saving", maxLength = 200, required = false, requiredMsg = "Type a value first.", validate, failText = "That did not work.", action }) {
+  return new Promise(resolve => {
+    let result = null;
+    openModal({
+      title, sub, stack: true,
+      body: `
+        <label for="askTextInput">${esc(label)}</label>
+        <input type="text" id="askTextInput" autocomplete="off" spellcheck="false" maxlength="${maxLength}" placeholder="${esc(placeholder)}" value="${esc(value)}" aria-describedby="${hint ? "askTextHint " : ""}askTextErr">
+        ${hint ? `<p class="ask-hint" id="askTextHint">${esc(hint)}</p>` : ""}
+        <p class="ask-err" id="askTextErr" role="alert" hidden></p>`,
+      foot: `<button type="button" class="btn" data-modal-close>Cancel</button>
+        <button type="button" class="btn btn-primary" id="askTextOk">${esc(confirmLabel)}</button>`,
+      onClose: () => resolve(result),
+    });
+    const input = $("#askTextInput"), ok = $("#askTextOk"), err = $("#askTextErr");
+    const showErr = (m) => { err.textContent = m || ""; err.hidden = !m; input.setAttribute("aria-invalid", m ? "true" : "false"); };
+    input.addEventListener("input", () => { if (!err.hidden) showErr(""); });
+    input.addEventListener("keydown", e => {
+      if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); ok.click(); }
+    });
+    ok.addEventListener("click", () => withBusy(ok, busyLabel, async () => {
+      const v = input.value.trim();
+      const msg = (required && !v) ? requiredMsg : (validate ? validate(v) : "");
+      if (msg) { showErr(msg); input.focus(); return; }
+      try {
+        if (action) await action(v);
+        result = v;
+        closeModal();
+      } catch (e) {
+        showErr(_askErr(e, failText));
+        if (input.isConnected) input.focus();
+      }
+    }));
+    input.focus({ preventScroll: true });
+    input.select();
+  });
+}
+// message: one sentence naming the exact thing and the consequence.
+// details: optional extra lines (array of plain strings).
+// danger: red confirm button (deletes, revokes, resets).
+// confirmLabel: a specific verb ("Delete client"), never OK / Yes.
+// No confirmLabel = a notice with a single Close button.
+function askConfirm({ title, sub = "", message, details, confirmLabel, busyLabel = "Working", danger = true, failText = "That did not work.", action }) {
+  return new Promise(resolve => {
+    let result = false;
+    openModal({
+      title, sub, stack: true,
+      body: `
+        <p class="ask-msg">${esc(message)}</p>
+        ${details && details.length ? `<ul class="ask-list">${details.map(d => `<li>${esc(d)}</li>`).join("")}</ul>` : ""}
+        <p class="ask-err" id="askConfirmErr" role="alert" hidden></p>`,
+      foot: confirmLabel
+        ? `<button type="button" class="btn" data-modal-close id="askConfirmCancel">Cancel</button>
+           <button type="button" class="btn ${danger ? "btn-danger" : "btn-primary"}" id="askConfirmOk">${esc(confirmLabel)}</button>`
+        : `<button type="button" class="btn" data-modal-close id="askConfirmCancel">Close</button>`,
+      onClose: () => resolve(result),
+    });
+    const ok = $("#askConfirmOk"), err = $("#askConfirmErr");
+    if (ok) ok.addEventListener("click", () => withBusy(ok, busyLabel, async () => {
+      err.hidden = true;
+      try {
+        if (action) await action();
+        result = true;
+        closeModal();
+      } catch (e) {
+        err.textContent = _askErr(e, failText);
+        err.hidden = false;
+      }
+    }));
+    // Cancel has focus, so Enter on a destructive dialog does not fire it.
+    $("#askConfirmCancel").focus({ preventScroll: true });
+  });
+}
+
+// Sample mode only: console handles for testing the dialogs, e.g.
+// stacking a confirm on top of an open modal.
+if (SAMPLE_MODE && window.__wtSample) Object.assign(window.__wtSample, { askText, askConfirm });
+
+// ============== tooltips (v0.14.173) ==============
+// One shared bubble (#wtTip, role="tooltip") for every element with a
+// data-tip or title attribute. A title is moved into data-tip the
+// first time the element is pointed at or focused, so the browser's
+// own tooltip does not double up (an icon-only control whose name was
+// its title gets that name as aria-label first).
+//   Mouse:    after ~400 ms of hovering.
+//   Keyboard: at once on keyboard focus.
+//   Touch:    tap an info-only element (badge, label, header); press
+//             and hold a button for ~0.5 s (the tap after the hold is
+//             swallowed, so the hold never fires the action).
+//   Escape hides it. It sits below the element (above when there is no
+//   room), never over it, and is kept inside the viewport.
+const _tip = { el: null, target: null, timer: 0, hold: 0, swallowClick: false };
+function _tipBubble() {
+  if (!_tip.el) {
+    _tip.el = document.createElement("div");
+    _tip.el.id = "wtTip";
+    _tip.el.setAttribute("role", "tooltip");
+    _tip.el.hidden = true;
+    document.body.appendChild(_tip.el);
+  }
+  return _tip.el;
+}
+function _tipTarget(node) {
+  const el = node && node.closest ? node.closest("[data-tip], [title]") : null;
+  if (!el || el.closest("svg") || el === document.documentElement || el === document.body) return null;
+  if (el.hasAttribute("title")) {
+    const t = el.getAttribute("title");
+    el.removeAttribute("title");
+    if (t && !el.dataset.tip) {
+      if (!el.hasAttribute("aria-label") && !el.textContent.trim()) el.setAttribute("aria-label", t);
+      el.dataset.tip = t;
+    }
+  }
+  return el.dataset.tip ? el : null;
+}
+function showTip(el) {
+  clearTimeout(_tip.timer);
+  const text = el && el.dataset.tip;
+  if (!text || !el.isConnected) return;
+  const b = _tipBubble();
+  b.textContent = text;
+  b.hidden = false;
+  if (_tip.target && _tip.target !== el) _untieTip(_tip.target);
+  _tip.target = el;
+  const ids = (el.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
+  if (!ids.includes("wtTip")) el.setAttribute("aria-describedby", ids.concat("wtTip").join(" "));
+  // Position: below, else above; clamp horizontally.
+  const r = el.getBoundingClientRect();
+  const vw = document.documentElement.clientWidth, vh = window.innerHeight;
+  b.style.left = "0px"; b.style.top = "0px";
+  const w = b.offsetWidth, h = b.offsetHeight, gap = 6;
+  let top = r.bottom + gap;
+  if (top + h > vh - 4 && r.top - gap - h >= 4) top = r.top - gap - h;
+  let left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), Math.max(8, vw - w - 8));
+  b.style.left = `${Math.round(left)}px`;
+  b.style.top = `${Math.round(top)}px`;
+}
+function _untieTip(el) {
+  const ids = (el.getAttribute("aria-describedby") || "").split(/\s+/).filter(id => id && id !== "wtTip");
+  if (ids.length) el.setAttribute("aria-describedby", ids.join(" ")); else el.removeAttribute("aria-describedby");
+}
+function hideTip() {
+  clearTimeout(_tip.timer);
+  if (_tip.el) _tip.el.hidden = true;
+  if (_tip.target) { _untieTip(_tip.target); _tip.target = null; }
+}
+const _tipIsAction = (el) => el.matches('button, a[href], input, select, textarea, summary, [role="button"], tr[data-id], th[data-sort], .switch, label');
+document.addEventListener("pointerover", e => {
+  if (e.pointerType !== "mouse") return;
+  const el = _tipTarget(e.target);
+  if (!el) return;
+  if (el === _tip.target) { clearTimeout(_tip.timer); return; }
+  clearTimeout(_tip.timer);
+  _tip.timer = setTimeout(() => showTip(el), 400);
+});
+document.addEventListener("pointerout", e => {
+  if (e.pointerType !== "mouse") return;
+  const el = e.target.closest && e.target.closest("[data-tip]");
+  if (el && el.contains(e.relatedTarget)) return;
+  clearTimeout(_tip.timer);
+  if (_tip.target && document.activeElement !== _tip.target) hideTip();
+});
+document.addEventListener("focusin", e => {
+  const el = _tipTarget(e.target);
+  if (el && el === e.target && e.target.matches(":focus-visible")) showTip(el);
+  else if (_tip.target && _tip.target !== e.target) hideTip();
+});
+document.addEventListener("focusout", e => { if (_tip.target === e.target) hideTip(); });
+document.addEventListener("pointerdown", e => {
+  if (e.pointerType === "mouse") { hideTip(); return; }
+  const el = _tipTarget(e.target);
+  clearTimeout(_tip.hold);
+  if (!el) { hideTip(); return; }
+  if (!_tipIsAction(el)) {
+    // Info-only element: a tap toggles its explanation.
+    if (_tip.target === el) hideTip(); else showTip(el);
+    return;
+  }
+  _tip.hold = setTimeout(() => { showTip(el); _tip.swallowClick = true; }, 500);
+}, true);
+["pointerup", "pointercancel"].forEach(t => document.addEventListener(t, () => clearTimeout(_tip.hold), true));
+document.addEventListener("click", e => {
+  if (!_tip.swallowClick) return;
+  _tip.swallowClick = false;
+  e.preventDefault();
+  e.stopPropagation();
+}, true);
+document.addEventListener("contextmenu", e => { if (_tip.target && _tip.target.contains(e.target)) e.preventDefault(); });
+window.addEventListener("scroll", () => { if (_tip.target && !_tip.target.matches(":focus-visible")) hideTip(); }, true);
+window.addEventListener("resize", hideTip);
+
+// ============== odd last tile (v0.14.173) ==============
+// Owner rule: in a tile grid, a last row with one short item does not
+// leave a gap; the last tile stretches to the end of the row. Measured
+// after layout because the Stats grids use auto-fit and spans.
+function fillLastRow(grid) {
+  if (!grid || !grid.isConnected) return;
+  const items = Array.from(grid.children).filter(el => el.getClientRects().length && getComputedStyle(el).position !== "absolute");
+  if (!items.length) return;
+  const last = items[items.length - 1];
+  last.style.gridColumnStart = ""; last.style.gridColumnEnd = "";
+  const cs = getComputedStyle(grid);
+  const tracks = cs.gridTemplateColumns.split(" ").map(parseFloat).filter(n => n > 0);
+  if (tracks.length < 2) return;
+  const gap = parseFloat(cs.columnGap) || 0;
+  const gr = grid.getBoundingClientRect(), lr = last.getBoundingClientRect();
+  const x0 = gr.left + grid.clientLeft + (parseFloat(cs.paddingLeft) || 0);
+  let x = 0, start = -1;
+  for (let i = 0; i < tracks.length; i++) {
+    if (Math.abs(lr.left - x0 - x) < 2) { start = i; break; }
+    x += tracks[i] + gap;
+  }
+  const rowEnd = tracks.reduce((s, t) => s + t, 0) + gap * (tracks.length - 1);
+  if (start >= 0 && lr.right - x0 < rowEnd - 2) {
+    last.style.gridColumnStart = String(start + 1);
+    last.style.gridColumnEnd = "-1";
+  }
+}
+const _fillObserver = typeof ResizeObserver === "function"
+  ? new ResizeObserver(entries => entries.forEach(en => fillLastRow(en.target))) : null;
+function fillLastRows(root) {
+  (root || document).querySelectorAll(".stats-section .stats-grid").forEach(g => {
+    fillLastRow(g);
+    if (_fillObserver && !g._fillWatched) { g._fillWatched = true; _fillObserver.observe(g); }
+  });
+}
+
+// ============== attention glow (v0.14.173) ==============
+// Owner rule: a select that decides where data lands, still on its
+// empty default, gets the amber ring (3 pulses, then steady) plus a
+// short text hint, and both clear the moment a value is picked.
+// `needed()` says whether the empty value is a real gap right now.
+const _attnStart = new Map();  // decision key -> when its pulses began
+const _attnSeen = typeof IntersectionObserver === "function" ? new IntersectionObserver(entries => {
+  for (const en of entries) {
+    if (!en.isIntersecting) continue;
+    const sel = en.target;
+    _attnSeen.unobserve(sel);
+    const key = sel.id + "|" + (sel.dataset.attnKey || "");
+    if (!_attnStart.has(key)) _attnStart.set(key, performance.now());
+    sel.classList.remove("attn-wait");
+  }
+}) : null;
+function attnWhenEmpty(sel, hintText, needed = () => true) {
+  if (!sel) return;
+  let hint = sel.parentElement && sel.parentElement.querySelector(`.attn-hint[data-for="${CSS.escape(sel.id)}"]`);
+  if (!hint) {
+    hint = document.createElement("div");
+    hint.className = "attn-hint";
+    hint.dataset.for = sel.id;
+    hint.id = sel.id + "AttnHint";
+    hint.innerHTML = `${icon("triangle-alert", { size: 14 })}<span></span>`;
+    sel.insertAdjacentElement("afterend", hint);
+  }
+  hint.querySelector("span").textContent = hintText;
+  const paint = () => {
+    const on = !sel.value && needed();
+    // The three pulses start the first time the control is actually on
+    // screen (it can sit in a collapsed section). A re-render from a
+    // live update carries on from where the pulses were, or rests.
+    const key = sel.id + "|" + (sel.dataset.attnKey || "");
+    sel.classList.remove("attn-wait", "attn-rest");
+    sel.style.animationDelay = "";
+    if (on) {
+      const start = _attnStart.get(key);
+      if (start === undefined) {
+        sel.classList.add("attn-wait");
+        if (_attnSeen) _attnSeen.observe(sel); else { _attnStart.set(key, performance.now()); sel.classList.remove("attn-wait"); }
+      } else {
+        const gone = performance.now() - start;
+        if (gone > 3300) sel.classList.add("attn-rest");
+        else sel.style.animationDelay = `-${Math.round(gone)}ms`;
+      }
+    }
+    sel.classList.toggle("attn-empty", on);
+    hint.hidden = !on;
+    const ids = (sel.getAttribute("aria-describedby") || "").split(/\s+/).filter(id => id && id !== hint.id);
+    if (on) ids.push(hint.id);
+    if (ids.length) sel.setAttribute("aria-describedby", ids.join(" ")); else sel.removeAttribute("aria-describedby");
+  };
+  if (!sel._attnWired) { sel._attnWired = true; sel.addEventListener("change", paint); sel.addEventListener("input", paint); }
+  sel._attnPaint = paint;
+  paint();
 }
 // X button -- the always-on escape hatch. Wired once at startup so we don't
 // re-attach on every openModal() call.
@@ -8422,6 +8888,8 @@ document.addEventListener("keydown", e => {
   const drawerOpen = $("#drawer").classList.contains("open");
 
   if (e.key === "Escape") {
+    // A visible tooltip is the topmost layer: Escape hides it first.
+    if (_tip.el && !_tip.el.hidden) { e.preventDefault(); hideTip(); return; }
     if (popOpen) {
       e.preventDefault();
       const ret = _popReturn;
@@ -8546,16 +9014,10 @@ async function generateToken(clientId, opts = {}) {
   const rawToken = SAMPLE_MODE ? `wt_SAMPLE_${b64.slice(0, 10)}` : `wt_${b64}`;
   const hash = await sha256Hex(rawToken);
 
-  let label;
-  if (opts.auto) {
-    label = "Initial";
-  } else {
-    label = prompt(`Optional label for this token (e.g. "Initial rollout 2026", "Re-issue after laptop refresh"):`, "");
-    if (label === null) return;  // cancelled
-  }
-
-  const tokenCreatedAt = new Date().toISOString();
-  try {
+  // Writes the token record; throws on failure so the label dialog can
+  // keep what was typed and show why.
+  const writeToken = async (label) => {
+    const tokenCreatedAt = new Date().toISOString();
     await setDoc(doc(db, "install_tokens", hash), {
       clientId,
       clientName: client.name,
@@ -8585,11 +9047,28 @@ async function generateToken(clientId, opts = {}) {
       target: { type: "client", id: clientId, label: client.name },
       details: { label: (label || "").trim() || null, auto: !!opts.auto },
     });
-  } catch (e) {
-    toast(`Could not generate the install token. ${failReason(e)}`, true);
-    return;
-  }
+  };
 
+  if (opts.auto) {
+    try {
+      await writeToken("Initial");
+    } catch (e) {
+      toast(`Could not generate the install token. ${failReason(e)}`, true);
+      return;
+    }
+  } else {
+    const label = await askText({
+      title: "New install token",
+      sub: `For ${client.name}`,
+      label: "Label (optional)",
+      placeholder: "e.g. Initial rollout 2026",
+      hint: "A note to tell tokens apart later, e.g. \"Re-issue after laptop refresh\". Leave it empty if you do not need one.",
+      confirmLabel: "Generate token", busyLabel: "Generating", maxLength: 120,
+      failText: "Could not generate the install token.",
+      action: (v) => writeToken(v),
+    });
+    if (label === null) return;  // cancelled
+  }
 
   openModal({
     title: "Install token generated",
@@ -8641,23 +9120,28 @@ async function sha256Hex(s) {
 }
 
 async function revokeToken(hash) {
-  if (!confirm("Revoke this token?\n\nAgents using it will be locked out on their next check-in. The doc stays for audit; use a separate purge if you want it gone.")) return;
-  try {
-    await updateDoc(doc(db, "install_tokens", hash), {
+  const tok = state.tokens.find(t => t.hash === hash);
+  const name = tok && tok.label ? `"${tok.label}"` : `${hash.slice(0, 12)}…`;
+  const ok = await askConfirm({
+    title: `Revoke token ${name}?`,
+    sub: tok && tok.clientName ? `Install token for ${tok.clientName}` : "",
+    message: `Token ${name} stops working: no new machine can install with it, and agents that check in with it are refused from their next check-in. This cannot be undone; generate a new token if you need one.`,
+    details: ["The token record stays in the list, marked Revoked, for the audit trail."],
+    confirmLabel: "Revoke token", busyLabel: "Revoking",
+    failText: "Could not revoke the token.",
+    action: () => updateDoc(doc(db, "install_tokens", hash), {
       revoked: true,
       revokedAt: new Date().toISOString(),
       revokedBy: state.user.email,
-    });
-    toast("Token revoked.");
-    const tok = state.tokens.find(t => t.hash === hash);
-    logActivity({
-      type: "token_revoked",
-      target: { type: "client", id: tok?.clientId || null, label: tok?.clientName || "?" },
-      details: { hash, label: tok?.label || null },
-    });
-  } catch (e) {
-    toast("Revoke failed: " + (e.message || e), true);
-  }
+    }),
+  });
+  if (!ok) return;
+  toast("Token revoked.");
+  logActivity({
+    type: "token_revoked",
+    target: { type: "client", id: tok?.clientId || null, label: tok?.clientName || "?" },
+    details: { hash, label: tok?.label || null },
+  });
 }
 
 // Rename a client + cascade through every endpoint and install token
@@ -8670,47 +9154,35 @@ async function renameClient(clientId) {
   if (!client) return;
   const agentCount = state.agents.filter(a => a.clientId === clientId).length;
   const tokenCount = state.tokens.filter(t => t.clientId === clientId).length;
-  // After a failed rename, the next prompt starts from what was typed.
-  const lastTry = renameClient._lastTry && renameClient._lastTry.clientId === clientId ? renameClient._lastTry.name : null;
-  const newName = prompt(
-    `Rename client.\n\nCurrent name: ${client.name}\n${agentCount} endpoint(s) and ${tokenCount} install token(s) will be updated to match.\n\nNew name:`,
-    lastTry || client.name,
-  );
-  if (newName === null) return;  // cancel
-  const trimmed = newName.trim();
-  if (!trimmed) {
-    toast("Name can't be blank.", true);
-    return;
-  }
-  if (trimmed === client.name) return;  // no-op
-  if (trimmed.length > 80) {
-    toast("Name too long (max 80 chars).", true);
-    return;
-  }
-  try {
-    const idToken = await auth.currentUser.getIdToken();
-    const r = await fetch(`${WORKER_URL}/rename-client`, {
-      method: "POST",
-      headers: { "Authorization": `Bearer ${idToken}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ clientId, newName: trimmed }),
-    });
-    const data = await r.json().catch(() => ({}));
-    if (!r.ok || !data.ok) {
-      throw new Error(data.error || `HTTP ${r.status}`);
-    }
-    if (data.noop) {
-      toast("Name unchanged (already matches).");
-      return;
-    }
-    renameClient._lastTry = null;
-    toast(`Renamed to "${data.newName}" — ${data.cascadedAgents} endpoint(s) + ${data.cascadedTokens} token(s) updated.`);
-    // Activity log is written server-side by the worker; the local
-    // logActivity call would duplicate. The Firestore subscription on
-    // /clients will tick + re-render the table on its own.
-  } catch (e) {
-    renameClient._lastTry = { clientId, name: trimmed };
-    toast(`Could not rename the client. Click Rename again to retry; your new name is kept. ${failReason(e)}`, true);
-  }
+  let data = null;
+  const newName = await askText({
+    title: `Rename ${client.name}`,
+    sub: `${agentCount} endpoint${agentCount === 1 ? "" : "s"} and ${tokenCount} install token${tokenCount === 1 ? "" : "s"} are updated to the new name.`,
+    label: "New name",
+    value: client.name,
+    confirmLabel: "Rename client", busyLabel: "Renaming", maxLength: 80,
+    required: true, requiredMsg: "The name cannot be empty.",
+    validate: (v) => v.length > 80 ? "Use 80 characters or fewer." : "",
+    failText: "Could not rename the client. Your new name is kept; try again or Cancel.",
+    action: async (trimmed) => {
+      if (trimmed === client.name) { data = { noop: true }; return; }
+      const idToken = await auth.currentUser.getIdToken();
+      const r = await fetch(`${WORKER_URL}/rename-client`, {
+        method: "POST",
+        headers: { "Authorization": `Bearer ${idToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ clientId, newName: trimmed }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) throw new Error(d.error || `HTTP ${r.status}`);
+      data = d;
+    },
+  });
+  if (newName === null || !data) return;  // cancelled
+  if (data.noop) return;  // same name: nothing to do
+  toast(`Renamed to "${data.newName}". ${data.cascadedAgents} endpoint(s) and ${data.cascadedTokens} token(s) updated.`);
+  // Activity log is written server-side by the worker; the local
+  // logActivity call would duplicate. The Firestore subscription on
+  // /clients will tick + re-render the table on its own.
 }
 
 // Save a per-client help desk URL. Used by the inline input in the
@@ -8819,23 +9291,32 @@ async function deleteClient(clientId) {
   const tokenCount = state.tokens.filter(t => t.clientId === clientId).length;
   const agentCount = state.agents.filter(a => a.clientId === clientId).length;
   if (agentCount > 0) {
-    alert(`Can't delete ${client.name} — ${agentCount} agent(s) still reporting under this client. Decommission them first.`);
+    // A notice, not a question: nothing can be done here until the
+    // endpoints are gone.
+    await askConfirm({
+      title: `${client.name} cannot be deleted yet`,
+      message: `${agentCount} endpoint${agentCount === 1 ? " still reports" : "s still report"} under ${client.name}. Decommission ${agentCount === 1 ? "it" : "them"} first, then delete the client.`,
+    });
     return;
   }
-  const extra = tokenCount > 0 ? `\n\n${tokenCount} install token(s) for this client will keep working until you revoke them individually.` : "";
-  if (!confirm(`Delete client "${client.name}"?${extra}`)) return;
-  try {
-    await deleteDoc(doc(db, "clients", clientId));
-    toast(`Deleted ${client.name}.`);
-    logActivity({
-      type: "client_deleted",
-      target: { type: "client", id: clientId, label: client.name },
-      details: { tokenCount, notes: client.notes || null },
-    });
-    if (state.expandedClientId === clientId) state.expandedClientId = null;
-  } catch (e) {
-    toast("Delete failed: " + (e.message || e), true);
-  }
+  const ok = await askConfirm({
+    title: `Delete client ${client.name}?`,
+    message: `The client ${client.name} is removed from Watchtower, with its notes, help desk link and SentinelOne token. This cannot be undone.`,
+    details: tokenCount > 0
+      ? [`Its ${tokenCount} install token${tokenCount === 1 ? "" : "s"} keep${tokenCount === 1 ? "s" : ""} working until you revoke ${tokenCount === 1 ? "it" : "them"}, so revoke first if no more installs should happen.`]
+      : null,
+    confirmLabel: "Delete client", busyLabel: "Deleting",
+    failText: "Could not delete the client.",
+    action: () => deleteDoc(doc(db, "clients", clientId)),
+  });
+  if (!ok) return;
+  toast(`Deleted ${client.name}.`);
+  logActivity({
+    type: "client_deleted",
+    target: { type: "client", id: clientId, label: client.name },
+    details: { tokenCount, notes: client.notes || null },
+  });
+  if (state.expandedClientId === clientId) state.expandedClientId = null;
 }
 
 // ============== detail drawer ==============
@@ -10389,9 +10870,14 @@ function kv(rows) {
   // throw on the destructure and blank the whole drawer body.
   return `<div class="kv">${rows.filter(r => r).map(r => {
     const [k, v, title] = r;
-    const titleAttr = title ? ` title="${esc(title)}"` : "";
+    // The explanation opens on hover, keyboard focus and tap (shared
+    // tooltip), so the label takes focus when it has one.
+    const titleAttr = title ? ` data-tip="${esc(title)}" tabindex="0"` : "";
     const helpCue = title ? ` <span class="kv-help" aria-hidden="true">${icon("circle-help", { size: 14 })}</span>` : "";
-    return `<div class="k"${titleAttr}>${esc(k)}${helpCue}</div><div class="v">${v == null ? "—" : v}</div>`;
+    // A value that starts with a date/time keeps it on one line.
+    let val = v == null ? "—" : v;
+    if (typeof val === "string") val = val.replace(/^(\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?)?)/, '<span class="dt">$1</span>');
+    return `<div class="k"${titleAttr}>${esc(k)}${helpCue}</div><div class="v">${val}</div>`;
   }).join("")}</div>`;
 }
 
@@ -10973,7 +11459,7 @@ function renderEndpointEventsTab(pcId, agent, notes, cfg) {
           <div class="note-meta">
             <b>${esc(n.createdByName || n.createdBy || "Unknown")}</b>
             <span class="meta" title="${whenAbs}">${esc(whenStr)}</span>
-            <button class="note-delete" title="Delete this note" aria-label="Delete this note" data-note-id="${esc(n.id)}">${icon("trash-2", { size: 16 })}</button>
+            <button class="note-delete" data-tip="Deletes this note for every admin. Asks first." aria-label="Delete this note" data-note-id="${esc(n.id)}">${icon("trash-2", { size: 16 })}</button>
           </div>
           <div class="note-body">${esc(n.body || "").replace(/\n/g, "<br>")}</div>
         </div>`;
@@ -10984,7 +11470,7 @@ function renderEndpointEventsTab(pcId, agent, notes, cfg) {
       : `<div class="event-card-empty">No notes yet for this event.</div>`;
 
     const snoozeClearBtn = c.snooze
-      ? `<button class="btn btn-sm" data-snooze-clear="${esc(c.kind)}" style="margin-top:8px;" title="Clear snooze immediately -- emails resume on next check-in">Clear ${esc(c.label)} snooze now</button>`
+      ? `<button class="btn btn-sm" data-snooze-clear="${esc(c.kind)}" style="margin-top:8px;" data-tip="Ends the snooze now; emails and webhooks for this alert resume at the next check-in. Asks first.">Clear ${esc(c.label)} snooze now</button>`
       : "";
 
     return `
@@ -11013,7 +11499,7 @@ function renderEndpointEventsTab(pcId, agent, notes, cfg) {
                 <option value="-1">Indefinite -- mute until manually cleared</option>
               </select>
             </label>
-            <button class="btn btn-sm btn-primary" data-event-add-submit="${esc(c.kind)}">Save</button>
+            <button class="btn btn-sm btn-primary" data-event-add-submit="${esc(c.kind)}" data-tip="Saves the comment for every admin, and starts the snooze if you picked one.">Save</button>
           </div>
         </div>
       </div>`;
@@ -11031,7 +11517,7 @@ function renderEndpointEventsTab(pcId, agent, notes, cfg) {
         <div class="note-meta">
           <b>${esc(n.createdByName || n.createdBy || "Unknown")}</b>
           <span class="meta">${esc(whenStr)}</span>
-          <button class="note-delete" title="Delete this note" aria-label="Delete this note" data-note-id="${esc(n.id)}">${icon("trash-2", { size: 16 })}</button>
+          <button class="note-delete" data-tip="Deletes this note for every admin. Asks first." aria-label="Delete this note" data-note-id="${esc(n.id)}">${icon("trash-2", { size: 16 })}</button>
         </div>
         <div class="note-body">${esc(n.body || "").replace(/\n/g, "<br>")}</div>
       </div>`;
@@ -11142,7 +11628,7 @@ function renderDrawer(pcId) {
         <span class="meta">${esc(tsToStr(a.decommissionedAt))}${a.decommissionedReason ? ` &middot; ${esc(a.decommissionedReason)}` : ""}</span>
       </div>
       <div style="margin-top:10px;">
-        <button class="btn btn-sm btn-danger" id="dDeleteRow" title="Permanently delete this host's record from Firestore. Cannot be undone — history is gone too.">Delete row</button>
+        <button class="btn btn-sm btn-danger" id="dDeleteRow" data-tip="Deletes this machine and all its history from Watchtower for good. Asks first.">Delete row</button>
       </div>
     </div>
   ` : "";
@@ -11198,7 +11684,7 @@ function renderDrawer(pcId) {
       ${cfgState}
 
       <div style="margin:14px 0;">
-        <div style="font-size:13.5px;font-weight:600;margin-bottom:2px;">Client assignment</div>
+        <div style="font-size:13.5px;font-weight:600;margin-bottom:2px;"><span class="tip-term" tabindex="0" data-tip="Which customer this machine is listed under. It normally comes from the install token; a machine installed with the old shared (legacy) token has no client until you pick one here.">Client assignment</span></div>
         <div class="desc" style="margin-bottom:6px;">Override the token-bound client for this host. Useful when a host was installed with the wrong token. Change takes effect immediately in the Endpoints table and persists across check-ins.</div>
         <select id="dClientReassign" style="width:100%;padding:7px 10px;border:1px solid var(--control-line);border-radius:7px;font-size:13.5px;background:var(--surface);">
           <option value="">(token-bound default: ${esc(a.client || "—")})</option>
@@ -11301,8 +11787,8 @@ function renderDrawer(pcId) {
              value="${esc(cfg.webhookUrl || state.globalWebhookUrl || "")}"
              style="margin-top:6px;">
       <div class="config-actions">
-        <button class="btn btn-sm" id="dSaveWebhook">Save webhook URL</button>
-        <button class="btn btn-sm" id="dResetWebhook" title="Reset this host to the master URL from Settings">Reset to master</button>
+        <button class="btn btn-sm" id="dSaveWebhook" data-tip="Saves a webhook URL just for this machine; it is used instead of the master URL from Settings.">Save webhook URL</button>
+        <button class="btn btn-sm" id="dResetWebhook" data-tip="Removes this machine's own webhook URL, so it sends to the master URL from Settings.">Reset to master</button>
       </div>
       <div class="toggle-row" style="margin-top:10px;">
         <div>
@@ -11312,18 +11798,18 @@ function renderDrawer(pcId) {
         <label class="switch"><input type="checkbox" data-cfg="autoUpdate" ${cfg.autoUpdate !== false ? "checked" : ""}><span class="slider"></span></label>
       </div>
       <div class="config-actions" style="margin-top:8px;align-items:center;">
-        <button class="btn btn-sm" id="dForceUpdate" title="Push the latest agent version to this host on its next check-in (within 24h, or immediate if you right-click the tray icon -> Check for updates on the host). One-shot -- doesn't change the Auto-install updates toggle.">Force update now</button>
+        <button class="btn btn-sm" id="dForceUpdate" data-tip="Installs the latest agent on this machine at its next daily check-in, once. Asks first.">Force update now</button>
         ${cfg.forceUpdate === true
           ? `<span class="meta" style="color:#b45309;">Update queued &middot; will apply on next check-in</span>`
           : `<span class="meta">${updateAvailableFor(a) ? `v${esc(state.latestAgent.version)} available` : "Host is on latest version"}</span>`}
       </div>
       <div class="config-actions" style="margin-top:14px;">
-        <button class="btn btn-sm" id="dResendIntake" title="Re-send the host-onboarded intake email to ALERT_TO. Uses this host's most recent stored report -- not a stale first-check-in snapshot. Useful when forwarding to a client contact after the initial admin-only send, or when the original recipient was wrong / missed.">Resend intake email</button>
+        <button class="btn btn-sm" id="dResendIntake" data-tip="Sends the new-machine summary email again to the alert address, using today's data. Asks first.">Resend intake email</button>
       </div>
       <div class="config-actions" style="margin-top:14px;">
         ${isDecom
           ? `<span class="meta">Already decommissioned. Use <b>Delete row</b> in the banner above to remove this entry entirely.</span>`
-          : `<button class="btn btn-sm btn-danger" id="dDecommission" title="Mark this host decommissioned in the dashboard AND schedule the agent to self-uninstall on its next check-in.">Decommission</button>`}
+          : `<button class="btn btn-sm btn-danger" id="dDecommission" data-tip="Hides this machine from the active list and has the agent uninstall itself at its next check-in. Its history stays. Asks first.">Decommission</button>`}
       </div>
     </details>`;
     })()}
@@ -11611,8 +12097,8 @@ function renderDrawer(pcId) {
       _drawerTabActive = defaultTab;
       return `
         <div class="drawer-tabs" role="tablist">
-          <button class="drawer-tab ${defaultTab === 'overview' ? 'active' : ''}" data-drawer-tab-id="overview">Overview</button>
-          <button class="drawer-tab ${defaultTab === 'events' ? 'active' : ''}" data-drawer-tab-id="events">Events${activeCount ? ` <span class="drawer-tab-count">${activeCount}</span>` : ""}</button>
+          <button class="drawer-tab ${defaultTab === 'overview' ? 'active' : ''}" data-drawer-tab-id="overview" data-tip="Everything the agent reports about this machine: system, network, storage, backups and security.">Overview</button>
+          <button class="drawer-tab ${defaultTab === 'events' ? 'active' : ''}" data-drawer-tab-id="events" data-tip="Alerts on this machine, with comments and snooze. The number counts alerts firing and not snoozed.">Events${activeCount ? ` <span class="drawer-tab-count">${activeCount}</span>` : ""}</button>
         </div>
         <div data-drawer-tab="events" class="drawer-tab-pane ${defaultTab === 'events' ? 'active' : ''}">
           ${renderEndpointEventsTab(pcId, a, _drawerNotes, cfg)}
@@ -11662,7 +12148,7 @@ function renderDrawer(pcId) {
               <b>${esc(n.createdByName || n.createdBy || "Unknown")}</b>
               <span class="meta" title="${whenAbs}">${esc(whenStr)}</span>
               ${kindChip}
-              <button class="note-delete" title="Delete this note" aria-label="Delete this note" data-note-id="${esc(n.id)}">${icon("trash-2", { size: 16 })}</button>
+              <button class="note-delete" data-tip="Deletes this note for every admin. Asks first." aria-label="Delete this note" data-note-id="${esc(n.id)}">${icon("trash-2", { size: 16 })}</button>
             </div>
             <div class="note-body">${esc(n.body || "").replace(/\n/g, "<br>")}</div>
             ${snoozeNote}
@@ -11776,15 +12262,15 @@ function renderDrawer(pcId) {
 
     ${veeam ? `<div class="section"><h3>Veeam</h3>${renderVeeam(veeam)}</div>` : ""}
 
-    ${wsb ? `<div class="section"><h3>Windows Server Backup</h3>${renderWsb(wsb)}</div>` : ""}
+    ${wsb ? `<div class="section"><h3><span class="tip-term" tabindex="0" data-tip="WSB: the backup tool built into Windows Server. Watchtower reads its last result, its target disks and their age, e.g. a USB drive swapped weekly.">Windows Server Backup</span></h3>${renderWsb(wsb)}</div>` : ""}
 
     ${carbonite ? `<div class="section"><h3>Carbonite</h3>${renderCarbonite(carbonite)}</div>` : ""}
 
     ${(r.ibackup) ? `<div class="section"><h3>IBackup</h3>${renderIBackup(r.ibackup)}</div>` : ""}
 
-    ${omsa ? `<div class="section"><h3>Dell OMSA &middot; storage</h3>${renderOmsa(omsa)}</div>` : ""}
+    ${omsa ? `<div class="section"><h3><span class="tip-term" tabindex="0" data-tip="OMSA: Dell OpenManage Server Administrator, installed on Dell servers. Watchtower reads the RAID controller and each disk from it, so a failing disk is caught early.">Dell OMSA</span> &middot; storage</h3>${renderOmsa(omsa)}</div>` : ""}
 
-    ${idrac ? `<div class="section"><h3>iDRAC Service Module</h3>${kv([
+    ${idrac ? `<div class="section"><h3><span class="tip-term" tabindex="0" data-tip="iDRAC is the management card built into Dell servers (remote power, console and hardware logs). The Service Module links it to Windows.">iDRAC Service Module</span></h3>${kv([
       ["Installed", "yes"],
       ["Version", esc(idrac.version)],
       ["Service", esc(idrac.serviceName) + " (" + esc(idrac.serviceState || "?") + ")"],
@@ -11838,9 +12324,9 @@ function renderDrawer(pcId) {
           <div class="meta" style="font-size:11.5px;margin-bottom:6px;">SentinelOne install token for <b>${esc(clientDoc.name || "this client")}</b></div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <code id="s1DrawerTokenDisplay" data-s1-drawer-token-value="${esc(token)}" data-s1-revealed="0" style="flex:1;min-width:200px;padding:6px 9px;background:var(--surface);border:1px solid var(--line);border-radius:6px;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${"•".repeat(Math.min(32, token.length))}</code>
-            <button class="btn btn-sm" id="s1DrawerTokenReveal" title="Toggle masked / revealed">Reveal</button>
-            <button class="btn btn-sm btn-primary" id="s1DrawerTokenCopy" title="Copy the full token to the clipboard">Copy</button>
-            <button class="btn btn-sm" id="s1DrawerTokenEdit" title="Jump to the Clients tab and expand this client so you can edit the token">Edit</button>
+            <button class="btn btn-sm" id="s1DrawerTokenReveal" data-tip="Shows or hides the token on screen.">Reveal</button>
+            <button class="btn btn-sm btn-primary" id="s1DrawerTokenCopy" data-tip="Copies the SentinelOne site token, for pasting into the SentinelOne installer on this machine.">Copy</button>
+            <button class="btn btn-sm" id="s1DrawerTokenEdit" data-tip="Opens this client on the Clients tab, where the token is edited.">Edit</button>
           </div>
           ${!s1 ? `<div class="meta" style="font-size:11px;margin-top:6px;color:var(--ink-faint);">SentinelOne is not installed on this host yet. Copy the token and run the Pax8 SentinelOne installer.</div>` : ""}
         </div>
@@ -12136,6 +12622,10 @@ function renderDrawer(pcId) {
   // doc (so future check-ins keep the new assignment).
   const reassignSelect = document.getElementById("dClientReassign");
   if (reassignSelect) {
+    // A machine with no client (installed with the old shared token, or
+    // never matched) is a decision still to make: amber ring + hint.
+    reassignSelect.dataset.attnKey = pcId;
+    attnWhenEmpty(reassignSelect, "No client yet: pick the client this machine belongs to.", () => !a.clientId);
     reassignSelect.addEventListener("change", async (e) => {
       const newClientId = e.target.value || null;
       const status = document.getElementById("dClientReassignStatus");
@@ -12178,6 +12668,7 @@ function renderDrawer(pcId) {
         // Revert the dropdown to the current value so it doesn't look like
         // the change took effect.
         reassignSelect.value = cfg.clientIdOverride || "";
+        if (reassignSelect._attnPaint) reassignSelect._attnPaint();
       }
     });
   }
@@ -12189,6 +12680,11 @@ function renderDrawer(pcId) {
   // when they agree, the operator sees a green checkmark.
   const phyParentSelect = document.getElementById("dPhyParent");
   if (phyParentSelect) {
+    // Glows only while neither a manual pick nor the agent's own
+    // detection says which host runs this VM.
+    const autoParent = !!(a.report && a.report.system && a.report.system.physicalHost && a.report.system.physicalHost.name);
+    phyParentSelect.dataset.attnKey = pcId;
+    attnWhenEmpty(phyParentSelect, "Host not known yet: pick the Hyper-V host this VM runs on.", () => !autoParent);
     phyParentSelect.addEventListener("change", async (e) => {
       const newHost = (e.target.value || "").trim();
       const status = document.getElementById("dPhyParentStatus");
@@ -13051,7 +13547,7 @@ function renderServiceTag(tag, manufacturer) {
   const url = `https://www.dell.com/support/home/en-us/product-support/servicetag/${encodeURIComponent(tag)}`;
   const express = expressServiceCode(tag);
   return `<a href="${url}" target="_blank" rel="noopener"><code>${safe}</code></a>` +
-         (express ? ` <span class="meta" title="Express Service Code (base-10 of the tag) — useful for Dell support phone trees">· Express ${esc(express)}</span>` : "");
+         (express ? ` <span class="meta tip-term" tabindex="0" title="Express Service Code: the service tag written as a number, which Dell's phone menu asks for. Example: tag 1A2B3C4 becomes a 10 or 11 digit number.">· Express ${esc(express)}</span>` : "");
 }
 
 // CIM datetime parser. WMI returns timestamps as
@@ -13294,7 +13790,7 @@ function renderVeeam(veeam) {
       if (p.edition === 'agent') sessionsFromAgent = true;
     }
   }
-  const sessionsLabel = sessionsFromAgent ? 'Recent backups (event log)' : 'B&R recent sessions';
+  const sessionsLabel = sessionsFromAgent ? 'Recent backups (event log)' : 'Veeam B&R recent sessions';
   const brSessionsBlock = brSessions.length ? `
     <div style="margin-top:12px;font-size:12px;font-weight:600;color:var(--ink-soft);">${esc(sessionsLabel)} (${brSessions.length})</div>
     <div class="list" style="margin-top:4px;">
@@ -13834,34 +14330,34 @@ async function forceUpdate(pcId, hostname) {
   // host. The worker self-clears the flag once the agent reports the
   // matching latest version on a subsequent check-in.
   const latest = state.latestAgent && state.latestAgent.version;
-  if (!confirm(
-    `Push the latest agent version (v${latest || "?"}) to ${hostname || pcId}?\n\n` +
-    `• Applies on the host's next daily check-in (within 24h)\n` +
-    `• For immediate, right-click the Watchtower tray icon on the host and choose Check for updates\n` +
-    `• One-shot — the Auto-install updates toggle stays as-is\n` +
-    `• If this host is already at the latest version, the flag clears silently on next check-in`
-  )) return;
-
-  try {
-    const idToken = await state.user.getIdToken();
-    const resp = await fetch(`${WORKER_URL}/force-update`, {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${idToken}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ pcId }),
-    });
-    if (!resp.ok) {
-      const err = await resp.json().catch(() => ({ error: `HTTP ${resp.status}` }));
-      throw new Error(err.error || `HTTP ${resp.status}`);
-    }
-    toast(`Update queued for ${hostname || pcId}. Applies on next check-in.`);
-    // Activity entry is written by the worker -- no client-side
-    // logActivity call here, otherwise we'd get a duplicate event.
-  } catch (e) {
-    toast(`Force update failed: ${e.message || e}`, true);
-  }
+  const name = hostname || pcId;
+  const ok = await askConfirm({
+    title: `Update ${name} to v${latest || "?"}?`,
+    message: `${name} installs agent v${latest || "?"} on its next daily check-in, within 24 hours.`,
+    details: [
+      "For right away, right-click the Watchtower tray icon on the host and choose Check for updates.",
+      "One time only: the Auto-install updates switch stays as it is.",
+      "If the host already runs this version, nothing happens and the request clears itself.",
+    ],
+    confirmLabel: "Queue update", busyLabel: "Queuing", danger: false,
+    failText: "Could not queue the update.",
+    action: async () => {
+      const idToken = await state.user.getIdToken();
+      const resp = await fetch(`${WORKER_URL}/force-update`, {
+        method: "POST",
+        headers: { "Authorization": `Bearer ${idToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ pcId }),
+      });
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => ({ error: `HTTP ${resp.status}` }));
+        throw new Error(err.error || `HTTP ${resp.status}`);
+      }
+    },
+  });
+  if (!ok) return;
+  toast(`Update queued for ${name}. Applies on next check-in.`);
+  // Activity entry is written by the worker -- no client-side
+  // logActivity call here, otherwise we'd get a duplicate event.
 }
 
 async function resendIntakeEmail(pcId, hostname) {
@@ -13871,33 +14367,30 @@ async function resendIntakeEmail(pcId, hostname) {
   // now, not stale first-cycle data. Recipient is whatever ALERT_TO
   // is set to in the worker env (currently it@umbrellaautomation.com
   // / frank@umbrellaautomation.com depending on environment).
-  if (!confirm(
-    `Re-send the onboarding intake email for ${hostname || pcId}?\n\n` +
-    `• Uses the most recent stored report (matches what the dashboard shows)\n` +
-    `• Goes to the current ALERT_TO recipient\n` +
-    `• Logged in the Activity tab as an admin action\n` +
-    `• No effect on the agent itself`
-  )) return;
-
-  try {
-    const idToken = await state.user.getIdToken();
-    const resp = await fetch(`${WORKER_URL}/resend-intake`, {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${idToken}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ pcId }),
-    });
-    if (!resp.ok) {
-      const err = await resp.json().catch(() => ({ error: `HTTP ${resp.status}` }));
-      throw new Error(err.error || `HTTP ${resp.status}`);
-    }
-    const result = await resp.json();
-    toast(`Intake email sent for ${hostname || pcId} -> ${result.sentTo || "ALERT_TO"}`);
-  } catch (e) {
-    toast(`Resend intake email failed: ${e.message || e}`, true);
-  }
+  const name = hostname || pcId;
+  let result = {};
+  const ok = await askConfirm({
+    title: `Send the intake email for ${name} again?`,
+    message: `The onboarding email for ${name} is sent again to the alert address, built from its latest report (what this dashboard shows now).`,
+    details: ["It is logged in the Activity tab.", "Nothing changes on the machine itself."],
+    confirmLabel: "Send email", busyLabel: "Sending", danger: false,
+    failText: "Could not send the intake email.",
+    action: async () => {
+      const idToken = await state.user.getIdToken();
+      const resp = await fetch(`${WORKER_URL}/resend-intake`, {
+        method: "POST",
+        headers: { "Authorization": `Bearer ${idToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ pcId }),
+      });
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => ({ error: `HTTP ${resp.status}` }));
+        throw new Error(err.error || `HTTP ${resp.status}`);
+      }
+      result = await resp.json().catch(() => ({}));
+    },
+  });
+  if (!ok) return;
+  toast(`Intake email sent for ${name} to ${result.sentTo || "the alert address"}.`);
 }
 
 // ============== Endpoint notes + per-event snooze ==============
@@ -13999,9 +14492,18 @@ async function addEventNote(pcId, hostname, client, kind, body, days) {
 }
 
 async function deleteEndpointNote(pcId, hostname, noteId) {
-  if (!confirm("Delete this note? This cannot be undone.")) return;
+  const n = (_drawerNotes || []).find(x => x.id === noteId);
+  const preview = n && n.body ? (n.body.length > 60 ? n.body.slice(0, 60) + "…" : n.body) : "";
+  const ok = await askConfirm({
+    title: "Delete this note?",
+    message: `The note${preview ? ` "${preview}"` : ""} on ${hostname || pcId} is deleted for every admin. This cannot be undone.`,
+    details: ["A snooze the note started keeps running; clear it with its own button."],
+    confirmLabel: "Delete note", busyLabel: "Deleting",
+    failText: "Could not delete the note.",
+    action: () => deleteDoc(doc(db, "agents", pcId, "notes", noteId)),
+  });
+  if (!ok) return;
   try {
-    await deleteDoc(doc(db, "agents", pcId, "notes", noteId));
     await addDoc(collection(db, "activity"), {
       ts: new Date().toISOString(),
       type: "endpoint_note_deleted",
@@ -14009,18 +14511,22 @@ async function deleteEndpointNote(pcId, hostname, noteId) {
       target: { type: "host", id: pcId, label: hostname },
       details: { noteId },
     });
-    toast("Note deleted.");
-  } catch (e) {
-    toast(`Delete note failed: ${e.message || e}`, true);
-  }
+  } catch (e) { console.warn("activity log write failed", e); }
+  toast("Note deleted.");
 }
 
 async function clearEventSnooze(pcId, hostname, kind) {
-  if (!confirm(`Clear the ${kind} snooze now? Alerts for that event will resume on the next check-in.`)) return;
-  try {
-    await updateDoc(doc(db, "agents", pcId, "config", "current"), {
+  const ok = await askConfirm({
+    title: `Clear the ${kind} snooze?`,
+    message: `${kind} alerts for ${hostname || pcId} start again from its next check-in.`,
+    confirmLabel: "Clear snooze", busyLabel: "Clearing", danger: false,
+    failText: "Could not clear the snooze.",
+    action: () => updateDoc(doc(db, "agents", pcId, "config", "current"), {
       [`eventSnoozes.${kind}`]: null,
-    });
+    }),
+  });
+  if (!ok) return;
+  try {
     await addDoc(collection(db, "activity"), {
       ts: new Date().toISOString(),
       type: "endpoint_snooze_cleared",
@@ -14028,38 +14534,36 @@ async function clearEventSnooze(pcId, hostname, kind) {
       target: { type: "host", id: pcId, label: hostname },
       details: { eventKind: kind },
     });
-    toast(`${kind} snooze cleared.`);
-  } catch (e) {
-    toast(`Clear snooze failed: ${e.message || e}`, true);
-  }
+  } catch (e) { console.warn("activity log write failed", e); }
+  toast(`${kind} snooze cleared.`);
 }
 
 async function deleteAgentRow(pcId, hostname) {
-  if (!confirm(
-    `Permanently delete ${hostname || pcId} from Firestore?\n\n` +
-    `• Removes /agents/${pcId} and all its history\n` +
-    `• Cannot be undone\n` +
-    `• Activity log entries for this host stay (they reference it by id)\n\n` +
-    `Only do this for hosts you're sure won't return. If the same machine reinstalls Watchtower with the same pcId, it'll appear again as a brand new entry.`
-  )) return;
-  try {
-    const a = state.agents.find(x => x.id === pcId);
-    const client = a?.client || null;
-    await deleteDoc(doc(db, "agents", pcId));
-    toast(`Deleted ${hostname || pcId}.`);
-    closeDrawer();
-    // Local audit so the operator can see what they did even though the
-    // host doc is gone. Type reuses agent_decommissioned since deletion is
-    // the terminal state of the same workflow.
-    logActivity({
-      type: "agent_decommissioned",
-      target: { type: "host", id: pcId, label: hostname || pcId },
-      client,
-      details: { action: "deleted" },
-    });
-  } catch (e) {
-    toast(`Delete failed: ${e.message || e}`, true);
-  }
+  const name = hostname || pcId;
+  const client = (state.agents.find(x => x.id === pcId) || {}).client || null;
+  const ok = await askConfirm({
+    title: `Permanently delete ${name}?`,
+    message: `${name} and all of its history are deleted from Watchtower. This cannot be undone.`,
+    details: [
+      "Activity log entries for this host stay.",
+      "Only do this for machines that will not come back: if the same machine reinstalls Watchtower, it appears again as a new entry.",
+    ],
+    confirmLabel: "Delete host", busyLabel: "Deleting",
+    failText: "Could not delete the host.",
+    action: () => deleteDoc(doc(db, "agents", pcId)),
+  });
+  if (!ok) return;
+  toast(`Deleted ${name}.`);
+  closeDrawer();
+  // Local audit so the operator can see what they did even though the
+  // host doc is gone. Type reuses agent_decommissioned since deletion is
+  // the terminal state of the same workflow.
+  logActivity({
+    type: "agent_decommissioned",
+    target: { type: "host", id: pcId, label: name },
+    client,
+    details: { action: "deleted" },
+  });
 }
 </script>
 
