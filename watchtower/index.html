@@ -1617,6 +1617,36 @@
   .empty { padding: 60px 20px; text-align: center; color: var(--ink-faint); }
   .empty h3 { color: var(--ink); margin: 0 0 8px; font-size: 18px; }
   .empty p { margin: 0 0 16px; font-size: 14px; }
+  .empty .btn { margin-top: 2px; }
+  /* Filters hide every row: a quieter version of .empty. */
+  .empty.empty-match { padding: 32px 20px; }
+
+  /* Loading / error / stale states for a data view (paintSourceState). */
+  .src-slot[hidden] { display: none; }
+  .src-state { margin: 14px; border-radius: var(--radius); font-size: 13.5px; line-height: 1.5; }
+  .src-loading { padding: 28px 16px; text-align: center; color: var(--ink-soft); }
+  .src-loading p { margin: 0; }
+  .src-line { display: inline-flex; align-items: center; gap: 10px; }
+  .src-slow { margin-top: 8px !important; color: var(--ink-soft); }
+  .src-spin { width: 14px; height: 14px; flex: 0 0 auto; border-radius: 50%; border: 2px solid var(--control-line); border-top-color: var(--accent); animation: src-spin 0.9s linear infinite; }
+  @keyframes src-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .src-spin { animation: none; } }
+  .src-error { padding: 16px 18px; background: var(--danger-soft); color: var(--ink); border-left: 4px solid var(--danger); }
+  .src-error h3 { margin: 0 0 4px; font-size: 15px; color: var(--ink); }
+  .src-error p { margin: 0 0 10px; }
+  .src-error .src-code { font-family: var(--mono); font-size: 12px; color: var(--ink-soft); overflow-wrap: anywhere; }
+  .src-stale { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 10px 14px; padding: 8px 12px; border-radius: 8px; background: var(--warn-soft); color: var(--ink); border-left: 4px solid var(--warn); font-size: 13px; }
+  .src-stale span { flex: 1 1 220px; min-width: 0; }
+  /* Small inline version inside drawer sections and settings blocks. */
+  #settingsState .src-state { margin: 0 0 18px; }
+  .src-state.src-inline { margin: 6px 0; }
+  .src-loading.src-inline { padding: 8px 0; text-align: left; }
+  .src-error.src-inline { padding: 10px 12px; }
+  .src-error.src-inline h3 { font-size: 13.5px; }
+  /* Drawer sub-section with nothing to show: one muted line, no gap. */
+  .sub-empty { color: var(--ink-faint); font-size: 13px; padding: 6px 0; }
+  /* Unknown alert state while the endpoint list is loading or failed. */
+  #alertChip.chip-unknown { background: var(--surface-2); color: var(--ink-soft); border-color: var(--control-line); cursor: default; }
 
   /* tabs */
   .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 14px; border-bottom: 1px solid var(--line); }
@@ -2243,6 +2273,10 @@
             <button class="btn btn-sm" id="endpointsExportXlsx" title="Download the visible endpoint rows as an Excel workbook">Excel</button>
           </div>
         </div>
+        <!-- Loading / error panel or "live updates stopped" bar
+             (paintSourceState). aria-live so the slow-load line and
+             state changes are read out. -->
+        <div id="endpointsState" class="src-slot" aria-live="polite" hidden></div>
         <div id="endpointsWrap">
           <!-- Shown only when the table is stacked as cards (headers hidden). -->
           <div class="card-sort">
@@ -2256,8 +2290,13 @@
           </table>
         </div>
         <div id="endpointsEmpty" class="empty" hidden>
-          <h3>No agents reporting yet</h3>
-          <p>Build an installer with <code>installer\build.ps1</code> and deploy it on a client PC.</p>
+          <h3>No endpoints are reporting yet</h3>
+          <p>Create a client, generate an install token, and run the installer on a machine.</p>
+          <button type="button" class="btn btn-primary btn-sm" data-goto-tab="clients">Open Clients</button>
+        </div>
+        <div id="endpointsNoMatch" class="empty empty-match" hidden>
+          <p>No endpoints match these filters.</p>
+          <button type="button" class="btn btn-sm" data-clear-filters="endpoints">Clear filters</button>
         </div>
       </div>
     </div>
@@ -2275,12 +2314,14 @@
             <span class="meta" id="statsSummary"></span>
           </div>
         </div>
+        <div id="statsState" class="src-slot" aria-live="polite" hidden></div>
         <div id="statsBody" class="stats-grid">
           <!-- Filled by renderStats() -->
         </div>
         <div id="statsEmpty" class="empty" hidden>
-          <h3>No endpoints reporting yet</h3>
-          <p>Stats populate automatically once at least one agent has checked in.</p>
+          <h3>No endpoints are reporting yet</h3>
+          <p>Stats appear here after the first endpoint checks in.</p>
+          <button type="button" class="btn btn-primary btn-sm" data-goto-tab="clients">Open Clients</button>
         </div>
       </div>
     </div>
@@ -2327,12 +2368,17 @@
             <span class="spacer"></span>
             <span class="count" id="activityCount"></span>
           </div>
+          <div id="activityState" class="src-slot" aria-live="polite" hidden></div>
           <div id="activityWrap" style="padding:0 0 8px;">
             <div id="activityList" style="font-size:13.5px;"></div>
           </div>
           <div id="activityEmpty" class="empty" hidden>
             <h3>No activity yet</h3>
             <p>Events from agents (check-ins, IP changes, OMSA warnings, backup failures) and admin actions (client added, host reassigned, etc) appear here as they happen.</p>
+          </div>
+          <div id="activityNoMatch" class="empty empty-match" hidden>
+            <p>No events match this type.</p>
+            <button type="button" class="btn btn-sm" data-clear-filters="activity">Clear filters</button>
           </div>
         </div>
 
@@ -2347,12 +2393,17 @@
             <span class="spacer"></span>
             <span class="count" id="feedCount"></span>
           </div>
+          <div id="feedState" class="src-slot" aria-live="polite" hidden></div>
           <div id="feedWrap" style="padding:0 14px 14px;">
             <div id="feedList" style="display:flex;flex-direction:column;gap:18px;"></div>
           </div>
           <div id="feedEmpty" class="empty" hidden>
-            <h3>Feed is empty</h3>
-            <p>Once agents start reporting events (first check-ins, IP changes, backup outcomes, etc.) they'll show up here grouped by endpoint with timestamps.</p>
+            <h3>No events yet</h3>
+            <p>They will appear here grouped by endpoint.</p>
+          </div>
+          <div id="feedNoMatch" class="empty empty-match" hidden>
+            <p id="feedNoMatchText">No events match this search.</p>
+            <button type="button" class="btn btn-sm" data-clear-filters="feed" id="feedNoMatchBtn">Clear filters</button>
           </div>
         </div>
       </div>
@@ -2364,6 +2415,10 @@
           <h2>Settings</h2>
         </div>
         <div class="panel-body">
+          <!-- Loading / error state for the saved settings documents
+               (webhook, notifications, snooze, backup disk age, agent
+               version). Appearance below is local and always works. -->
+          <div id="settingsState" class="src-slot" aria-live="polite" hidden></div>
           <!-- Appearance: theme + text-size controls. Mirrors the
                quick-toggles in the header but adds a "Reset to default"
                and shows what's currently active for both axes. Persists
@@ -2561,6 +2616,7 @@
             <button class="btn btn-primary btn-sm" id="newClientBtn">+ New client</button>
           </div>
         </div>
+        <div id="clientsState" class="src-slot" aria-live="polite" hidden></div>
         <div id="clientsWrap">
           <div class="card-sort">
             <label for="clientsCardSortKey">Sort by</label>
@@ -2583,6 +2639,7 @@
         <div id="clientsEmpty" class="empty" hidden>
           <h3>No clients yet</h3>
           <p>Add a client, then generate an install token for them. The token is entered at install time in the agent's wizard (or passed via <code>/TOKEN=</code> for silent deploys).</p>
+          <button type="button" class="btn btn-primary btn-sm" data-click-target="newClientBtn">+ New client</button>
         </div>
       </div>
     </div>
@@ -2665,14 +2722,14 @@ const firebaseConfig = {
   appId:             "1:637038228926:web:e8a793889c70162f0935ef"
 };
 
-const APP_VERSION = "0.14.170";
+const APP_VERSION = "0.14.171";
 const ALLOWED_DOMAIN = "umbrellaautomation.com";
 const WORKER_URL = "https://watchtower-worker.umbrelladev.workers.dev";
 
 // ------------------------------------------------------------------
 // Sample-data mode (local development only). On when BOTH hold:
 // the page is served from localhost / 127.0.0.1 / [::1], AND the URL
-// has ?demo=1 (or demo=empty / demo=loading / demo=error). Computed
+// has ?demo=1 (or demo=empty / loading / error / flaky). Computed
 // once here from the address bar only; storage, the hash and
 // postMessage cannot turn it on. When it is false nothing below
 // changes behavior: the plain names point at the real Firebase
@@ -2682,7 +2739,7 @@ const _SAMPLE_VARIANT = (() => {
   const h = location.hostname;
   if (h !== "localhost" && h !== "127.0.0.1" && h !== "[::1]") return null;
   const v = new URLSearchParams(location.search).get("demo");
-  return (v === "1" || v === "empty" || v === "loading" || v === "error") ? v : null;
+  return (v === "1" || v === "empty" || v === "loading" || v === "error" || v === "flaky") ? v : null;
 })();
 const SAMPLE_MODE = _SAMPLE_VARIANT !== null;
 // The await below lets DOMContentLoaded fire before the rest of this
@@ -2750,6 +2807,15 @@ if (_versionChip) {
 // fixes). Patch-level no-op bumps don't need entries -- only stuff a
 // human reader would want to know about.
 const CHANGELOG = [
+  { version: "0.14.171", date: "2026-12-10", changes: [
+    "A failed load no longer looks like an empty fleet. Before, a database error flashed a few toasts and then the Endpoints tab said nothing was reporting, which is the same thing a healthy empty list says.",
+    "While data loads, each tab now says what it is loading. If it takes more than 8 seconds, it suggests checking your connection. Counts, Stats and the alert chip show a neutral word instead of zero or all clear.",
+    "If a list cannot load, the tab shows a panel that says what failed, why in plain words, and a Try again button. Only one toast appears, however many lists failed.",
+    "If the connection drops after data has loaded, the last data stays on screen with a bar saying when live updates stopped and a Reconnect button.",
+    "Empty lists now tell apart nothing existing yet (with the next step to take) and filters hiding every row (with a Clear filters button). Drawer sections with nothing to show say so in one line.",
+    "Save, create, rename, snooze and decommission buttons show that they are working and cannot be clicked twice. If one fails, what you typed is kept, and the error message stays 8 seconds and says what to do.",
+    "Unticking a default column in Columns now sticks after a reload. Columns added in later versions still appear on their own.",
+  ]},
   { version: "0.14.170", date: "2026-12-09", changes: [
     "The dashboard no longer scrolls sideways on phones, tablets or narrow windows. On some laptop widths the Endpoints table pushed the whole page wider than the screen.",
     "On laptops the Endpoints table stays a table. When it is too wide, it first tightens its spacing, then hides the least important columns, such as CPU, RAM and internal IP. A small note next to Columns says how many are hidden, and opening it shows which.",
@@ -3465,14 +3531,219 @@ function _wireCardSort(tableKey, rerender) {
   });
 }
 
+// Passive top-center toast. Errors stay 8 seconds (long enough to read
+// what failed and what to do) and are announced as alerts; confirmations
+// stay 4.5 seconds and are announced politely.
 function toast(msg, isErr = false) {
   const t = $("#toast");
   t.textContent = msg;
   t.classList.toggle("err", !!isErr);
+  t.setAttribute("role", isErr ? "alert" : "status");
+  t.setAttribute("aria-live", isErr ? "assertive" : "polite");
   t.hidden = false;
   clearTimeout(toast._t);
-  toast._t = setTimeout(() => { t.hidden = true; }, 4500);
+  toast._t = setTimeout(() => { t.hidden = true; }, isErr ? 8000 : 4500);
 }
+
+// Busy state for a button that starts an async action: disabled, a
+// label such as "Saving", and a second click while it runs is ignored.
+// The label comes back afterwards whether the action worked or not, and
+// nothing the user typed is touched. Returns fn's result (or undefined
+// when the click was ignored).
+async function withBusy(btn, busyLabel, fn) {
+  if (!btn) return fn();
+  if (btn.dataset.busy === "1") return undefined;
+  const prevHtml = btn.innerHTML;
+  const prevDisabled = btn.disabled;
+  btn.dataset.busy = "1";
+  btn.disabled = true;
+  btn.setAttribute("aria-busy", "true");
+  btn.textContent = busyLabel;
+  try {
+    return await fn();
+  } finally {
+    // The button may have been re-rendered away; only restore if it is
+    // still the same node in the page.
+    delete btn.dataset.busy;
+    btn.removeAttribute("aria-busy");
+    if (btn.isConnected) {
+      btn.innerHTML = prevHtml;
+      btn.disabled = prevDisabled;
+    }
+  }
+}
+
+// Plain-words reason for a failed write or read, for toasts.
+function failReason(err) {
+  const code = String((err && err.code) || "").replace(/^(firestore|auth)\//, "");
+  if (code === "permission-denied" || code === "unauthenticated") return "This account does not have access. Sign in with your @umbrellaautomation.com account.";
+  if (code === "unavailable" || code === "deadline-exceeded" || (typeof navigator !== "undefined" && navigator.onLine === false)
+      || /network|offline|failed to fetch/i.test(String((err && err.message) || ""))) {
+    return "No connection. Check your internet connection and try again.";
+  }
+  const detail = String((err && (err.code || err.message)) || err || "").trim();
+  return `Try again in a moment.${detail ? ` (${detail})` : ""}`;
+}
+
+// ============== Data source states ==============
+// Every live listener reports into one entry here so each view can tell
+// "still loading", "could not load" and "loaded, nothing there" apart.
+// A monitoring view must never show "nothing is wrong" when it simply
+// could not look.
+//   status   "loading" until the first snapshot or first error, then
+//            "ready" or "error" (the error object is kept).
+//   hadData  true once any snapshot arrived. An error after that keeps
+//            the last data on screen with a slim warning bar instead of
+//            blanking the view.
+//   slow     true when still loading after SOURCE_SLOW_MS.
+// srcLoading(name, label, retry, onChange) starts a source; retry
+// re-attaches its listener(s); onChange re-renders the views that read it.
+const SOURCE_SLOW_MS = 8000;
+const _sources = {};
+function srcLoading(name, label, retry, onChange) {
+  const prev = _sources[name];
+  if (prev) clearTimeout(prev.slowTimer);
+  const s = _sources[name] = {
+    name, label, retry, onChange,
+    status: "loading", error: null, errorAt: null, slow: false,
+    hadData: !!(prev && prev.hadData),
+    slowTimer: null,
+  };
+  s.slowTimer = setTimeout(() => {
+    if (_sources[name] === s && s.status === "loading") { s.slow = true; _srcChanged(s); }
+  }, SOURCE_SLOW_MS);
+  _srcChanged(s);
+}
+// Call before rendering from a snapshot. No re-render here: the caller
+// renders right after.
+function srcReady(name) {
+  const s = _sources[name];
+  if (!s) return;
+  clearTimeout(s.slowTimer);
+  s.status = "ready"; s.error = null; s.errorAt = null; s.slow = false; s.hadData = true;
+}
+function srcError(name, err) {
+  const s = _sources[name];
+  console.warn(`[watchtower] ${name} listener failed:`, err);
+  if (!s) return;
+  clearTimeout(s.slowTimer);
+  s.status = "error"; s.error = err || new Error("unknown"); s.errorAt = new Date(); s.slow = false;
+  _srcQueueToast(s);
+  _srcChanged(s);
+}
+function srcGet(name) {
+  return _sources[name] || { name, status: "loading", hadData: false, slow: false };
+}
+function srcRetry(name) {
+  const s = _sources[name];
+  if (s && typeof s.retry === "function") s.retry();
+}
+function _srcChanged(s) {
+  if (typeof s.onChange !== "function") return;
+  try { s.onChange(); } catch (e) { console.error("[watchtower] re-render after state change failed", e); }
+}
+// Several listeners usually fail together (signed out, offline). Gather
+// the failures for a moment and raise ONE toast at most; each view shows
+// its own panel.
+let _srcToastQueue = [];
+let _srcToastTimer = null;
+function _srcQueueToast(s) {
+  _srcToastQueue.push(s);
+  clearTimeout(_srcToastTimer);
+  _srcToastTimer = setTimeout(() => {
+    const failed = _srcToastQueue;
+    _srcToastQueue = [];
+    if (!failed.length) return;
+    if (failed.length === 1 && !failed[0].hadData) toast(`Could not load ${failed[0].label}.`, true);
+    else if (failed.length === 1) toast(`Live updates for ${failed[0].label} stopped. Showing the last data received.`, true);
+    else toast("Some data could not be loaded.", true);
+  }, 400);
+}
+// Cause sentence for an error panel. Code is shown only when the cause
+// is not one of the two plain cases, for support.
+function srcCause(err) {
+  const code = String((err && err.code) || "").replace(/^(firestore|auth)\//, "");
+  const msg = String((err && err.message) || "");
+  if (code === "permission-denied" || code === "unauthenticated") {
+    return { text: "This account does not have access. Sign in with your @umbrellaautomation.com account.", code: "" };
+  }
+  if (code === "unavailable" || code === "deadline-exceeded" || (typeof navigator !== "undefined" && navigator.onLine === false)
+      || /network|offline|failed to fetch/i.test(msg)) {
+    return { text: "No connection to the Watchtower database. Check your internet connection.", code: "" };
+  }
+  return { text: "Something went wrong on our side.", code: code || (err && err.name) || "unknown" };
+}
+// One combined state for a view that reads several sources. A source
+// that already delivered data never blocks the view.
+function srcViewState(names) {
+  const list = names.map(srcGet);
+  const failed = list.find(s => s.status === "error" && !s.hadData);
+  if (failed) return { kind: "error", src: failed, names };
+  const waiting = list.filter(s => s.status === "loading" && !s.hadData);
+  if (waiting.length) return { kind: "loading", src: waiting[0], slow: waiting.some(s => s.slow), names };
+  const stale = list.filter(s => s.status === "error" && s.hadData);
+  if (stale.length) return { kind: "stale", src: stale[0], names: stale.map(s => s.name) };
+  return { kind: "ready", names };
+}
+// inline = the small version used inside drawer sections.
+function srcLoadingHtml(label, slow, inline) {
+  return `<div class="src-state src-loading${inline ? " src-inline" : ""}" role="status">
+    <p class="src-line"><span class="src-spin" aria-hidden="true"></span>Loading ${esc(label)}</p>
+    ${slow ? `<p class="src-slow">This is taking longer than usual. Check your connection.</p>` : ""}
+  </div>`;
+}
+function srcErrorHtml(vs, label, inline) {
+  const cause = srcCause(vs.src.error);
+  return `<div class="src-state src-error${inline ? " src-inline" : ""}" role="alert">
+    <h3>Could not load ${esc(label)}</h3>
+    <p>${esc(cause.text)}</p>
+    ${cause.code ? `<p class="src-code">Error code: ${esc(cause.code)}</p>` : ""}
+    <button type="button" class="btn btn-sm" data-src-retry="${esc(vs.names.join(" "))}">Try again</button>
+  </div>`;
+}
+function srcStaleHtml(vs) {
+  const at = vs.src.errorAt || new Date();
+  const when = at.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return `<div class="src-stale" role="alert">
+    <span>Live updates stopped at ${esc(when)}. Showing the last data received.</span>
+    <button type="button" class="btn btn-sm" data-src-retry="${esc(vs.names.join(" "))}">Reconnect</button>
+  </div>`;
+}
+// Paint the loading / error panel (or the stale bar) into a view's state
+// slot. Returns true when the view should render its data, false when
+// the panel replaces the data. Only rewrites the slot when its markup
+// changes, so a screen reader does not re-announce on every snapshot.
+function paintSourceState(slot, names, label) {
+  const vs = srcViewState(names);
+  let html = "";
+  if (vs.kind === "loading") html = srcLoadingHtml(label, vs.slow);
+  else if (vs.kind === "error") html = srcErrorHtml(vs, vs.src.label || label);
+  else if (vs.kind === "stale") html = srcStaleHtml(vs);
+  if (slot) {
+    if (slot._html !== html) { slot.innerHTML = html; slot._html = html; }
+    slot.hidden = !html;
+  }
+  return vs.kind === "ready" || vs.kind === "stale";
+}
+// Same idea for a drawer section: "" when the data is there, otherwise
+// the inline loading line or error panel to put in its place.
+function srcInlineHtml(names, label) {
+  const vs = srcViewState(names);
+  if (vs.kind === "loading") return srcLoadingHtml(label, vs.slow, true);
+  if (vs.kind === "error") return srcErrorHtml(vs, label, true);
+  return "";
+}
+// "Try again" / "Reconnect" buttons anywhere on the page.
+document.addEventListener("click", (e) => {
+  const btn = e.target.closest && e.target.closest("[data-src-retry]");
+  if (!btn) return;
+  e.preventDefault();
+  const names = btn.getAttribute("data-src-retry").split(/\s+/).filter(Boolean);
+  for (const n of names) {
+    const s = _sources[n];
+    if (s && s.status === "error") srcRetry(n);
+  }
+});
 
 function esc(s) {
   return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -3859,6 +4130,7 @@ onAuthStateChanged(auth, async (user) => {
   subscribeAlertSnooze();
   subscribeBackupDiskAge();
   subscribeLatestAgent();
+  subscribeNotifPrefs();
   subscribeActivity();
   startSnoozeAutoTick();
   // Load column preferences from Firestore so the layout syncs across
@@ -3988,10 +4260,22 @@ function updateFaviconForEndpointsState() {
   }, FAVICON_BLINK_MS);
 }
 
+// Everything that reads state.agents, for loading / error changes.
+function _renderAgentViews() {
+  renderEndpoints();
+  renderAlertChip();
+  renderClients();
+  const statsPane = document.querySelector('.tab-pane[data-tab="stats"]');
+  if (statsPane && !statsPane.hidden) renderStats();
+}
+
+// Re-callable: "Try again" / "Reconnect" detach the old listener first.
 function subscribeAgents() {
-  if (state.unsub.agents) state.unsub.agents();
+  if (state.unsub.agents) { state.unsub.agents(); state.unsub.agents = null; }
+  srcLoading("agents", "endpoints", subscribeAgents, _renderAgentViews);
   const q = query(collection(db, "agents"), orderBy("lastCheckin", "desc"));
   state.unsub.agents = onSnapshot(q, snap => {
+    srcReady("agents");
     state.agents = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     rebuildClientFilter();
     renderEndpoints();
@@ -4050,7 +4334,7 @@ function subscribeAgents() {
       }
     }
   }, err => {
-    toast("Failed to load endpoints: " + (err.message || err), true);
+    srcError("agents", err);
   });
 }
 
@@ -4239,6 +4523,21 @@ const FLEET_COLUMNS = [
     } },
 ];
 
+// The saved column choice is the ticked keys in order (wt.endpointColumns)
+// plus every column key that existed when it was saved
+// (wt.endpointColumnsKnown). A default column missing from the ticked
+// list is hidden on purpose if it was known then, and only added back
+// when it is NEW since that save. Arrays saved before v0.14.171 have no
+// known list; they get every default column added back once (that is
+// what those users were already seeing), and the next save records the
+// known list so unticking sticks from then on.
+function _readKnownColumnKeys() {
+  try {
+    const raw = localStorage.getItem(_lsKey("wt.endpointColumnsKnown"));
+    const arr = raw ? JSON.parse(raw) : null;
+    return Array.isArray(arr) ? arr : null;
+  } catch { return null; }
+}
 function getSelectedEndpointsColumns() {
   try {
     const raw = localStorage.getItem(_lsKey("wt.endpointColumns"));
@@ -4248,15 +4547,12 @@ function getSelectedEndpointsColumns() {
     // Keep only known keys (drop stale ones from past versions).
     const valid = arr.filter(k => FLEET_COLUMNS.some(c => c.key === k));
     if (!valid.length) return FLEET_COLUMNS.filter(c => c.default).map(c => c.key);
-    // Migration: agentVersion / diskFree / serviceTag / model were promoted
-    // to default:true in v0.14.29. Any saved pref from before this version
-    // won't include them because they were previously off by default. Inject
-    // them so they appear in the right canonical position without forcing
-    // every user to click "Reset to defaults". If the user later explicitly
-    // unchecks one, the next save removes it and it stays gone.
-    const promoted = ["agentVersion", "diskFree", "serviceTag", "model"];
-    for (const key of promoted) {
-      if (!valid.includes(key)) valid.push(key);
+    const known = _readKnownColumnKeys();
+    for (const c of FLEET_COLUMNS) {
+      if (!c.default || valid.includes(c.key)) continue;
+      // Old shape: add back every default. New shape: only defaults
+      // that did not exist when the choice was saved.
+      if (!known || !known.includes(c.key)) valid.push(c.key);
     }
     return valid;
   } catch {
@@ -4265,14 +4561,18 @@ function getSelectedEndpointsColumns() {
 }
 
 function setSelectedEndpointsColumns(keys) {
-  try { localStorage.setItem(_lsKey("wt.endpointColumns"), JSON.stringify(keys)); } catch {}
+  const known = FLEET_COLUMNS.map(c => c.key);
+  try {
+    localStorage.setItem(_lsKey("wt.endpointColumns"), JSON.stringify(keys));
+    localStorage.setItem(_lsKey("wt.endpointColumnsKnown"), JSON.stringify(known));
+  } catch {}
   // Persist to Firestore so preferences sync across devices and browsers.
   // Fire-and-forget: if the user isn't signed in yet (shouldn't happen in
   // practice -- you can't reach the Endpoints table before auth resolves)
   // or if the write fails, the localStorage copy still keeps things working.
   const uid = state.profile && state.profile.uid;
   if (uid) {
-    setDoc(doc(db, "users", uid), { endpointColumns: keys }, { merge: true }).catch(() => {});
+    setDoc(doc(db, "users", uid), { endpointColumns: keys, endpointColumnsKnown: known }, { merge: true }).catch(() => {});
   }
 }
 
@@ -4291,7 +4591,13 @@ async function loadUserColumnPrefs(uid) {
     // the table (e.g. a column key that was renamed or removed).
     const valid = prefs.endpointColumns.filter(k => FLEET_COLUMNS.some(c => c.key === k));
     if (!valid.length) return;
-    try { localStorage.setItem(_lsKey("wt.endpointColumns"), JSON.stringify(valid)); } catch {}
+    try {
+      localStorage.setItem(_lsKey("wt.endpointColumns"), JSON.stringify(valid));
+      // Old Firestore docs have no known list: drop the local one too so
+      // the old-shape migration applies.
+      if (Array.isArray(prefs.endpointColumnsKnown)) localStorage.setItem(_lsKey("wt.endpointColumnsKnown"), JSON.stringify(prefs.endpointColumnsKnown));
+      else localStorage.removeItem(_lsKey("wt.endpointColumnsKnown"));
+    } catch {}
     renderEndpointsHead();
     renderEndpoints();
   } catch {
@@ -4317,14 +4623,8 @@ function activeEndpointsColumns() {
       seen.add(k);
     }
   }
-  // (Newly-introduced columns the user hasn't seen yet -- those that
-  // are default:true but absent from savedKeys.)
-  for (const c of FLEET_COLUMNS) {
-    if (c.default && !seen.has(c.key)) {
-      out.push(c);
-      seen.add(c.key);
-    }
-  }
+  // Newly introduced default columns are already appended by
+  // getSelectedEndpointsColumns(); an unticked default stays hidden.
   return out;
 }
 
@@ -4485,6 +4785,17 @@ function renderEndpoints() {
   // called from anywhere else on initial load.
   if (!$("#endpointsHead").children.length) renderEndpointsHead();
 
+  // Loading or failed before any data arrived: the panel replaces the
+  // table, and the count shows a neutral word instead of "0 hosts".
+  if (!paintSourceState($("#endpointsState"), ["agents"], "endpoints")) {
+    $("#endpointsCount").textContent = srcGet("agents").status === "error" ? "Not loaded" : "Loading";
+    $("#endpointsBody").innerHTML = "";
+    $("#endpointsWrap").hidden = true;
+    $("#endpointsEmpty").hidden = true;
+    $("#endpointsNoMatch").hidden = true;
+    return;
+  }
+
   // Keep the property-filter value dropdown in sync with state.agents.
   // Matters for dynamic-options properties (OS, agent version, etc.)
   // where new check-ins can introduce values we haven't seen before.
@@ -4609,10 +4920,20 @@ function renderEndpoints() {
   const tbody = $("#endpointsBody");
   if (!sortedRows.length) {
     tbody.innerHTML = "";
-    $("#endpointsEmpty").hidden = state.agents.length > 0;  // show only if nothing exists at all
+    // Two different empties: nothing is reporting at all (next step:
+    // install), or filters hide every row (offer Clear filters). With
+    // default filters and only decommissioned hosts left, the fleet is
+    // effectively empty too.
+    const f = state.filter;
+    const filtersActive = !!(f.search.trim() || f.client || f.status || (f.propKey && f.propValue));
+    $("#endpointsEmpty").hidden = filtersActive;
+    $("#endpointsNoMatch").hidden = !filtersActive;
+    $("#endpointsWrap").hidden = true;
     return;
   }
   $("#endpointsEmpty").hidden = true;
+  $("#endpointsNoMatch").hidden = true;
+  $("#endpointsWrap").hidden = false;
 
   const cols = activeEndpointsColumns();
   const pairCols = cols.filter(c => !_CARD_ROLES[c.key]);
@@ -5196,6 +5517,12 @@ $("#brandHome").addEventListener("click", (e) => {
   e.preventDefault();
   activateTab("endpoints");
   // Reset filters too so the operator really lands on a fresh view.
+  clearEndpointFilters();
+  closeDrawer();
+});
+
+// Search, client, status and filter-by back to their defaults.
+function clearEndpointFilters() {
   state.filter.search = "";
   state.filter.client = "";
   state.filter.status = "";
@@ -5207,7 +5534,35 @@ $("#brandHome").addEventListener("click", (e) => {
   const pf = $("#propFilter"); if (pf) pf.value = "";
   const pvf = $("#propValueFilter"); if (pvf) { pvf.value = ""; pvf.hidden = true; }
   renderEndpoints();
-  closeDrawer();
+}
+
+// Buttons inside empty states: "Clear filters", "Open Clients",
+// "+ New client". Delegated because the views re-render.
+document.addEventListener("click", (e) => {
+  const t = e.target.closest && e.target.closest("[data-clear-filters], [data-goto-tab], [data-click-target]");
+  if (!t) return;
+  if (t.dataset.gotoTab) { activateTab(t.dataset.gotoTab); return; }
+  if (t.dataset.clickTarget) { const el = document.getElementById(t.dataset.clickTarget); if (el) el.click(); return; }
+  const which = t.dataset.clearFilters;
+  if (which === "endpoints") {
+    clearEndpointFilters();
+    const s = $("#search"); if (s) s.focus();
+  } else if (which === "activity") {
+    state.activityFilter.type = "";
+    const sel = document.getElementById("activityFilter"); if (sel) { sel.value = ""; sel.focus(); }
+    renderActivity();
+  } else if (which === "feed") {
+    state.feed.search = "";
+    const fs = document.getElementById("feedSearch"); if (fs) fs.value = "";
+    // Agent-detected only is on by default; when it alone hides every
+    // event, the button turns it off instead.
+    if (t.dataset.feedShowAll === "1") {
+      state.feed.agentOnly = false;
+      const cb = document.getElementById("feedAgentOnly"); if (cb) cb.checked = false;
+    }
+    if (fs) fs.focus();
+    renderFeed();
+  }
 });
 
 // Activity filter wiring
@@ -5263,16 +5618,18 @@ document.querySelectorAll("[data-snooze-mins]").forEach(btn => {
     const spec = btn.getAttribute("data-snooze-mins");
     const untilIso = _computeSnoozeUntilIso(spec);
     if (!untilIso) return;
-    try {
-      await setDoc(doc(db, "settings", "alertSnooze"), {
-        snoozedUntil: untilIso,
-        snoozedBy: state.profile && state.profile.email || "unknown",
-        snoozedAt: new Date().toISOString(),
-      });
-      toast(`Alerts snoozed until ${new Date(untilIso).toLocaleString(undefined, { hour: "numeric", minute: "2-digit", month: "short", day: "numeric" })}.`);
-    } catch (e) {
-      toast("Snooze failed: " + (e.message || e), true);
-    }
+    await withBusy(btn, "Snoozing", async () => {
+      try {
+        await setDoc(doc(db, "settings", "alertSnooze"), {
+          snoozedUntil: untilIso,
+          snoozedBy: state.profile && state.profile.email || "unknown",
+          snoozedAt: new Date().toISOString(),
+        });
+        toast(`Alerts snoozed until ${new Date(untilIso).toLocaleString(undefined, { hour: "numeric", minute: "2-digit", month: "short", day: "numeric" })}.`);
+      } catch (e) {
+        toast(`Could not snooze alerts. ${failReason(e)}`, true);
+      }
+    });
   });
 });
 
@@ -5320,17 +5677,21 @@ document.getElementById("saveBackupDiskAge").addEventListener("click", async () 
     if (status) status.innerHTML = `<span style="color:var(--danger);">Threshold must be a positive number of days.</span>`;
     return;
   }
-  try {
-    await setDoc(doc(db, "settings", "backupDiskAge"), {
-      thresholdDays: n,
-      updatedBy: state.profile && state.profile.email || "unknown",
-      updatedAt: new Date().toISOString(),
-    });
-    if (status) status.textContent = `Saved (${n} days).`;
-    setTimeout(() => { if (status) status.textContent = ""; }, 3000);
-  } catch (e) {
-    if (status) status.innerHTML = `<span style="color:var(--danger);">Save failed: ${esc(e.message || String(e))}</span>`;
-  }
+  await withBusy(document.getElementById("saveBackupDiskAge"), "Saving", async () => {
+    try {
+      await setDoc(doc(db, "settings", "backupDiskAge"), {
+        thresholdDays: n,
+        updatedBy: state.profile && state.profile.email || "unknown",
+        updatedAt: new Date().toISOString(),
+      });
+      if (status) status.textContent = `Saved (${n} days).`;
+      setTimeout(() => { if (status) status.textContent = ""; }, 3000);
+    } catch (e) {
+      // The typed number stays in the box.
+      if (status) status.textContent = "";
+      toast(`Could not save the backup disk age threshold. ${failReason(e)}`, true);
+    }
+  });
 });
 document.getElementById("resetBackupDiskAge").addEventListener("click", async () => {
   const status = document.getElementById("backupDiskAgeStatus");
@@ -5352,8 +5713,21 @@ const NOTIF_PREF_KEYS = ['intake', 'ipChange', 'omsaWarning', 'diskLow', 'backup
 
 // Live-subscribe to /settings/notifications so checkboxes reflect the
 // saved state on first render AND update if another admin changes
-// them from a different browser session.
-onSnapshot(doc(db, "settings", "notifications"), (snap) => {
+// them from a different browser session. Started at sign-in (like the
+// other listeners) so it never runs signed out, and re-callable for
+// "Try again".
+function subscribeNotifPrefs() {
+  if (state.unsub.notifPrefs) { state.unsub.notifPrefs(); state.unsub.notifPrefs = null; }
+  srcLoading("notifPrefs", "notification settings", subscribeNotifPrefs, renderSettingsState);
+  state.unsub.notifPrefs = onSnapshot(doc(db, "settings", "notifications"), (snap) => {
+    srcReady("notifPrefs");
+    renderSettingsState();
+    _paintNotifPrefs(snap);
+  }, err => {
+    srcError("notifPrefs", err);
+  });
+}
+function _paintNotifPrefs(snap) {
   const data = snap.exists() ? (snap.data() || {}) : {};
   for (const key of NOTIF_PREF_KEYS) {
     const cb = document.querySelector(`[data-notif-key="${key}"]`);
@@ -5362,7 +5736,7 @@ onSnapshot(doc(db, "settings", "notifications"), (snap) => {
     // an explicit false unchecks the box.
     cb.checked = data[key] !== false;
   }
-});
+}
 
 document.getElementById("saveNotifPrefs").addEventListener("click", async () => {
   const status = document.getElementById("notifPrefsStatus");
@@ -5374,13 +5748,17 @@ document.getElementById("saveNotifPrefs").addEventListener("click", async () => 
     const cb = document.querySelector(`[data-notif-key="${key}"]`);
     payload[key] = !!(cb && cb.checked);
   }
-  try {
-    await setDoc(doc(db, "settings", "notifications"), payload);
-    if (status) status.textContent = `Saved.`;
-    setTimeout(() => { if (status) status.textContent = ""; }, 3000);
-  } catch (e) {
-    if (status) status.innerHTML = `<span style="color:var(--danger);">Save failed: ${esc(e.message || String(e))}</span>`;
-  }
+  await withBusy(document.getElementById("saveNotifPrefs"), "Saving", async () => {
+    try {
+      await setDoc(doc(db, "settings", "notifications"), payload);
+      if (status) status.textContent = `Saved.`;
+      setTimeout(() => { if (status) status.textContent = ""; }, 3000);
+    } catch (e) {
+      // The ticked boxes stay as the user left them.
+      if (status) status.textContent = "";
+      toast(`Could not save email notification settings. ${failReason(e)}`, true);
+    }
+  });
 });
 
 document.getElementById("enableAllNotifPrefs").addEventListener("click", async () => {
@@ -5517,25 +5895,29 @@ document.getElementById("downloadInstallerLink").addEventListener("click", (e) =
 
 // ============== /clients live subscription ==============
 function subscribeClients() {
-  if (state.unsub.clients) state.unsub.clients();
+  if (state.unsub.clients) { state.unsub.clients(); state.unsub.clients = null; }
+  srcLoading("clients", "clients", subscribeClients, renderClients);
   const q = query(collection(db, "clients"), orderBy("name"));
   state.unsub.clients = onSnapshot(q, snap => {
+    srcReady("clients");
     state.clients = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     renderClients();
   }, err => {
-    toast("Failed to load clients: " + (err.message || err), true);
+    srcError("clients", err);
   });
 }
 
 function subscribeTokens() {
-  if (state.unsub.tokens) state.unsub.tokens();
+  if (state.unsub.tokens) { state.unsub.tokens(); state.unsub.tokens = null; }
+  srcLoading("tokens", "install tokens", subscribeTokens, renderClients);
   // No orderBy — createdAt may be missing on legacy docs, and we sort
   // client-side anyway when rendering per-client.
   state.unsub.tokens = onSnapshot(collection(db, "install_tokens"), snap => {
+    srcReady("tokens");
     state.tokens = snap.docs.map(d => ({ hash: d.id, ...d.data() }));
     renderClients();
   }, err => {
-    toast("Failed to load tokens: " + (err.message || err), true);
+    srcError("tokens", err);
   });
 }
 
@@ -5554,9 +5936,20 @@ function subscribeTokens() {
 //
 // Deleting the doc (or setting snoozedUntil to null / a past time) ends
 // the snooze immediately for every connected dashboard.
+// The Settings tab's own loading / error panel covers every saved
+// settings document it shows.
+const SETTINGS_SOURCES = ["settingsWebhook", "notifPrefs", "alertSnooze", "backupDiskAge", "agentVersion"];
+function renderSettingsState() {
+  const slot = document.getElementById("settingsState");
+  if (slot) paintSourceState(slot, SETTINGS_SOURCES, "settings");
+}
+
 function subscribeAlertSnooze() {
-  if (state.unsub.alertSnooze) state.unsub.alertSnooze();
+  if (state.unsub.alertSnooze) { state.unsub.alertSnooze(); state.unsub.alertSnooze = null; }
+  srcLoading("alertSnooze", "the alert snooze", subscribeAlertSnooze, renderSettingsState);
   state.unsub.alertSnooze = onSnapshot(doc(db, "settings", "alertSnooze"), snap => {
+    srcReady("alertSnooze");
+    renderSettingsState();
     state.alertSnooze = snap.exists() ? snap.data() : null;
     renderAlertChip();
     // Force re-evaluation of fleet state so the favicon flips
@@ -5565,7 +5958,7 @@ function subscribeAlertSnooze() {
     updateFaviconForEndpointsState();
     paintSnoozeSettingsUi();
   }, err => {
-    console.error("Failed to subscribe to alertSnooze:", err);
+    srcError("alertSnooze", err);
   });
 }
 
@@ -5672,6 +6065,30 @@ function renderAlertChip() {
   const alerts = computeEndpointAlerts();
   const hasAlerts = (alerts.crit + alerts.warn) > 0;
 
+  // The endpoint list is still loading, or could not be read: alert
+  // state is unknown, which must never look like "all clear". After a
+  // connection drop with alerts already showing, keep those (they are
+  // not a green state); with none showing, say it is unknown.
+  const agentsSrc = srcGet("agents");
+  const unknown = agentsSrc.status === "loading" && !agentsSrc.hadData
+    ? "Checking alerts"
+    : (agentsSrc.status === "error" && !(agentsSrc.hadData && hasAlerts)) ? "Alert status unknown" : "";
+  chip.classList.toggle("chip-unknown", !!unknown);
+  if (unknown) {
+    chip.hidden = false;
+    chip.classList.remove('chip-snoozed', 'chip-crit', 'chip-warn');
+    chip.removeAttribute("tabindex");
+    chip.removeAttribute("role");
+    chip.title = unknown === "Checking alerts"
+      ? "Alerts show here once the endpoint list has loaded."
+      : "The endpoint list could not be loaded, so alerts are unknown.";
+    chip.innerHTML = `<span>${esc(unknown)}</span>`;
+    return;
+  }
+  chip.setAttribute("role", "button");
+  chip.tabIndex = 0;
+  chip.title = "Click for details";
+
   if (!hasAlerts && !isSnoozed) {
     chip.hidden = true;
     chip.innerHTML = '';
@@ -5744,7 +6161,7 @@ setTimeout(() => {
 
 function _openAlertChipPopover() {
   const chip = document.getElementById('alertChip');
-  if (!chip || chip.hidden) return;
+  if (!chip || chip.hidden || chip.classList.contains('chip-unknown')) return;
   const pop = document.getElementById('badgePopover');
   if (!pop) return;
 
@@ -5877,7 +6294,7 @@ async function _chipSnoozeFor(mins) {
     });
     toast(`Alerts snoozed for ${mins} min.`);
   } catch (e) {
-    toast("Snooze failed: " + (e.message || e), true);
+    toast(`Could not snooze alerts. ${failReason(e)}`, true);
   }
 }
 
@@ -5947,8 +6364,11 @@ function startSnoozeAutoTick() {
 // Live-synced so a change on one device immediately re-evaluates
 // every host on every connected dashboard.
 function subscribeBackupDiskAge() {
-  if (state.unsub.backupDiskAge) state.unsub.backupDiskAge();
+  if (state.unsub.backupDiskAge) { state.unsub.backupDiskAge(); state.unsub.backupDiskAge = null; }
+  srcLoading("backupDiskAge", "the backup disk age setting", subscribeBackupDiskAge, renderSettingsState);
   state.unsub.backupDiskAge = onSnapshot(doc(db, "settings", "backupDiskAge"), snap => {
+    srcReady("backupDiskAge");
+    renderSettingsState();
     const data = snap.exists() ? snap.data() : null;
     const v = data && typeof data.thresholdDays === "number" ? data.thresholdDays : null;
     state.backupDiskAgeThresholdDays = (v && v > 0) ? v : null;   // null = use default
@@ -5961,7 +6381,7 @@ function subscribeBackupDiskAge() {
     // disappears immediately.
     if (state.openPcId) renderDrawer(state.openPcId);
   }, err => {
-    console.error("Failed to subscribe to backupDiskAge:", err);
+    srcError("backupDiskAge", err);
   });
 }
 
@@ -5986,8 +6406,11 @@ function paintBackupDiskAgeSettingsUi() {
 
 // ============== /settings/webhook live subscription ==============
 function subscribeSettings() {
-  if (state.unsub.settings) state.unsub.settings();
+  if (state.unsub.settings) { state.unsub.settings(); state.unsub.settings = null; }
+  srcLoading("settingsWebhook", "the webhook setting", subscribeSettings, renderSettingsState);
   state.unsub.settings = onSnapshot(doc(db, "settings", "webhook"), snap => {
+    srcReady("settingsWebhook");
+    renderSettingsState();
     state.globalWebhookUrl = snap.exists() ? (snap.data().url || "") : "";
     // Reflect into the Settings tab field if the user is currently looking
     // at it. Don't clobber an in-progress edit — only update when the
@@ -6001,7 +6424,7 @@ function subscribeSettings() {
     // URL" hint reflects whatever just changed.
     if (state.openPcId) renderDrawer(state.openPcId);
   }, err => {
-    toast("Failed to load settings: " + (err.message || err), true);
+    srcError("settingsWebhook", err);
   });
 }
 
@@ -6022,8 +6445,11 @@ function paintInstallerVerChip() {
 
 // ============== /settings/agentVersion live subscription ==============
 function subscribeLatestAgent() {
-  if (state.unsub.latestAgent) state.unsub.latestAgent();
+  if (state.unsub.latestAgent) { state.unsub.latestAgent(); state.unsub.latestAgent = null; }
+  srcLoading("agentVersion", "the latest agent version", subscribeLatestAgent, renderSettingsState);
   state.unsub.latestAgent = onSnapshot(doc(db, "settings", "agentVersion"), snap => {
+    srcReady("agentVersion");
+    renderSettingsState();
     const fromSettings = snap.exists() ? snap.data() : null;
     if (fromSettings && fromSettings.version) {
       state.latestAgent = { ...fromSettings, source: "settings" };
@@ -6075,7 +6501,7 @@ function subscribeLatestAgent() {
     renderEndpoints();
     if (state.openPcId) renderDrawer(state.openPcId);
   }, err => {
-    toast("Failed to load latest agent version: " + (err.message || err), true);
+    srcError("agentVersion", err);
   });
 }
 
@@ -6094,17 +6520,21 @@ async function saveLatestAgent() {
     if (status) status.textContent = "sha256 must be 64 lowercase hex chars."; return;
   }
 
-  try {
-    await setDoc(doc(db, "settings", "agentVersion"), {
-      version, downloadUrl, sha256, notes,
-      updatedAt: new Date().toISOString(),
-      updatedBy: state.user.email,
-    });
-    if (status) status.textContent = "Saved.";
-    setTimeout(() => { if (status) status.textContent = ""; }, 2500);
-  } catch (e) {
-    if (status) status.textContent = "Save failed: " + (e.message || e);
-  }
+  await withBusy(document.getElementById("saveLatestAgent"), "Saving", async () => {
+    try {
+      await setDoc(doc(db, "settings", "agentVersion"), {
+        version, downloadUrl, sha256, notes,
+        updatedAt: new Date().toISOString(),
+        updatedBy: state.user.email,
+      });
+      if (status) status.textContent = "Saved.";
+      setTimeout(() => { if (status) status.textContent = ""; }, 2500);
+    } catch (e) {
+      // The typed fields stay as they are.
+      if (status) status.textContent = "";
+      toast(`Could not save the agent version pin. ${failReason(e)}`, true);
+    }
+  });
 }
 
 async function clearLatestAgent() {
@@ -6257,16 +6687,18 @@ function updateAvailableFor(agent) {
 
 // ============== /activity live subscription ==============
 function subscribeActivity() {
-  if (state.unsub.activity) state.unsub.activity();
+  if (state.unsub.activity) { state.unsub.activity(); state.unsub.activity = null; }
+  srcLoading("activity", "activity", subscribeActivity, () => { renderActivity(); renderFeed(); });
   // Pull the most recent 200 events ordered by ts desc — enough for
   // a productive scrollback without paying for the entire history.
   const q = query(collection(db, "activity"), orderBy("ts", "desc"), limit(200));
   state.unsub.activity = onSnapshot(q, snap => {
+    srcReady("activity");
     state.activity = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     renderActivity();
     if (typeof renderFeed === "function") renderFeed();
   }, err => {
-    toast("Failed to load activity: " + (err.message || err), true);
+    srcError("activity", err);
   });
 }
 
@@ -6305,6 +6737,15 @@ function renderStats() {
   const empty = document.getElementById("statsEmpty");
   const summary = document.getElementById("statsSummary");
   if (!body) return;
+
+  // Loading or failed: never show "No endpoints reporting" or zeroed
+  // cards, which would read as an empty or healthy fleet.
+  if (!paintSourceState(document.getElementById("statsState"), ["agents"], "endpoint stats")) {
+    body.innerHTML = "";
+    empty.hidden = true;
+    if (summary) summary.textContent = srcGet("agents").status === "error" ? "Not loaded" : "Loading";
+    return;
+  }
 
   const active = (state.agents || []).filter(a => !a.decommissioned);
   if (!active.length) {
@@ -7228,6 +7669,15 @@ function renderActivity() {
   const countEl = document.getElementById("activityCount");
   if (!body) return;
 
+  const noMatch = document.getElementById("activityNoMatch");
+  if (!paintSourceState(document.getElementById("activityState"), ["activity"], "activity")) {
+    body.innerHTML = "";
+    if (countEl) countEl.textContent = srcGet("activity").status === "error" ? "Not loaded" : "Loading";
+    if (empty) empty.hidden = true;
+    if (noMatch) noMatch.hidden = true;
+    return;
+  }
+
   const filterType = state.activityFilter.type;
   const rows = state.activity.filter(e => !filterType || e.type === filterType);
   if (countEl) {
@@ -7237,10 +7687,13 @@ function renderActivity() {
   }
   if (!rows.length) {
     body.innerHTML = "";
-    if (empty) empty.hidden = false;
+    const filtered = state.activity.length > 0;
+    if (empty) empty.hidden = filtered;
+    if (noMatch) noMatch.hidden = !filtered;
     return;
   }
   if (empty) empty.hidden = true;
+  if (noMatch) noMatch.hidden = true;
 
   body.innerHTML = rows.map(e => renderActivityRow(e)).join("");
   // Wire up host-jump links (clicking the host name opens its drawer).
@@ -7421,6 +7874,14 @@ function renderFeed() {
   const emptyEl = document.getElementById("feedEmpty");
   const countEl = document.getElementById("feedCount");
   if (!listEl) return;
+  const noMatchEl = document.getElementById("feedNoMatch");
+  if (!paintSourceState(document.getElementById("feedState"), ["activity"], "activity")) {
+    listEl.innerHTML = "";
+    if (countEl) countEl.textContent = srcGet("activity").status === "error" ? "Not loaded" : "Loading";
+    if (emptyEl) emptyEl.hidden = true;
+    if (noMatchEl) noMatchEl.hidden = true;
+    return;
+  }
 
   const search = ((state.feed && state.feed.search) || "").toLowerCase().trim();
   const agentOnly = state.feed ? state.feed.agentOnly !== false : true;
@@ -7447,10 +7908,26 @@ function renderFeed() {
 
   if (!events.length) {
     listEl.innerHTML = "";
-    if (emptyEl) emptyEl.hidden = false;
+    // Nothing at all vs. the search / agent-only toggle hiding it all.
+    const filtered = (state.activity || []).length > 0;
+    if (emptyEl) emptyEl.hidden = filtered;
+    if (noMatchEl) {
+      noMatchEl.hidden = !filtered;
+      const txt = document.getElementById("feedNoMatchText");
+      const btn = document.getElementById("feedNoMatchBtn");
+      const onlyAgentToggle = !search && agentOnly;
+      if (txt) txt.textContent = onlyAgentToggle
+        ? "No agent-detected events yet. Admin actions are hidden by the Agent-detected only box."
+        : "No events match this search.";
+      if (btn) {
+        btn.textContent = onlyAgentToggle ? "Show all events" : "Clear filters";
+        btn.dataset.feedShowAll = onlyAgentToggle ? "1" : "0";
+      }
+    }
     return;
   }
   if (emptyEl) emptyEl.hidden = true;
+  if (noMatchEl) noMatchEl.hidden = true;
 
   // Group by host. Use target.id when target.type === 'host', else
   // bucket under "(non-host events)" so client/system events still
@@ -7554,27 +8031,44 @@ async function saveMasterWebhook(url) {
     if (status) status.textContent = "URL must start with http:// or https://";
     return;
   }
-  try {
-    await setDoc(doc(db, "settings", "webhook"), {
-      url: trimmed,
-      updatedAt: new Date().toISOString(),
-      updatedBy: state.user.email,
-    });
-    if (status) status.textContent = trimmed ? "Saved." : "Cleared.";
-    setTimeout(() => { if (status) status.textContent = ""; }, 2500);
-  } catch (e) {
-    if (status) status.textContent = "Save failed: " + (e.message || e);
-  }
+  const btn = document.getElementById(trimmed ? "saveMasterWebhook" : "clearMasterWebhook");
+  await withBusy(btn, trimmed ? "Saving" : "Clearing", async () => {
+    try {
+      await setDoc(doc(db, "settings", "webhook"), {
+        url: trimmed,
+        updatedAt: new Date().toISOString(),
+        updatedBy: state.user.email,
+      });
+      if (status) status.textContent = trimmed ? "Saved." : "Cleared.";
+      setTimeout(() => { if (status) status.textContent = ""; }, 2500);
+    } catch (e) {
+      // The URL the user typed stays in the field. A failed Clear puts
+      // the saved URL back, since it is still the one in use.
+      if (status) status.textContent = "";
+      if (!trimmed) { const inp = document.getElementById("masterWebhookUrl"); if (inp) inp.value = state.globalWebhookUrl || ""; }
+      toast(`Could not save the webhook URL. ${failReason(e)}`, true);
+    }
+  });
 }
 
 function renderClients() {
   const tbody = $("#clientsBody");
+  // Agent counts per client come from the endpoint list, so that load
+  // gates this view too.
+  if (!paintSourceState($("#clientsState"), ["clients", "tokens", "agents"], "clients")) {
+    tbody.innerHTML = "";
+    $("#clientsWrap").hidden = true;
+    $("#clientsEmpty").hidden = true;
+    return;
+  }
   if (!state.clients.length) {
     tbody.innerHTML = "";
+    $("#clientsWrap").hidden = true;
     $("#clientsEmpty").hidden = false;
     return;
   }
   $("#clientsEmpty").hidden = true;
+  $("#clientsWrap").hidden = false;
 
   // Count agents + active tokens per client.
   const agentCount = {};
@@ -7766,9 +8260,9 @@ function renderClients() {
       e.stopPropagation();
       const act = btn.dataset.act;
       const id = btn.dataset.id;
-      if (act === "gen") generateToken(id);
+      if (act === "gen") withBusy(btn, "Generating", () => generateToken(id));
       else if (act === "del") deleteClient(id);
-      else if (act === "rename") renameClient(id);
+      else if (act === "rename") withBusy(btn, "Renaming", () => renameClient(id));
       else if (act === "revoke") revokeToken(btn.dataset.hash);
       else if (act === "savehelpdesk") saveHelpDeskUrl(id);
       else if (act === "clearhelpdesk") saveHelpDeskUrl(id, "");
@@ -8008,7 +8502,7 @@ $("#newClientBtn").addEventListener("click", () => {
     `
   });
   setTimeout(() => $("#ncName")?.focus(), 50);
-  $("#ncCreate").addEventListener("click", async () => {
+  $("#ncCreate").addEventListener("click", () => withBusy($("#ncCreate"), "Creating", async () => {
     const name = $("#ncName").value.trim();
     const notes = $("#ncNotes").value.trim();
     if (!name) { toast("Name is required.", true); return; }
@@ -8047,9 +8541,10 @@ $("#newClientBtn").addEventListener("click", () => {
       // the auto-flow saves a separate "+ Token" click.
       generateToken(id, { auto: true });
     } catch (e) {
-      toast("Create failed: " + (e.message || e), true);
+      // The modal stays open with the name and notes as typed.
+      toast(`Could not create the client. ${failReason(e)}`, true);
     }
-  });
+  }));
 });
 
 // ============== token generation ==============
@@ -8109,7 +8604,7 @@ async function generateToken(clientId, opts = {}) {
       details: { label: (label || "").trim() || null, auto: !!opts.auto },
     });
   } catch (e) {
-    toast("Token create failed: " + (e.message || e), true);
+    toast(`Could not generate the install token. ${failReason(e)}`, true);
     return;
   }
 
@@ -8193,9 +8688,11 @@ async function renameClient(clientId) {
   if (!client) return;
   const agentCount = state.agents.filter(a => a.clientId === clientId).length;
   const tokenCount = state.tokens.filter(t => t.clientId === clientId).length;
+  // After a failed rename, the next prompt starts from what was typed.
+  const lastTry = renameClient._lastTry && renameClient._lastTry.clientId === clientId ? renameClient._lastTry.name : null;
   const newName = prompt(
     `Rename client.\n\nCurrent name: ${client.name}\n${agentCount} endpoint(s) and ${tokenCount} install token(s) will be updated to match.\n\nNew name:`,
-    client.name,
+    lastTry || client.name,
   );
   if (newName === null) return;  // cancel
   const trimmed = newName.trim();
@@ -8223,12 +8720,14 @@ async function renameClient(clientId) {
       toast("Name unchanged (already matches).");
       return;
     }
+    renameClient._lastTry = null;
     toast(`Renamed to "${data.newName}" — ${data.cascadedAgents} endpoint(s) + ${data.cascadedTokens} token(s) updated.`);
     // Activity log is written server-side by the worker; the local
     // logActivity call would duplicate. The Firestore subscription on
     // /clients will tick + re-render the table on its own.
   } catch (e) {
-    toast("Rename failed: " + (e.message || e), true);
+    renameClient._lastTry = { clientId, name: trimmed };
+    toast(`Could not rename the client. Click Rename again to retry; your new name is kept. ${failReason(e)}`, true);
   }
 }
 
@@ -8383,29 +8882,54 @@ function openDrawer(pcId) {
   _setDrawerA11y(true);
   if (!wasOpen) $("#closeDrawer").focus({ preventScroll: true });
   _drawerNotes = [];  // reset before subscribing -- avoids flashing the prev host's notes
+  // Each open starts the drawer's own sources from "loading" again, so
+  // the previous host's notes never stand in for this one's.
+  for (const n of ["drawerConfig", "drawerNotes"]) {
+    if (_sources[n]) clearTimeout(_sources[n].slowTimer);
+    delete _sources[n];
+  }
+  _subscribeDrawerConfig(pcId, true);
+  _subscribeDrawerNotes(pcId, true);
   renderDrawer(pcId);
+}
+function _rerenderOpenDrawer() { if (state.openPcId) renderDrawer(state.openPcId); }
 
-  // Live-listen on the config doc so toggling from a second tab refreshes here.
-  if (state.unsub.config) state.unsub.config();
+// Live-listen on the config doc so toggling from a second tab refreshes here.
+// quiet = skip the immediate re-render (openDrawer renders right after).
+function _subscribeDrawerConfig(pcId, quiet) {
+  if (state.unsub.config) { state.unsub.config(); state.unsub.config = null; }
+  srcLoading("drawerConfig", "this endpoint's settings", () => _subscribeDrawerConfig(pcId), quiet ? null : _rerenderOpenDrawer);
+  if (quiet) _sources.drawerConfig.onChange = _rerenderOpenDrawer;
   state.unsub.config = onSnapshot(doc(db, "agents", pcId, "config", "current"), snap => {
+    srcReady("drawerConfig");
     const agent = state.agents.find(a => a.id === pcId);
     if (agent) {
       agent.config = snap.exists() ? snap.data() : null;
       renderDrawer(pcId);
       renderEndpoints();  // status badge may flip when enabled toggles
     }
+  }, err => {
+    if (state.openPcId === pcId) srcError("drawerConfig", err);
   });
+}
 
-  // Live-listen on the notes subcollection. Sorts newest-first.
-  // Cap at 50 most recent so a host that accumulates years of notes
-  // doesn't make the drawer scroll forever; "Show all" affordance
-  // can come later if anyone hits the cap.
-  if (state.unsub.notes) state.unsub.notes();
+// Live-listen on the notes subcollection. Sorts newest-first.
+// Cap at 50 most recent so a host that accumulates years of notes
+// doesn't make the drawer scroll forever; "Show all" affordance
+// can come later if anyone hits the cap.
+function _subscribeDrawerNotes(pcId, quiet) {
+  if (state.unsub.notes) { state.unsub.notes(); state.unsub.notes = null; }
+  srcLoading("drawerNotes", "notes", () => _subscribeDrawerNotes(pcId), quiet ? null : _rerenderOpenDrawer);
+  if (quiet) _sources.drawerNotes.onChange = _rerenderOpenDrawer;
   state.unsub.notes = onSnapshot(
     query(collection(db, "agents", pcId, "notes"), orderBy("createdAt", "desc"), limit(50)),
     snap => {
+      srcReady("drawerNotes");
       _drawerNotes = snap.docs.map(d => ({ id: d.id, ...d.data() }));
       renderDrawer(pcId);
+    },
+    err => {
+      if (state.openPcId === pcId) srcError("drawerNotes", err);
     }
   );
 }
@@ -8425,6 +8949,11 @@ function closeDrawer() {
   $("#scrim").classList.remove("show");
   if (state.unsub.config) { state.unsub.config(); state.unsub.config = null; }
   if (state.unsub.notes)  { state.unsub.notes();  state.unsub.notes  = null; }
+  for (const n of ["drawerConfig", "drawerNotes"]) {
+    if (_sources[n]) clearTimeout(_sources[n].slowTimer);
+    delete _sources[n];
+  }
+  delete $("#dBody").dataset.pcId;
   _drawerNotes = [];
   _setDrawerA11y(false);
   const ret = _drawerReturn;
@@ -10442,6 +10971,8 @@ function computeEndpointEventCards(agent, notes, cfg) {
 function renderEndpointEventsTab(pcId, agent, notes, cfg) {
   const cards = computeEndpointEventCards(agent, notes, cfg);
   const generalNotes = notes.filter(n => !n.eventKind);
+  // Notes still loading or failed: say that instead of "No notes yet".
+  const notesState = srcInlineHtml(["drawerNotes"], "notes");
 
   const renderCard = (c) => {
     const stateBadge = c.snooze
@@ -10464,7 +10995,11 @@ function renderEndpointEventsTab(pcId, agent, notes, cfg) {
           </div>
           <div class="note-body">${esc(n.body || "").replace(/\n/g, "<br>")}</div>
         </div>`;
-    }).join("") : `<div class="event-card-empty">No notes yet for this event.</div>`;
+    }).join("") : notesState
+      // Short line per card; the full panel with Try again sits once,
+      // under General notes.
+      ? `<div class="event-card-empty">${srcGet("drawerNotes").status === "error" ? "Notes could not be loaded. See General notes below." : "Loading notes"}</div>`
+      : `<div class="event-card-empty">No notes yet for this event.</div>`;
 
     const snoozeClearBtn = c.snooze
       ? `<button class="btn btn-sm" data-snooze-clear="${esc(c.kind)}" style="margin-top:8px;" title="Clear snooze immediately -- emails resume on next check-in">Clear ${esc(c.label)} snooze now</button>`
@@ -10504,7 +11039,7 @@ function renderEndpointEventsTab(pcId, agent, notes, cfg) {
 
   const cardsHtml = cards.length
     ? cards.map(renderCard).join("")
-    : `<div class="meta" style="padding:20px 0;text-align:center;">No alert events recorded for this endpoint yet. When OMSA storage, WSB backup, C: drive, or backup-disk-age conditions fire, they'll show up here with their own comment + snooze thread.</div>`;
+    : `<div class="sub-empty" style="padding:20px 0;text-align:center;" title="Storage, backup, C: drive and backup disk age alerts appear here with their own comments and snooze when they fire.">No alert events for this endpoint yet.</div>`;
 
   const genNotesRows = generalNotes.length ? generalNotes.map(n => {
     const when = n.createdAt && typeof n.createdAt.toDate === "function" ? n.createdAt.toDate() : null;
@@ -10523,7 +11058,7 @@ function renderEndpointEventsTab(pcId, agent, notes, cfg) {
   const genNotesBlock = `
     <div class="section" style="margin-top:24px;">
       <h3>General notes <span class="meta" style="font-weight:400;font-size:12px;margin-left:6px;">untagged comments visible to all staff</span></h3>
-      <div class="notes-list">${genNotesRows || `<div class="meta" style="padding:6px 0;">No general notes yet.</div>`}</div>
+      <div class="notes-list">${genNotesRows || notesState || `<div class="sub-empty">No general notes yet.</div>`}</div>
       <details class="note-add">
         <summary>+ Add a general note</summary>
         <textarea id="genNoteBody" placeholder="A note about this host that isn't tied to a specific event (client moving offices, hardware refresh planned, etc.)" rows="2" maxlength="2000"></textarea>
@@ -10653,6 +11188,10 @@ function renderDrawer(pcId) {
       // the summary. Otherwise we surface the deviations so the
       // operator can decide whether to open the panel without
       // expanding it first.
+      // Until this host's config doc has loaded, the toggles below
+      // show defaults, so say so instead of claiming "All defaults".
+      const cfgState = srcInlineHtml(["drawerConfig"], "this endpoint's settings");
+      const cfgLoadWord = srcGet("drawerConfig").status === "error" ? "Not loaded" : "Loading";
       const flags = [];
       if (cfg.enabled === false) flags.push(`<span style="color:#b45309;">Agent disabled</span>`);
       if (cfg.emailEnabled === false) flags.push(`Email off`);
@@ -10660,9 +11199,11 @@ function renderDrawer(pcId) {
       if (cfg.autoUpdate === false) flags.push(`Auto-update OFF`);
       if (cfg.clientIdOverride) flags.push(`Client overridden`);
       if (cfg.webhookUrl && cfg.webhookUrl !== state.globalWebhookUrl) flags.push(`Per-host webhook URL`);
-      const summaryLine = flags.length
-        ? flags.join(" &middot; ")
-        : `<span class="meta">All defaults</span>`;
+      const summaryLine = cfgState
+        ? `<span class="meta">${cfgLoadWord}</span>`
+        : flags.length
+          ? flags.join(" &middot; ")
+          : `<span class="meta">All defaults</span>`;
 
       return `
     <details class="section section-config"${state.configPanelOpen ? " open" : ""}>
@@ -10672,6 +11213,7 @@ function renderDrawer(pcId) {
         <span class="config-summary">${summaryLine}</span>
         <span class="config-chevron" aria-hidden="true">&#9656;</span>
       </summary>
+      ${cfgState}
 
       <div style="margin:14px 0;">
         <div style="font-size:13.5px;font-weight:600;margin-bottom:2px;">Client assignment</div>
@@ -11247,7 +11789,7 @@ function renderDrawer(pcId) {
 
     ${isDellHost(sys.manufacturer) && sys.serviceTag ? `<div class="section" id="warrantySection">
       <h3>Dell warranty</h3>
-      <div id="warrantySlot" class="meta">Loading…</div>
+      <div id="warrantySlot" aria-live="polite">${srcLoadingHtml("warranty", false, true)}</div>
     </div>` : ""}
 
     ${veeam ? `<div class="section"><h3>Veeam</h3>${renderVeeam(veeam)}</div>` : ""}
@@ -11354,6 +11896,7 @@ function renderDrawer(pcId) {
       </details>` : ""}
       ${net._source ? `<div class="meta" style="font-size:11.5px;margin-top:4px;">NICs enumerated via <code>${esc(net._source)}</code></div>` : ""}
       <div class="list" style="margin-top:10px;">
+        ${(net.nics || []).length ? "" : `<div class="sub-empty">No network adapters reported.</div>`}
         ${(net.nics || []).map(n => `
           <div class="row"><div>
             <div class="name">${esc(n.name || n.description)}</div>
@@ -11366,6 +11909,7 @@ function renderDrawer(pcId) {
     <div class="section">
       <h3>Storage</h3>
       <div class="list">
+        ${(stor.volumes || []).length ? "" : `<div class="sub-empty">No volumes reported.</div>`}
         ${(stor.volumes || []).map(v => `
           <div class="row">
             <div class="name">${esc(v.letter)} <span class="meta">(${esc(v.filesystem || "")} ${esc(v.type)})</span></div>
@@ -11409,11 +11953,11 @@ function renderDrawer(pcId) {
 
     ${sw && sw.installed ? `<div class="section">
       <h3>Software (${sw.count})</h3>
-      <details><summary>Show all ${sw.count} installed apps</summary>
+      ${sw.installed.length ? `<details><summary>Show all ${sw.count} installed apps</summary>
         <div class="list" style="margin-top:8px;">
           ${sw.installed.map(p => `<div class="row"><div class="name">${esc(p.name)}</div><div class="meta">${esc(p.version || "")} &middot; ${esc(p.publisher || "")}</div></div>`).join("")}
         </div>
-      </details>
+      </details>` : `<div class="sub-empty">No installed apps reported.</div>`}
     </div>` : ""}
 
     ${wu ? `<div class="section">
@@ -11424,6 +11968,7 @@ function renderDrawer(pcId) {
     ${hf && hf.recent ? `<div class="section">
       <h3>Hotfixes (${hf.total})</h3>
       <div class="list">
+        ${hf.recent.length ? "" : `<div class="sub-empty">No recent hotfixes reported.</div>`}
         ${hf.recent.slice(0, 10).map(h => `<div class="row"><div class="name">${esc(h.id)}</div><div class="meta">${esc(h.installedOn || "")}</div></div>`).join("")}
       </div>
     </div>` : ""}
@@ -11458,7 +12003,25 @@ function renderDrawer(pcId) {
       </div>
     `;
   }
+  // Live updates re-render the drawer. Carry typed note text, picked
+  // snooze lengths and an open "Add a general note" form across the
+  // re-render so nothing the user typed is lost (including after a
+  // failed save).
+  const _drafts = [];
+  const _sameHost = $("#dBody").dataset.pcId === pcId;
+  if (_sameHost) {
+    document.querySelectorAll("#dBody textarea[id], #dBody select[id^='evtNoteDays_'], #dBody input[type='url'][id]").forEach(el => {
+      if (el.value && el.value !== "0") _drafts.push([el.id, el.value]);
+    });
+  }
+  const _noteAddOpen = _sameHost && !!document.querySelector("#dBody details.note-add[open]");
   $("#dBody").innerHTML = _drawerHtml;
+  $("#dBody").dataset.pcId = pcId;
+  for (const [id, v] of _drafts) {
+    const el = document.getElementById(id);
+    if (el && (el.tagName === "SELECT" || !el.value)) el.value = v;
+  }
+  if (_noteAddOpen) { const d = document.querySelector("#dBody details.note-add"); if (d) d.open = true; }
 
   // Track the Config & kill-switches <details> open state so the
   // panel doesn't slam shut on the operator after every toggle. Each
@@ -11549,13 +12112,13 @@ function renderDrawer(pcId) {
       const daysEl = document.getElementById("evtNoteDays_" + kind);
       const body = (bodyEl?.value || "").trim();
       const days = daysEl ? parseInt(daysEl.value, 10) : 0;
-      addEventNote(pcId, a.hostname, a.client, kind, body, days);
+      withBusy(btn, "Saving", () => addEventNote(pcId, a.hostname, a.client, kind, body, days));
     });
   });
   const genSubmit = document.getElementById("genNoteSubmit");
   if (genSubmit) genSubmit.addEventListener("click", () => {
     const body = (document.getElementById("genNoteBody")?.value || "").trim();
-    addEventNote(pcId, a.hostname, a.client, "", body, 0);
+    withBusy(genSubmit, "Saving", () => addEventNote(pcId, a.hostname, a.client, "", body, 0));
   });
   document.querySelectorAll(".note-delete").forEach(btn => {
     btn.addEventListener("click", (e) => {
@@ -11818,9 +12381,27 @@ async function loadWarrantyAsync(tag) {
     sessionStorage.setItem(cacheKey, JSON.stringify(data));
     renderWarranty(data);
   } catch (e) {
-    if (slot) slot.innerHTML = `<span class="meta">Warranty lookup failed: ${esc(e.message || e)}</span>`;
+    // Re-query: the drawer may have re-rendered while the lookup ran.
+    const cur = document.getElementById("warrantySlot");
+    if (!cur) return;
+    const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+    const detail = String((e && e.message) || e || "").trim();
+    cur.innerHTML = `<div class="src-state src-error src-inline" role="alert">
+      <h3>Could not load the warranty</h3>
+      <p>${offline ? "No connection. Check your internet connection." : "The Dell warranty lookup did not answer. Try again in a moment."}</p>
+      ${detail && !offline ? `<p class="src-code">Error: ${esc(detail)}</p>` : ""}
+      <button type="button" class="btn btn-sm" data-warranty-retry="${esc(tag)}">Try again</button>
+    </div>`;
   }
 }
+// "Try again" on a failed warranty lookup.
+document.addEventListener("click", (e) => {
+  const btn = e.target.closest && e.target.closest("[data-warranty-retry]");
+  if (!btn) return;
+  const slot = document.getElementById("warrantySlot");
+  if (slot) slot.innerHTML = srcLoadingHtml("warranty", false, true);
+  loadWarrantyAsync(btn.getAttribute("data-warranty-retry"));
+});
 
 async function fetchWarranty(tag) {
   const user = auth.currentUser;
@@ -12841,7 +13422,9 @@ async function writeConfig(pcId, field, value) {
     }
     toast(`Updated ${field}`);
   } catch (e) {
-    toast(`Save failed: ${e.message || e}`, true);
+    toast(`Could not save ${field} for this endpoint. ${failReason(e)}`, true);
+    // Put toggles back to the saved state; typed text is carried over.
+    if (state.openPcId === pcId) renderDrawer(pcId);
   }
 }
 
@@ -13235,9 +13818,7 @@ async function decommission(pcId, hostname) {
 
   const confirmBtn = document.getElementById("decomConfirmBtn");
   if (!confirmBtn) return;
-  confirmBtn.addEventListener("click", async () => {
-    confirmBtn.disabled = true;
-    confirmBtn.textContent = "Decommissioning...";
+  confirmBtn.addEventListener("click", () => withBusy(confirmBtn, "Decommissioning", async () => {
     const reason = (document.getElementById("decomReason")?.value || "").trim();
     try {
       const idToken = await state.user.getIdToken();
@@ -13258,11 +13839,10 @@ async function decommission(pcId, hostname) {
       // Activity log entry is written by the worker -- no client-side
       // logActivity call here, otherwise we'd get a duplicate event.
     } catch (e) {
-      confirmBtn.disabled = false;
-      confirmBtn.textContent = `Decommission ${label}`;
-      toast(`Decommission failed: ${e.message || e}`, true);
+      // The window stays open with the reason as typed.
+      toast(`Could not decommission ${label}. ${failReason(e)}`, true);
     }
-  });
+  }));
 }
 
 async function forceUpdate(pcId, hostname) {
@@ -13430,7 +14010,8 @@ async function addEventNote(pcId, hostname, client, kind, body, days) {
           : `Note saved and ${kind} alerts snoozed for ${days}d.`
     );
   } catch (e) {
-    toast(`Save note failed: ${e.message || e}`, true);
+    // The note text stays in its box so it can be saved again.
+    toast(`Could not save the note. Your text is still in the box. ${failReason(e)}`, true);
     console.error("[notes] addEndpointNote:", e);
   }
 }

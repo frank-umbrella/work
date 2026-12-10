@@ -2,7 +2,13 @@
 //
 // Loaded by index.html with a dynamic import() ONLY when the page runs on
 // localhost / 127.0.0.1 / [::1] with ?demo=1 (or demo=empty, demo=loading,
-// demo=error). On any other host this file is never requested.
+// demo=error, demo=flaky). On any other host this file is never requested.
+//   demo=error  the first listener on each main collection fails with
+//               permission-denied; Try again succeeds.
+//   demo=flaky  data loads, then those listeners drop after 4 seconds
+//               (unavailable); Reconnect succeeds.
+//   window.__wtSample.failNextWrites(n, code) makes the next n writes
+//   reject, for checking busy states and failure messages.
 //
 // It stands in for Firebase Auth, Firestore and the Cloudflare worker so a
 // developer can open the whole dashboard with made-up data. Everything lives
@@ -179,10 +185,30 @@ function joinPath(first, rest) {
   return base.concat(rest.map(String)).join("/");
 }
 
+function unavailable() {
+  const e = new Error("Failed to get document because the client is offline.");
+  e.name = "FirebaseError";
+  e.code = "unavailable";
+  return e;
+}
+
 function createFirestore(store, variant) {
   const listeners = new Set();
   let pending = new Set();
   let flushScheduled = false;
+  // demo=error / demo=flaky fail only the FIRST listener on each target,
+  // so "Try again" / "Reconnect" (which re-attaches) recovers.
+  const failedOnce = new Set();
+  // Test hook: failNextWrites(n, code) makes the next n writes reject.
+  let writeFailures = [];
+  const takeWriteFailure = () => {
+    const code = writeFailures.shift();
+    if (!code) return null;
+    const e = new Error(`Simulated write failure (${code}).`);
+    e.name = "FirebaseError";
+    e.code = code;
+    return e;
+  };
 
   const db = { type: "firestore", sample: true };
 
@@ -316,17 +342,29 @@ function createFirestore(store, variant) {
       if (next && typeof next === "object") { error = next.error; next = next.next; }
       const l = { target, next: next || (() => {}), error, active: true, silent: false };
       listeners.add(l);
+      const key = target.type === "query" ? target.col.path : target.path;
+      const firstMain = MAIN_COLLECTIONS.has(rootCollection(target)) && key.split("/").length === 1 && !failedOnce.has(key);
+      const fail = (err) => {
+        if (!l.active) return;
+        l.active = false;
+        listeners.delete(l);
+        if (typeof l.error === "function") l.error(err);
+        else console.error("[sample] Uncaught Error in snapshot listener:", err);
+      };
       if (variant === "loading") {
         // Listener attaches, nothing ever arrives.
         l.silent = true;
-      } else if (variant === "error" && MAIN_COLLECTIONS.has(rootCollection(target))) {
+      } else if (variant === "error" && firstMain) {
+        // First attach fails like a rules rejection; Try again works.
+        failedOnce.add(key);
         l.silent = true;
-        setTimeout(() => {
-          if (!l.active) return;
-          const err = permissionDenied();
-          if (typeof l.error === "function") l.error(err);
-          else console.error("[sample] Uncaught Error in snapshot listener:", err);
-        }, 0);
+        setTimeout(() => fail(permissionDenied()), 0);
+      } else if (variant === "flaky" && firstMain) {
+        // Data arrives, then the connection drops after 4 seconds;
+        // Reconnect works.
+        failedOnce.add(key);
+        setTimeout(() => deliver(l), 0);
+        setTimeout(() => fail(unavailable()), 4000);
       } else {
         setTimeout(() => deliver(l), 0);
       }
@@ -339,6 +377,8 @@ function createFirestore(store, variant) {
     },
 
     setDoc(ref, data, opts) {
+      const wf = takeWriteFailure();
+      if (wf) return new Promise((_, reject) => setTimeout(() => reject(wf), 600));
       const resolved = resolveSentinels(data);
       const prev = store.get(ref.path);
       store.set(ref.path, (opts && opts.merge && prev) ? deepMerge(prev, resolved) : resolved);
@@ -347,6 +387,8 @@ function createFirestore(store, variant) {
     },
 
     updateDoc(ref, data) {
+      const wf = takeWriteFailure();
+      if (wf) return new Promise((_, reject) => setTimeout(() => reject(wf), 600));
       const prev = store.get(ref.path);
       if (prev === undefined) {
         const e = new Error(`No document to update: ${ref.path}`);
@@ -363,6 +405,8 @@ function createFirestore(store, variant) {
     },
 
     deleteDoc(ref) {
+      const wf = takeWriteFailure();
+      if (wf) return new Promise((_, reject) => setTimeout(() => reject(wf), 600));
       store.delete(ref.path);
       touched(ref.path);
       return Promise.resolve();
@@ -374,7 +418,14 @@ function createFirestore(store, variant) {
     },
   };
 
-  return { db, api, _listeners: listeners };
+  // Test hook (sample mode only): the next n Firestore writes reject
+  // after a short delay with the given error code, so busy states and
+  // failure messages can be checked.
+  const failNextWrites = (n = 1, code = "unavailable") => {
+    writeFailures = Array.from({ length: Math.max(0, n) }, () => code);
+    return writeFailures.length;
+  };
+  return { db, api, failNextWrites, _listeners: listeners };
 }
 
 // ---------------------------------------------------------------------------
@@ -1288,7 +1339,7 @@ function installChrome(variant) {
 // Entry point used by index.html.
 // ---------------------------------------------------------------------------
 export function createSampleBackend({ variant = "1", workerUrl = "", now = Date.now() } = {}) {
-  const v = ["1", "empty", "loading", "error"].includes(variant) ? variant : "1";
+  const v = ["1", "empty", "loading", "error", "flaky"].includes(variant) ? variant : "1";
   const all = buildFixtures(now);
   const store = new Map();
   for (const [path, data] of all) {
@@ -1299,6 +1350,8 @@ export function createSampleBackend({ variant = "1", workerUrl = "", now = Date.
   const fsImpl = createFirestore(store, v);
   const authImpl = createAuth();
   const fetchImpl = createFetch({ store, fs: fsImpl.api, workerUrl, user: authImpl.user });
+  // Console handle for manual checks, e.g. __wtSample.failNextWrites(1).
+  if (typeof window !== "undefined") window.__wtSample = { failNextWrites: fsImpl.failNextWrites };
   return {
     variant: v,
     db: fsImpl.db,
