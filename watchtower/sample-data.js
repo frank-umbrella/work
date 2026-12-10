@@ -228,6 +228,10 @@ function createFirestore(store, variant) {
   const failedOnce = new Set();
   // Test hook: failNextWrites(n, code) makes the next n writes reject.
   let writeFailures = [];
+  // Test hook (v0.14.176): every setDoc / updateDoc / deleteDoc / addDoc
+  // call counts here, so a read-only view (the TV wall) can be checked
+  // for writes with __wtSample.writeCount().
+  let writeCount = 0;
   const takeWriteFailure = () => {
     const code = writeFailures.shift();
     if (!code) return null;
@@ -404,6 +408,7 @@ function createFirestore(store, variant) {
     },
 
     setDoc(ref, data, opts) {
+      writeCount++;
       const wf = takeWriteFailure();
       if (wf) return new Promise((_, reject) => setTimeout(() => reject(wf), 600));
       const resolved = resolveSentinels(data);
@@ -414,6 +419,7 @@ function createFirestore(store, variant) {
     },
 
     updateDoc(ref, data) {
+      writeCount++;
       const wf = takeWriteFailure();
       if (wf) return new Promise((_, reject) => setTimeout(() => reject(wf), 600));
       const prev = store.get(ref.path);
@@ -432,6 +438,7 @@ function createFirestore(store, variant) {
     },
 
     deleteDoc(ref) {
+      writeCount++;
       const wf = takeWriteFailure();
       if (wf) return new Promise((_, reject) => setTimeout(() => reject(wf), 600));
       store.delete(ref.path);
@@ -452,7 +459,7 @@ function createFirestore(store, variant) {
     writeFailures = Array.from({ length: Math.max(0, n) }, () => code);
     return writeFailures.length;
   };
-  return { db, api, failNextWrites, _listeners: listeners };
+  return { db, api, failNextWrites, writeCount: () => writeCount, _listeners: listeners };
 }
 
 // ---------------------------------------------------------------------------
@@ -1374,19 +1381,34 @@ function installChrome(variant) {
 // Entry point used by index.html.
 // ---------------------------------------------------------------------------
 export function createSampleBackend({ variant = "1", workerUrl = "", now = Date.now() } = {}) {
-  const v = ["1", "empty", "loading", "error", "flaky"].includes(variant) ? variant : "1";
+  const v = ["1", "empty", "loading", "error", "flaky", "healthy"].includes(variant) ? variant : "1";
   const all = buildFixtures(now);
   const store = new Map();
+  // demo=healthy (v0.14.176): only endpoints with nothing wrong, for the
+  // TV wall's "All endpoints healthy" state.
+  const HEALTHY_HOSTS = new Set(["NWD-FRONT-01", "NWD-FRONT-02", "HSL-DC-01", "BVP-NURSE-02", "CRF-POS-01", "LRV-SURGERY-01"]);
+  const hostById = new Map();
+  for (const [path, data] of all) {
+    const segs = path.split("/");
+    if (segs[0] === "agents" && segs.length === 2) hostById.set(segs[1], data.hostname);
+  }
   for (const [path, data] of all) {
     // demo=empty: no clients, endpoints, tokens or activity. Settings stay.
     if (v === "empty" && MAIN_COLLECTIONS.has(path.split("/")[0])) continue;
+    if (v === "healthy" && path.split("/")[0] === "agents" && !HEALTHY_HOSTS.has(hostById.get(path.split("/")[1]))) continue;
     store.set(path, writtenByWorker(path, data) ? workerShape(data) : data);
   }
   const fsImpl = createFirestore(store, v);
   const authImpl = createAuth();
   const fetchImpl = createFetch({ store, fs: fsImpl.api, workerUrl, user: authImpl.user });
   // Console handle for manual checks, e.g. __wtSample.failNextWrites(1).
-  if (typeof window !== "undefined") window.__wtSample = { failNextWrites: fsImpl.failNextWrites };
+  // writeCount() and docs(collection) (v0.14.176) let the TV wall's
+  // read-only promise and its counts be checked against the fixtures.
+  if (typeof window !== "undefined") window.__wtSample = {
+    failNextWrites: fsImpl.failNextWrites,
+    writeCount: fsImpl.writeCount,
+    docs: (col) => Array.from(store).filter(([p]) => p.split("/").length === 2 && p.split("/")[0] === col).map(([p, d]) => ({ id: p.split("/")[1], ...clone(d) })),
+  };
   return {
     variant: v,
     db: fsImpl.db,

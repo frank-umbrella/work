@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- The version in this title is also set from APP_VERSION at boot; bump both. -->
-<title>Watchtower v0.14.175 &middot; Umbrella Automation</title>
+<title>Watchtower v0.14.176 &middot; Umbrella Automation</title>
 <meta name="description" content="Internal monitoring dashboard for Umbrella Automation client endpoints.">
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -41,6 +41,13 @@
   (function () {
     try {
       var t = localStorage.getItem("wt.theme");
+      // TV wall deep link (?wall=1): the wall has its own theme, dark
+      // unless changed (sample mode keeps its own key, like _lsKey).
+      var q = new URLSearchParams(location.search);
+      if (q.get("wall") === "1") {
+        var h = location.hostname, sample = (h === "localhost" || h === "127.0.0.1" || h === "[::1]") && /^(1|empty|loading|error|flaky|healthy)$/.test(q.get("demo") || "");
+        t = localStorage.getItem(sample ? "wt.sample.wall.theme" : "wt.wall.theme") === "light" ? "light" : "dark";
+      }
       if (t === "dark" || t === "light") document.documentElement.setAttribute("data-theme", t);
     } catch (e) {}
     try {
@@ -2034,6 +2041,167 @@
     /* Feed search had a fixed 260px minimum; let it take the full row. */
     #feedSearch { min-width: 0 !important; width: 100%; }
   }
+  /* ===== TV wall (v0.14.176) =====
+     A read-only, full-screen view of fleet health for an office TV,
+     read from 3 to 5 metres. Every size is in em of one wall unit that
+     follows the viewport (about 19px at 1920x1080), so 720p, 1080p and
+     4K show the same layout and nothing scrolls. The lists measure how
+     many rows fit and page through the rest (wallRender in the script).
+     Calm on purpose: no gradients, glow or decorative motion; colour
+     only on problem counts, always next to an icon and a word. */
+  html.wall-on, html.wall-on body { overflow: hidden; height: 100%; }
+  /* The dashboard's own text size zooms <body>; the wall sizes itself. */
+  body.wall-on { zoom: 1 !important; }
+  body.wall-on .toast-stack { display: none; }
+  body.wall-on #wtTip { font-size: 18px; max-width: min(440px, calc(100vw - 16px)); }
+  .wall {
+    position: fixed; inset: 0; z-index: 350; overflow: hidden; /* above modals and toasts, under the tooltip */
+    background: var(--bg); color: var(--ink); font-family: var(--sans);
+    --wall-scale: 1; --wall-dx: 0px; --wall-dy: 0px; --wall-pad: 1.3em;
+    font-size: calc(clamp(10px, min(1vw, 1.7778vh), 64px) * var(--wall-scale));
+    line-height: 1.3; font-variant-numeric: tabular-nums;
+  }
+  .wall[hidden] { display: none; }
+  .wall[data-size="large"] { --wall-scale: 1.15; }
+  .wall.idle, .wall.idle * { cursor: none; }
+  /* Burn-in care: the padding shifts by a few pixels every 10 minutes
+     (--wall-dx / --wall-dy), so no edge sits on the same pixels for days. */
+  .wall-shift {
+    box-sizing: border-box; height: 100%; display: flex; flex-direction: column; gap: .9em;
+    padding:
+      calc(max(var(--wall-pad), env(safe-area-inset-top, 0px)) + var(--wall-dy))
+      calc(max(var(--wall-pad), env(safe-area-inset-right, 0px)) - var(--wall-dx))
+      calc(max(var(--wall-pad), env(safe-area-inset-bottom, 0px)) - var(--wall-dy))
+      calc(max(var(--wall-pad), env(safe-area-inset-left, 0px)) + var(--wall-dx));
+  }
+  .wall-alert {
+    flex: 0 0 auto; display: flex; align-items: center; gap: .6em;
+    padding: .45em .9em; border: 3px solid var(--danger); border-radius: var(--radius);
+    background: var(--danger-soft); color: var(--ink); font-size: 1.25em; font-weight: 700;
+  }
+  .wall-alert[hidden] { display: none; }
+  .wall-alert .ico { width: 1.1em; height: 1.1em; flex: 0 0 auto; color: var(--danger); }
+  .wall-top { flex: 0 0 auto; display: flex; align-items: center; gap: 1em; min-width: 0; }
+  .wall-lockup { display: flex; align-items: center; gap: .7em; min-width: 0; }
+  .wall-lockup svg { width: 2.6em; height: 2.6em; flex: 0 0 auto; }
+  .wall-org { color: var(--ink-soft); }
+  .wall-name { font-size: 1.6em; font-weight: 700; line-height: 1.4; }
+  .wall-sample { font-weight: 400; color: var(--ink-soft); font-size: .625em; margin-left: .4em; }
+  .wall-top-right { margin-left: auto; display: flex; align-items: center; gap: 1.4em; white-space: nowrap; }
+  .wall-live { display: inline-flex; align-items: center; gap: .4em; color: var(--ink-soft); }
+  .wall-live .ico { width: 1.1em; height: 1.1em; color: var(--ok); }
+  .wall-live.is-off .ico { color: var(--danger); }
+  .wall-clock { font-size: 1.9em; font-weight: 700; line-height: 1.2; }
+  .wall-date { color: var(--ink-soft); }
+  .wall-main {
+    flex: 1 1 0; min-height: 0; display: grid; gap: .9em;
+    grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr);
+    grid-template-rows: auto minmax(0, 1.25fr) minmax(0, 1fr);
+    grid-template-areas: "focus counts" "attn clients" "attn activity";
+  }
+  .wall-main:focus { outline: none; }
+  .wall-panel {
+    box-sizing: border-box; min-width: 0; min-height: 0; overflow: hidden;
+    display: flex; flex-direction: column;
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: .8em 1.1em;
+  }
+  .wall-sec-head { flex: 0 0 auto; display: flex; align-items: baseline; gap: 1em; margin-bottom: .45em; }
+  .wall-sec-head h2 { margin: 0; font-size: 1.2em; font-weight: 700; }
+  .wall-page { margin-left: auto; color: var(--ink-soft); white-space: nowrap; }
+  /* Focal point: no panel, the largest type on the screen. */
+  .wall-focus { grid-area: focus; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
+  .wall-focus-num { display: flex; align-items: center; gap: .2em; font-size: 6.2em; font-weight: 800; line-height: 1; }
+  .wall-focus-num .ico { width: .75em; height: .75em; flex: 0 0 auto; }
+  .wall-focus-words { font-size: 2.1em; font-weight: 700; line-height: 1.15; }
+  .wall-focus-msg { display: flex; align-items: center; gap: .4em; font-size: 3em; font-weight: 700; line-height: 1.15; }
+  .wall-focus-msg .ico { width: 1.1em; height: 1.1em; flex: 0 0 auto; }
+  .wall-focus-sub { font-size: 1.15em; color: var(--ink-soft); margin-top: .35em; }
+  .wall-focus[data-sev="bad"] .wall-focus-num { color: var(--danger); }
+  .wall-focus[data-sev="warn"] .wall-focus-num { color: var(--warn); }
+  .wall-focus[data-sev="ok"] .wall-focus-msg .ico { color: var(--ok); }
+  .wall-focus[data-sev="unknown"] .wall-focus-msg .ico { color: var(--danger); }
+  .wall-focus[data-sev="none"] .wall-focus-msg { color: var(--ink-soft); }
+  .wall-counts { grid-area: counts; list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .6em; }
+  .wall-count {
+    box-sizing: border-box; min-width: 0; display: flex; flex-direction: column; justify-content: center;
+    padding: .5em .8em; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  }
+  .wall-count-val { font-size: 2.5em; font-weight: 800; line-height: 1.05; }
+  .wall-count-val.is-text { font-size: 1.4em; line-height: 1.8; font-weight: 700; color: var(--ink-soft); }
+  .wall-count-lbl { display: flex; align-items: center; gap: .35em; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wall-count-lbl .ico { width: 1em; height: 1em; flex: 0 0 auto; }
+  .wall-count[data-tone="bad"] .wall-count-val, .wall-count[data-tone="bad"] .wall-count-lbl .ico { color: var(--danger); }
+  .wall-count[data-tone="warn"] .wall-count-val, .wall-count[data-tone="warn"] .wall-count-lbl .ico { color: var(--warn); }
+  .wall-count.is-zero .wall-count-val, .wall-count.is-zero .wall-count-lbl, .wall-count.is-zero .wall-count-lbl .ico { color: var(--ink-faint); }
+  .wall-attn { grid-area: attn; }
+  .wall-clients { grid-area: clients; }
+  .wall-activity { grid-area: activity; }
+  .wall-list { list-style: none; margin: 0; padding: 0; flex: 1 1 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: .25em; }
+  .wall-cell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wall-soft { color: var(--ink-soft); }
+  .wall-attn-row {
+    flex: 0 0 auto; display: grid; align-items: center; gap: .6em; height: 2.15em; font-size: 1.12em;
+    grid-template-columns: 1.15em minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1.35fr) 5.4em;
+    border-bottom: 1px solid var(--line);
+  }
+  .wall-attn-row .ico { width: 1.1em; height: 1.1em; }
+  .wall-attn-row[data-kind="bad"] .ico { color: var(--danger); }
+  .wall-attn-row[data-kind="warn"] .ico { color: var(--warn); }
+  .wall-host { font-weight: 700; }
+  .wall-dur { text-align: right; color: var(--ink-soft); }
+  .wall-foot { flex: 0 0 auto; margin: .45em 0 0; color: var(--ink-soft); }
+  .wall-msg { margin: 0; font-size: 1.1em; color: var(--ink-soft); }
+  .wall-grid { list-style: none; margin: 0; padding: 0; flex: 1 1 0; min-height: 0; overflow: hidden; display: grid; gap: .5em; align-content: start; }
+  .wall-tile {
+    box-sizing: border-box; height: 3.9em; min-width: 0; display: flex; flex-direction: column; justify-content: center;
+    padding: .35em .7em; background: var(--surface-2); border: 1px solid var(--line); border-radius: calc(var(--radius) - 2px);
+  }
+  .wall-tile-name { font-weight: 700; }
+  .wall-tile-meta { display: flex; align-items: center; gap: .4em; color: var(--ink-soft); }
+  .wall-tile-meta .ico { width: 1em; height: 1em; flex: 0 0 auto; }
+  .wall-tile[data-kind="bad"] .wall-tile-state { color: var(--danger); }
+  .wall-tile[data-kind="warn"] .wall-tile-state { color: var(--warn); }
+  .wall-tile[data-kind="ok"] .wall-tile-state .ico { color: var(--ok); }
+  .wall-tile-state { display: inline-flex; align-items: center; gap: .3em; font-weight: 700; }
+  .wall-act-row {
+    flex: 0 0 auto; display: grid; align-items: center; gap: .6em; height: 1.9em;
+    grid-template-columns: 5.6em minmax(0, 1fr) minmax(0, 1.6fr); border-bottom: 1px solid var(--line);
+  }
+  /* Options strip: shows on mouse move or a key press, fades after 5 s. */
+  .wall-controls {
+    position: absolute; left: 50%; bottom: 1.2em; transform: translateX(-50%); z-index: 2;
+    box-sizing: border-box; max-width: calc(100% - 2em); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .6em;
+    padding: .6em .8em; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius);
+    box-shadow: var(--shadow-lift); /* lifts above the wall it covers */
+    transition: opacity .2s, visibility .2s;
+  }
+  .wall-controls.is-hidden { opacity: 0; visibility: hidden; }
+  @media (prefers-reduced-motion: reduce) { .wall-controls { transition: none; } }
+  .wall-seg { display: inline-flex; gap: 0; }
+  .wall-seg .wall-ctl { border-radius: 0; }
+  .wall-seg .wall-ctl:first-child { border-radius: 6px 0 0 6px; }
+  .wall-seg .wall-ctl:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
+  .wall-ctl {
+    display: inline-flex; align-items: center; gap: .4em; box-sizing: border-box; min-height: 2.3em;
+    font: inherit; padding: .3em .75em; border: 1px solid var(--control-line); border-radius: 6px;
+    background: var(--surface); color: var(--ink); cursor: pointer;
+  }
+  .wall-ctl[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+  .wall-ctl .ico { width: 1em; height: 1em; }
+  .wall-ctl input { width: 1em; height: 1em; margin: 0; accent-color: var(--accent); }
+  .wall-ctl-label { display: inline-flex; align-items: center; gap: .4em; }
+  .wall-controls :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  /* Portrait screens: one column, same regions top to bottom. */
+  @media (orientation: portrait) {
+    .wall { font-size: calc(clamp(10px, min(1.8vw, 1.05vh), 64px) * var(--wall-scale)); }
+    .wall-main {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto auto minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, .8fr);
+      grid-template-areas: "focus" "counts" "attn" "clients" "activity";
+    }
+    .wall-top-right { gap: .9em; }
+    .wall-date { display: none; }
+  }
   /* "No value" marker (NO_VALUE in the script). */
   .no-value { color: var(--ink-soft); }
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
@@ -2082,6 +2250,8 @@
     </svg>
     <h1>Watchtower</h1>
     <p>Sign in with your Umbrella Automation Google account.</p>
+    <!-- TV wall address (?wall=1): says why the wall is not showing. -->
+    <p id="signinWallNote" hidden style="font-weight:700;"></p>
     <button id="signinBtn">
       <svg width="18" height="18" viewBox="0 0 18 18"><path d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84c-.21 1.12-.84 2.07-1.79 2.71v2.25h2.9c1.7-1.56 2.69-3.86 2.69-6.6z" fill="#4285F4"/><path d="M9 18c2.43 0 4.46-.81 5.95-2.18l-2.9-2.25c-.8.54-1.83.86-3.05.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.32C2.44 15.98 5.48 18 9 18z" fill="#34A853"/><path d="M3.97 10.72A5.41 5.41 0 0 1 3.68 9c0-.6.1-1.18.29-1.72V4.96H.96A9 9 0 0 0 0 9c0 1.45.35 2.83.96 4.04l3.01-2.32z" fill="#FBBC04"/><path d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58C13.46.89 11.43 0 9 0 5.48 0 2.44 2.02.96 4.96l3.01 2.32C4.68 5.16 6.66 3.58 9 3.58z" fill="#EA4335"/></svg>
       Sign in with Google
@@ -2259,6 +2429,7 @@
           <h2>Endpoint stats</h2>
           <div class="right">
             <span class="meta" id="statsSummary"></span>
+            <button type="button" class="btn btn-sm" id="wallOpenBtn" data-tip="Shows the fleet's health full screen for a wall display. Read only."><i data-icon="monitor" data-size="14"></i> TV wall</button>
           </div>
         </div>
         <div id="statsState" class="src-slot" aria-live="polite" hidden></div>
@@ -2645,6 +2816,85 @@
   </aside>
 </div>
 
+<!-- ================= TV wall (v0.14.176) =================
+     Read-only full-screen view, opened from the Stats tab or with
+     ?wall=1 in the address. Filled by wallRender(); see the "TV wall"
+     section of the script. -->
+<div id="wall" class="wall" hidden>
+  <div class="wall-shift">
+    <div id="wallAlert" class="wall-alert" role="alert" hidden></div>
+    <header class="wall-top">
+      <div class="wall-lockup">
+        <svg viewBox="0 0 64 64" aria-hidden="true">
+          <circle cx="32" cy="32" r="30" fill="#0a6b6b"/>
+          <circle cx="32" cy="32" r="10" fill="#5af4e3" opacity="0.3"/>
+          <rect x="18" y="14" width="4" height="6" fill="#ffffff"/>
+          <rect x="26" y="14" width="4" height="6" fill="#ffffff"/>
+          <rect x="34" y="14" width="4" height="6" fill="#ffffff"/>
+          <rect x="42" y="14" width="4" height="6" fill="#ffffff"/>
+          <rect x="16" y="20" width="32" height="4" fill="#ffffff"/>
+          <rect x="20" y="24" width="24" height="30" fill="#ffffff"/>
+          <circle cx="32" cy="32" r="4" fill="#5af4e3"/>
+          <rect x="24" y="38" width="3" height="8" fill="#0a6b6b"/>
+          <rect x="37" y="38" width="3" height="8" fill="#0a6b6b"/>
+          <path d="M28 54 L28 50 Q32 46 36 50 L36 54 Z" fill="#0a6b6b"/>
+        </svg>
+        <div>
+          <div class="wall-org">Umbrella Automation</div>
+          <div class="wall-name">Watchtower<span class="wall-sample" id="wallSampleNote" hidden>Sample data</span></div>
+        </div>
+      </div>
+      <div class="wall-top-right">
+        <span id="wallLive" class="wall-live"></span>
+        <span id="wallDate" class="wall-date"></span>
+        <span id="wallClock" class="wall-clock"></span>
+      </div>
+    </header>
+    <main class="wall-main" id="wallMain" tabindex="-1" aria-labelledby="wallTitle">
+      <h1 class="sr-only" id="wallTitle">Fleet health</h1>
+      <p class="sr-only" id="wallSummary" aria-live="polite"></p>
+      <section class="wall-focus" id="wallFocus" aria-label="Summary"></section>
+      <section class="wall-counts-wrap" style="display:contents;" aria-labelledby="wallCountsTitle">
+        <h2 class="sr-only" id="wallCountsTitle">Counts</h2>
+        <ul class="wall-counts" id="wallCounts"></ul>
+      </section>
+      <section class="wall-panel wall-attn" aria-labelledby="wallAttnTitle">
+        <div class="wall-sec-head"><h2 id="wallAttnTitle">Needs attention</h2><span class="wall-page" id="wallAttnPage"></span></div>
+        <ol class="wall-list" id="wallAttnList"></ol>
+        <p class="wall-foot" id="wallAttnFoot" hidden></p>
+      </section>
+      <section class="wall-panel wall-clients" aria-labelledby="wallClientsTitle">
+        <div class="wall-sec-head"><h2 id="wallClientsTitle">Clients</h2><span class="wall-page" id="wallClientsPage"></span></div>
+        <ul class="wall-grid" id="wallClientGrid"></ul>
+      </section>
+      <section class="wall-panel wall-activity" aria-labelledby="wallActTitle">
+        <div class="wall-sec-head"><h2 id="wallActTitle">Recent activity</h2></div>
+        <ol class="wall-list" id="wallActivity"></ol>
+      </section>
+    </main>
+  </div>
+  <div class="wall-controls is-hidden" id="wallControls" role="group" aria-label="Wall options">
+    <div class="wall-seg" role="group" aria-label="Wall theme" data-tip="The wall's own theme. The dashboard keeps its own setting.">
+      <button type="button" class="wall-ctl" data-wall-theme="dark" aria-pressed="false">Dark</button>
+      <button type="button" class="wall-ctl" data-wall-theme="light" aria-pressed="false">Light</button>
+    </div>
+    <div class="wall-seg" role="group" aria-label="Wall text size">
+      <button type="button" class="wall-ctl" data-wall-size="normal" aria-pressed="false">Normal text</button>
+      <button type="button" class="wall-ctl" data-wall-size="large" aria-pressed="false">Large text</button>
+    </div>
+    <label class="wall-ctl" data-tip="Shows codes such as Client 07 instead of client names, and each endpoint's status instead of its hostname. For walls that visitors can see."><input type="checkbox" id="wallHideNames"> Hide client names</label>
+    <label class="wall-ctl-label" data-tip="How long each page of the Needs attention list and the Clients grid stays up.">Page every
+      <select class="wall-ctl" id="wallPageSecs">
+        <option value="10">10 seconds</option>
+        <option value="15">15 seconds</option>
+        <option value="30">30 seconds</option>
+      </select>
+    </label>
+    <button type="button" class="wall-ctl" id="wallFullscreenBtn" data-tip="Fills the whole screen. Press Escape to leave.">Full screen</button>
+    <button type="button" class="wall-ctl" id="wallExitBtn" data-tip="Back to the Stats tab. Escape does the same."><i data-icon="x" data-size="16"></i> Exit wall</button>
+  </div>
+</div>
+
 <div class="toast-stack" id="toast" aria-live="polite"></div>
 
 <script type="module">
@@ -2672,7 +2922,7 @@ const firebaseConfig = {
 // Release chore: also bump the version chip in docs.html (hard-coded
 // there) and the <title> literal at the top of this file, and add the
 // release's entry at the top of changelog.js.
-const APP_VERSION = "0.14.175";
+const APP_VERSION = "0.14.176";
 const ALLOWED_DOMAIN = "umbrellaautomation.com";
 const WORKER_URL = "https://watchtower-worker.umbrelladev.workers.dev";
 
@@ -2739,6 +2989,8 @@ const ICONS = {
   "heart-pulse": '<path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"/><path d="M3.22 13H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27"/>',
   "wrench": '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z"/>',
   "server": '<rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/>',
+  // monitor: added v0.14.176 (TV wall button), checked against main.
+  "monitor": '<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>',
   "hard-drive": '<path d="M10 16h.01"/><path d="M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><path d="M21.946 12.013H2.054"/><path d="M6 16h.01"/>',
 };
 // Sizes: 14 in badges, pills and dense cells; 16 in buttons and menus;
@@ -2764,7 +3016,7 @@ hydrateIcons();
 // ------------------------------------------------------------------
 // Sample-data mode (local development only). On when BOTH hold:
 // the page is served from localhost / 127.0.0.1 / [::1], AND the URL
-// has ?demo=1 (or demo=empty / loading / error / flaky). Computed
+// has ?demo=1 (or demo=empty / loading / error / flaky / healthy). Computed
 // once here from the address bar only; storage, the hash and
 // postMessage cannot turn it on. When it is false nothing below
 // changes behavior: the plain names point at the real Firebase
@@ -2774,7 +3026,7 @@ const _SAMPLE_VARIANT = (() => {
   const h = location.hostname;
   if (h !== "localhost" && h !== "127.0.0.1" && h !== "[::1]") return null;
   const v = new URLSearchParams(location.search).get("demo");
-  return (v === "1" || v === "empty" || v === "loading" || v === "error" || v === "flaky") ? v : null;
+  return (v === "1" || v === "empty" || v === "loading" || v === "error" || v === "flaky" || v === "healthy") ? v : null;
 })();
 const SAMPLE_MODE = _SAMPLE_VARIANT !== null;
 // The await below lets DOMContentLoaded fire before the rest of this
@@ -2810,6 +3062,25 @@ const serverTimestamp = SAMPLE_MODE ? _sample.firestore.serverTimestamp : _fbSer
 const fetch = SAMPLE_MODE ? _sample.fetch : (...args) => globalThis.fetch(...args);
 // localStorage keys that sample mode keeps apart from the real ones.
 const _lsKey = (key) => SAMPLE_MODE ? _sample.storageKey(key) : key;
+
+// TV wall state (v0.14.176). Declared this early because applyTheme()
+// reads it at boot; the wall code itself is the "TV wall" section at
+// the end of this script. `on` = the address has ?wall=1 (wall wanted,
+// even while signed out); `active` = the wall is on screen.
+function _wallReadPref(name, allowed, fallback) {
+  try { const v = localStorage.getItem(_lsKey(`wt.wall.${name}`)); return allowed.includes(v) ? v : fallback; } catch { return fallback; }
+}
+const _wall = {
+  on: new URLSearchParams(location.search).get("wall") === "1",
+  active: false,
+  hadUser: false,
+  prefs: {
+    theme: _wallReadPref("theme", ["dark", "light"], "dark"),
+    hideNames: _wallReadPref("hideNames", ["1", "0"], "0") === "1",
+    textSize: _wallReadPref("textSize", ["normal", "large"], "normal"),
+    pageSeconds: Number(_wallReadPref("pageSeconds", ["10", "15", "30"], "15")),
+  },
+};
 
 const app = SAMPLE_MODE ? null : initializeApp(firebaseConfig);
 const auth = SAMPLE_MODE ? _sample.auth : getAuth(app);
@@ -2925,10 +3196,13 @@ const APPEARANCE_TEXT_SIZES = ["small", "medium", "large"];
 
 function applyTheme(theme) {
   if (!APPEARANCE_THEMES.includes(theme)) theme = "light";
-  if (theme === "light") {
+  // The TV wall has its own theme; the dashboard's choice still saves
+  // and returns when the wall closes (exitWall re-applies it).
+  const shown = _wall.on ? _wall.prefs.theme : theme;
+  if (shown === "light") {
     document.documentElement.removeAttribute("data-theme");
   } else {
-    document.documentElement.setAttribute("data-theme", theme);
+    document.documentElement.setAttribute("data-theme", shown);
   }
   // Update the sun/moon icon in the header toggle. Sun shown when
   // light is active = "click me to go dark"; moon shown when dark is
@@ -3454,6 +3728,7 @@ function srcReady(name) {
   if (!s) return;
   clearTimeout(s.slowTimer);
   s.status = "ready"; s.error = null; s.errorAt = null; s.slow = false; s.hadData = true;
+  _wallOnSource(name, true);
 }
 function srcError(name, err) {
   const s = _sources[name];
@@ -3472,6 +3747,7 @@ function srcRetry(name) {
   if (s && typeof s.retry === "function") s.retry();
 }
 function _srcChanged(s) {
+  _wallOnSource(s.name, false);
   if (typeof s.onChange !== "function") return;
   try { s.onChange(); } catch (e) { console.error("[watchtower] re-render after state change failed", e); }
 }
@@ -3917,6 +4193,9 @@ onAuthStateChanged(auth, async (user) => {
   if (!user) {
     state.user = null;
     state.profile = null;
+    // TV wall address: take the wall down (the address keeps ?wall=1)
+    // and say why on the sign-in card; signing in brings it back.
+    if (_wall.on) wallSignedOut();
     $("#signin").style.display = "flex";
     $("#app").hidden = true;
     return;
@@ -3969,7 +4248,8 @@ onAuthStateChanged(auth, async (user) => {
     // re-trigger -- and so the URL stays clean if the operator
     // bookmarks it.
     try {
-      const cleanUrl = window.location.origin + window.location.pathname + (SAMPLE_MODE ? `?demo=${_SAMPLE_VARIANT}` : "");
+      const cleanUrl = window.location.origin + window.location.pathname + (SAMPLE_MODE ? `?demo=${_SAMPLE_VARIANT}` : "")
+        + (_wall.on ? `${SAMPLE_MODE ? "&" : "?"}wall=1` : "");
       window.history.replaceState({}, '', cleanUrl);
     } catch {}
   }
@@ -3993,6 +4273,10 @@ onAuthStateChanged(auth, async (user) => {
   // already painted the initial UI; this is a "fresher value wins"
   // reconciliation step.
   loadUserAppearancePrefs(user.uid);
+  // ?wall=1 (bookmarked TV, or back from a sign-out): straight to the wall.
+  _wall.hadUser = true;
+  $("#signinWallNote").hidden = true;
+  if (_wall.on) enterWall({ fromClick: false });
 });
 
 // ============== /agents live subscription ==============
@@ -14166,6 +14450,677 @@ async function deleteAgentRow(pcId, hostname) {
     client,
     details: { action: "deleted" },
   });
+}
+
+// ═════════════════════════════════════════════════════════════════════
+// TV WALL (v0.14.176)
+// ═════════════════════════════════════════════════════════════════════
+//
+// A read-only, full-screen view of fleet health for an office TV. Open
+// it with the Stats tab's "TV wall" button or the address ?wall=1 (a TV
+// browser can bookmark that and lands on the wall after sign-in).
+// Everything on it is computed from the same helpers as the Stats tab,
+// the Endpoints table and the alert chip (statusOf, backupHealthOf,
+// computeEndpointAlerts, computeEndpointHealth), so the numbers agree.
+// Nothing here writes to the database: the only stored choices are the
+// wall options, in localStorage under wt.wall.*.
+//
+// Never healthy when blind: while the endpoint list loads the wall says
+// "Loading"; when a listener fails, live updates stop or the browser is
+// offline, a bar says "Not live" and the big number becomes "Status
+// unknown". Failed listeners are re-attached every 30 seconds because
+// nobody is there to press Reconnect.
+const WALL_SOURCES = ["agents", "activity"];
+const WALL_RETRY_MS = 30000;
+const WALL_IDLE_MS = 5000;
+const WALL_SHIFT_MS = 10 * 60000;
+const WALL_TILE_MIN_EM = 11;        // client tiles: readable minimum width
+const WALL_RELOAD_HOUR = 4;         // daily reload, local time
+
+let _wallRenderQueued = false;
+let _wallSummaryText = "";
+
+function _wallOnSource(name, gotData) {
+  if (!WALL_SOURCES.includes(name)) return;
+  if (gotData) _wall.lastData = Date.now();
+  wallScheduleRender();
+}
+
+function wallScheduleRender() {
+  if (!_wall.active || _wallRenderQueued) return;
+  _wallRenderQueued = true;
+  // After the caller has stored its snapshot (srcReady runs first).
+  setTimeout(() => { _wallRenderQueued = false; wallRender(); }, 0);
+}
+
+function _wallSavePref(name, value) {
+  _wall.prefs[name] = value;
+  const stored = typeof value === "boolean" ? (value ? "1" : "0") : String(value);
+  try { localStorage.setItem(_lsKey(`wt.wall.${name}`), stored); } catch {}
+}
+
+function _wallTime(ms) {
+  return new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", hour12: true });
+}
+
+// "3 days", "5 hours", "20 minutes": how long a problem has lasted.
+function _wallSpan(ms) {
+  if (!Number.isFinite(ms) || ms < 0) return "";
+  const mins = Math.floor(ms / 60000);
+  if (mins < 1) return "Just now";
+  if (mins < 60) return `${mins} minute${mins === 1 ? "" : "s"}`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 48) return `${hrs} hour${hrs === 1 ? "" : "s"}`;
+  const days = Math.floor(hrs / 24);
+  return `${days} days`;
+}
+
+// The problem behind one endpoint's alert, in a few plain words, using
+// the same tests computeEndpointAlerts() applies to put it in the alert
+// list. rank orders the Needs attention list: 0 Dead, 1 critical,
+// 2 backup, 3 Stale, 4 warning, 5 Old report (set in wallModel).
+function _wallProblem(a, st, kind) {
+  const wsbMuted = a.monitorWsb === false, omsaMuted = a.monitorOmsa === false, diskMuted = a.monitorDisk === false;
+  const bh = wsbMuted ? null : backupHealthOf(a);
+  const oh = omsaMuted ? null : omsaHealthOf(a);
+  const ah = adminHealthOf(a);
+  const bda = wsbMuted ? null : backupDiskAgeHealthOf(a);
+  const pct = a.cDriveFreePct, gb = a.cDriveFreeGB;
+  const diskCrit = !diskMuted && ((pct != null && pct < 5) || (gb != null && gb < 5));
+  const diskWarn = !diskMuted && ((pct != null && pct < 10) || (gb != null && gb < 10));
+  const diskText = pct != null ? `C: drive ${pct}% free` : `C: drive ${gb} GB free`;
+  const lastMs = toMs(a.lastCheckin || a.installedAt);
+  const backupSince = bh ? toMs(a.report.wsb.lastSuccessfulBackup) : null;
+  const backupText = bh ? (/no backup on record/i.test(bh.label) ? "No backup on record" : bh.kind === "bad" ? "No recent backup" : "Backup failing") : "";
+  const omsaSince = toMs(a.omsaFirstWarnAt);
+  const r = (rank, word, problem, since) => ({ rank, word, problem, since: since == null ? null : since, kind });
+  if (kind === "bad") {
+    if (st.kind === "bad") return r(0, "Dead", "No check-in", lastMs);
+    if (oh && oh.kind === "bad") return r(1, "Critical", "Storage critical (OMSA)", omsaSince);
+    if (ah === "bad") return r(1, "Critical", "Risky admin group member", null);
+    if (diskCrit) return r(1, "Critical", diskText, null);
+    if (bh && bh.kind === "bad") return r(2, "Critical", backupText, backupSince);
+    return r(1, "Critical", "Critical alert", null);
+  }
+  if (bh && bh.kind === "warn") return r(2, "Warning", backupText, backupSince);
+  if (st.kind === "warn") return r(3, "Stale", "No check-in", lastMs);
+  if (oh && oh.kind === "warn") return r(4, "Warning", "Storage warning (OMSA)", omsaSince);
+  if (ah === "warn") return r(4, "Warning", "Admin group warning", null);
+  if (bda === "warn") return r(4, "Warning", "Backup disk past replacement age", null);
+  if (diskWarn) return r(4, "Warning", diskText, null);
+  return r(4, "Warning", "Warning", null);
+}
+
+// Everything the wall shows, from state.agents / state.activity.
+function wallModel() {
+  const now = Date.now();
+  // Stats tab definition: every endpoint that is not decommissioned.
+  const active = (state.agents || []).filter(a => !a.decommissioned);
+  const counts = { total: active.length, ok: 0, warn: 0, bad: 0, disabled: 0, muted: 0, backup: 0 };
+  for (const a of active) {
+    const k = statusOf(a).kind;
+    if (k in counts) counts[k]++;
+    // Stats tab "Backup status": failing recently + no recent backup.
+    if (a.monitorWsb !== false) {
+      const f = backupHealthOf(a);
+      if (f && (f.kind === "warn" || f.kind === "bad")) counts.backup++;
+    }
+  }
+  // Alert chip definition (snoozed, retired and decommissioned left out).
+  const alerts = computeEndpointAlerts();
+  counts.crit = alerts.crit;
+  counts.warnAlerts = alerts.warn;
+  const critIds = new Set(alerts.critHosts.map(h => h.id));
+  const warnIds = new Set(alerts.warnHosts.map(h => h.id));
+
+  const rows = [];
+  const byId = new Map();
+  let snoozed = 0;
+  for (const a of active) {
+    const st = statusOf(a);
+    const snz = a.alertsSnoozeUntil ? toMs(a.alertsSnoozeUntil) : null;
+    if (snz && snz > now) { snoozed++; continue; }
+    if (st.kind === "disabled") continue;
+    let p = null;
+    if (critIds.has(a.id)) p = _wallProblem(a, st, "bad");
+    else if (warnIds.has(a.id)) p = _wallProblem(a, st, "warn");
+    else if (a.lifecycle !== "retired") {
+      // Old report: the Endpoints table's warning for an agent that
+      // checks in but whose checks stopped returning new data.
+      const old = computeEndpointHealth(a).issues.find(i => i.label === "Old report");
+      if (old) p = { rank: 5, word: "Old report", problem: "Old report", since: toMs(a.reportCollectedAt), kind: "warn" };
+    }
+    if (!p) continue;
+    const row = { ...p, id: a.id, host: a.hostname || a.id, client: a.client || "Unassigned" };
+    rows.push(row);
+    byId.set(a.id, row);
+  }
+  // Worst first; within a group critical before warning, then the
+  // longest-running problem first.
+  rows.sort((x, y) => (x.rank - y.rank)
+    || ((x.kind === "bad" ? 0 : 1) - (y.kind === "bad" ? 0 : 1))
+    || ((x.since == null ? Infinity : x.since) - (y.since == null ? Infinity : y.since))
+    || x.host.localeCompare(y.host));
+
+  const groups = new Map();
+  for (const a of active) {
+    const name = a.client || "Unassigned";
+    if (!groups.has(name)) groups.set(name, { name, n: 0, kind: "ok" });
+    const g = groups.get(name);
+    g.n++;
+    const row = byId.get(a.id);
+    if (row && (row.kind === "bad" || g.kind === "ok")) g.kind = row.kind === "bad" ? "bad" : (g.kind === "bad" ? "bad" : "warn");
+  }
+  const sev = { bad: 0, warn: 1, ok: 2 };
+  const clients = Array.from(groups.values()).sort((x, y) => (sev[x.kind] - sev[y.kind]) || x.name.localeCompare(y.name));
+
+  const activity = (state.activity || []).slice(0, 60);
+  // Short codes for "Hide client names": numbered alphabetically.
+  const names = new Set(clients.map(c => c.name));
+  for (const e of activity) {
+    if (e.client) names.add(e.client);
+    if (e.target && e.target.type === "client" && e.target.label) names.add(e.target.label);
+  }
+  const codes = new Map(Array.from(names).sort((x, y) => x.localeCompare(y)).map((n, i) => [n, `Client ${String(i + 1).padStart(2, "0")}`]));
+  return { counts, rows, snoozed, clients, activity, codes, now };
+}
+
+// Plain words for an activity event (never a hostname or client name;
+// those sit in their own column so "Hide client names" can swap them).
+const WALL_ACTIVITY_WORDS = {
+  host_first_seen: "First check-in",
+  ip_change: "External IP address changed",
+  omsa_warning: "Storage warning (OMSA)",
+  omsa_cleared: "Storage warning cleared",
+  wsb_failure: "Backup failed",
+  backup_disk_aged: "Backup disk past replacement age",
+  host_reassigned: "Moved to another client",
+  client_added: "Client added",
+  client_deleted: "Client deleted",
+  client_renamed: "Client renamed",
+  client_help_desk_url_set: "Help desk link set",
+  token_generated: "Install token created",
+  token_revoked: "Install token revoked",
+  agent_decommissioned: "Decommissioned",
+  agent_uninstalled: "Agent uninstalled",
+  agent_reactivated: "Checked in again after decommission",
+  alerts_snoozed: "Alerts snoozed",
+  alerts_unsnoozed: "Snooze cleared",
+  endpoint_snooze_cleared: "Snooze cleared",
+  monitoring_disabled: "Monitoring turned off",
+  monitoring_enabled: "Monitoring turned back on",
+  marked_false_positive: "Alert marked as a false positive",
+  update_applied: "Agent updated",
+  force_update_requested: "Agent update requested",
+  force_update_applied: "Agent update finished",
+};
+function _wallActivityWords(e) {
+  const w = WALL_ACTIVITY_WORDS[e.type];
+  if (w) return w;
+  const t = String(e.type || "Event").replace(/_/g, " ");
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+function _wallCountsHtml(m, mode) {
+  const tiles = [
+    { key: "total", label: "Endpoints", ico: "server" },
+    { key: "ok", label: "Healthy", ico: "shield-check" },
+    { key: "warn", label: "Stale", ico: "triangle-alert", tone: "warn" },
+    { key: "bad", label: "Dead", ico: "x", tone: "bad" },
+    { key: "backup", label: "Backup problems", ico: "database-x", tone: "bad" },
+    { key: "crit", label: "Critical alerts", ico: "circle-x", tone: "bad" },
+    { key: "warnAlerts", label: "Warnings", ico: "triangle-alert", tone: "warn" },
+    { key: "disabled", label: "Monitoring off", ico: "minus" },
+  ];
+  return tiles.map(t => {
+    const lbl = `<span class="wall-count-lbl">${icon(t.ico, { size: 16 })}<span>${esc(t.label)}</span></span>`;
+    if (mode !== "data") {
+      return `<li class="wall-count"><span class="wall-count-val is-text">${mode === "loading" ? "Loading" : "Unknown"}</span>${lbl}</li>`;
+    }
+    const v = m.counts[t.key] || 0;
+    const tone = v > 0 && t.tone ? ` data-tone="${t.tone}"` : "";
+    return `<li class="wall-count${v === 0 ? " is-zero" : ""}"${tone}><span class="wall-count-val">${v}</span>${lbl}</li>`;
+  }).join("");
+}
+
+// Fill a list with as many rows as fit and return the page shown. The
+// first row is drawn alone to measure; rows have a fixed height in CSS.
+function _wallFillRows(listEl, items, rowHtml, pageIdx) {
+  if (!items.length) { listEl.innerHTML = ""; return { page: 0, pages: 1 }; }
+  listEl.innerHTML = rowHtml(items[0]);
+  const rowH = listEl.firstElementChild.getBoundingClientRect().height;
+  const gap = parseFloat(getComputedStyle(listEl).rowGap) || 0;
+  const per = Math.max(1, Math.floor((listEl.clientHeight + gap) / (rowH + gap)));
+  const pages = Math.max(1, Math.ceil(items.length / per));
+  const page = pageIdx % pages;
+  listEl.innerHTML = items.slice(page * per, page * per + per).map(rowHtml).join("");
+  return { page, pages };
+}
+
+function _wallFillTiles(grid, items, tileHtml, pageIdx) {
+  grid.style.gridTemplateColumns = "";
+  if (!items.length) { grid.innerHTML = ""; return { page: 0, pages: 1 }; }
+  grid.innerHTML = tileHtml(items[0]);
+  const cs = getComputedStyle(grid);
+  const tileH = grid.firstElementChild.getBoundingClientRect().height;
+  const gap = parseFloat(cs.rowGap) || 0;
+  const minW = WALL_TILE_MIN_EM * (parseFloat(cs.fontSize) || 16);
+  const maxCols = Math.max(1, Math.floor((grid.clientWidth + gap) / (minW + gap)));
+  const maxRows = Math.max(1, Math.floor((grid.clientHeight + gap) / (tileH + gap)));
+  const cap = maxCols * maxRows;
+  let cols, page = 0, pages = 1, list = items;
+  if (items.length <= cap) {
+    // Everything fits: spread the tiles over as few rows as possible.
+    const rowsNeeded = Math.ceil(items.length / maxCols);
+    cols = Math.ceil(items.length / rowsNeeded);
+  } else {
+    cols = maxCols;
+    pages = Math.ceil(items.length / cap);
+    page = pageIdx % pages;
+    list = items.slice(page * cap, page * cap + cap);
+  }
+  grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+  grid.innerHTML = list.map(tileHtml).join("");
+  // A short last row: its last tile takes the rest of the row.
+  const rem = list.length % cols;
+  if (rem && grid.lastElementChild) grid.lastElementChild.style.gridColumn = `span ${cols - rem + 1}`;
+  return { page, pages };
+}
+
+function wallRender() {
+  if (!_wall.active) return;
+  const hide = _wall.prefs.hideNames;
+  const agentsSrc = srcGet("agents");
+  const actSrc = srcGet("activity");
+  const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+  const failed = WALL_SOURCES.some(n => srcGet(n).status === "error");
+  const notLive = offline || failed;
+  const last = _wall.lastData ? `Last update ${_wallTime(_wall.lastData)}.` : "No data received yet.";
+
+  // Not-live bar and the live indicator.
+  const bar = document.getElementById("wallAlert");
+  const barText = notLive ? `${offline ? "No internet connection." : "Not live."} ${last} Reconnecting.` : "";
+  if (bar._text !== barText) {
+    bar._text = barText;
+    bar.innerHTML = barText ? `${icon("triangle-alert", { size: 24 })}<span>${esc(barText)}</span>` : "";
+    bar.hidden = !barText;
+  }
+  const live = document.getElementById("wallLive");
+  const loading = agentsSrc.status === "loading" && !agentsSrc.hadData;
+  live.classList.toggle("is-off", notLive);
+  live.innerHTML = notLive
+    ? `${icon("circle-help", { size: 20 })}<span>Not live</span>`
+    : loading ? `<span>Connecting</span>`
+    : `${icon("circle-check", { size: 20 })}<span>Live, updated ${esc(_wallTime(_wall.lastData || Date.now()))}</span>`;
+  _wallPaintClock();
+
+  // Which state the numbers are in.
+  const haveAgents = agentsSrc.hadData;
+  const mode = haveAgents ? "data" : (agentsSrc.status === "error" ? "unknown" : "loading");
+  const m = haveAgents ? wallModel() : null;
+  const focus = document.getElementById("wallFocus");
+  let sev, focusHtml, summary;
+  if (mode === "loading") {
+    sev = "none";
+    focusHtml = `<div class="wall-focus-msg"><span>Loading</span></div><div class="wall-focus-sub">Waiting for the endpoint list.</div>`;
+    summary = "Loading.";
+  } else if (mode === "unknown" || notLive) {
+    sev = "unknown";
+    focusHtml = `<div class="wall-focus-msg">${icon("circle-help", { size: 48 })}<span>Status unknown</span></div>
+      <div class="wall-focus-sub">${haveAgents ? "The numbers below are the last ones received." : "The endpoint list could not be loaded."}</div>`;
+    summary = "Status unknown. The wall is not live.";
+  } else if (m.counts.total === 0) {
+    sev = "none";
+    focusHtml = `<div class="wall-focus-msg">${icon("server", { size: 48 })}<span>No endpoints are reporting yet</span></div>`;
+    summary = "No endpoints are reporting yet.";
+  } else if (!m.rows.length) {
+    sev = "ok";
+    focusHtml = `<div class="wall-focus-msg">${icon("shield-check", { size: 48 })}<span>All endpoints healthy</span></div>
+      <div class="wall-focus-sub">${m.counts.total} endpoint${m.counts.total === 1 ? "" : "s"} checked in.</div>`;
+    summary = "All endpoints healthy.";
+  } else {
+    const nBad = m.rows.filter(r => r.kind === "bad").length;
+    const nWarn = m.rows.length - nBad;
+    sev = nBad ? "bad" : "warn";
+    const parts = [nBad ? `${nBad} critical` : "", nWarn ? `${nWarn} warning${nWarn === 1 ? "" : "s"}` : ""].filter(Boolean).join(", ");
+    focusHtml = `<div class="wall-focus-num">${icon(nBad ? "circle-x" : "triangle-alert", { size: 48 })}<span>${m.rows.length}</span></div>
+      <div class="wall-focus-words">need${m.rows.length === 1 ? "s" : ""} attention</div>
+      <div class="wall-focus-sub">${esc(parts)}</div>`;
+    summary = `${m.rows.length} endpoint${m.rows.length === 1 ? " needs" : "s need"} attention: ${parts}.`;
+  }
+  if (focus._html !== focusHtml) { focus.innerHTML = focusHtml; focus._html = focusHtml; }
+  focus.dataset.sev = sev;
+  if (summary !== _wallSummaryText) { _wallSummaryText = summary; document.getElementById("wallSummary").textContent = summary; }
+
+  document.getElementById("wallCounts").innerHTML = _wallCountsHtml(m, mode);
+
+  // Needs attention.
+  const list = document.getElementById("wallAttnList");
+  const foot = document.getElementById("wallAttnFoot");
+  const attnPage = document.getElementById("wallAttnPage");
+  const clientName = (n) => hide ? (m.codes.get(n) || "Client") : n;
+  if (!m) {
+    foot.hidden = true;
+    list.innerHTML = `<li class="wall-msg">${mode === "loading" ? "Loading" : "Could not load the endpoint list."}</li>`;
+    attnPage.textContent = "";
+  } else {
+    const footBits = [];
+    if (m.snoozed) footBits.push(`${m.snoozed} snoozed`);
+    if (m.counts.disabled) footBits.push(`${m.counts.disabled} with monitoring off`);
+    foot.textContent = footBits.join(", ");
+    foot.hidden = !footBits.length;
+    if (!m.rows.length) {
+      list.innerHTML = `<li class="wall-msg">${m.counts.total ? "Nothing needs attention." : "No endpoints yet."}</li>`;
+      attnPage.textContent = "";
+    } else {
+      const rowHtml = (r) => `<li class="wall-attn-row" data-kind="${r.kind}">
+        ${icon(r.kind === "bad" ? "x" : "triangle-alert", { size: 20, title: r.kind === "bad" ? "Critical" : "Warning" })}
+        <span class="wall-cell wall-host">${esc(hide ? r.word : r.host)}</span>
+        <span class="wall-cell wall-soft">${esc(clientName(r.client))}</span>
+        <span class="wall-cell">${esc(r.problem)}</span>
+        <span class="wall-cell wall-dur">${r.since != null ? esc(_wallSpan(m.now - r.since)) : NO_VALUE}</span>
+      </li>`;
+      const pg = _wallFillRows(list, m.rows, rowHtml, _wall.page);
+      attnPage.textContent = pg.pages > 1 ? `Page ${pg.page + 1} of ${pg.pages}` : "";
+    }
+  }
+
+  // Clients grid.
+  const grid = document.getElementById("wallClientGrid");
+  const clientsPage = document.getElementById("wallClientsPage");
+  if (!m) {
+    grid.style.gridTemplateColumns = "";
+    grid.innerHTML = `<li class="wall-msg">${mode === "loading" ? "Loading" : "Could not load the endpoint list."}</li>`;
+    clientsPage.textContent = "";
+  } else if (!m.clients.length) {
+    grid.style.gridTemplateColumns = "";
+    grid.innerHTML = `<li class="wall-msg">No clients have endpoints yet.</li>`;
+    clientsPage.textContent = "";
+  } else {
+    const stateWord = { bad: "Critical", warn: "Warning", ok: "Healthy" };
+    const stateIco = { bad: "x", warn: "triangle-alert", ok: "shield-check" };
+    const unknownNow = notLive;
+    const tileHtml = (c) => `<li class="wall-tile" data-kind="${unknownNow ? "" : c.kind}">
+      <span class="wall-cell wall-tile-name">${esc(clientName(c.name))}</span>
+      <span class="wall-tile-meta wall-cell"><span>${c.n} endpoint${c.n === 1 ? "" : "s"}</span><span aria-hidden="true">&middot;</span>
+        <span class="wall-tile-state">${unknownNow ? `${icon("circle-help", { size: 16 })}Unknown` : `${icon(stateIco[c.kind], { size: 16 })}${stateWord[c.kind]}`}</span></span>
+    </li>`;
+    const pg = _wallFillTiles(grid, m.clients, tileHtml, _wall.page);
+    clientsPage.textContent = pg.pages > 1 ? `Page ${pg.page + 1} of ${pg.pages}` : "";
+  }
+
+  // Recent activity: newest first, as many as fit.
+  const act = document.getElementById("wallActivity");
+  if (!actSrc.hadData) {
+    act.innerHTML = `<li class="wall-msg">${actSrc.status === "error" ? "Could not load activity." : "Loading"}</li>`;
+  } else if (!m || !m.activity.length) {
+    act.innerHTML = `<li class="wall-msg">No activity yet.</li>`;
+  } else {
+    const today = new Date().toDateString();
+    const actHtml = (e) => {
+      const ms = toMs(e.ts);
+      const when = ms === null ? NO_VALUE_TEXT
+        : new Date(ms).toDateString() === today ? _wallTime(ms)
+        : new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+      const t = e.target || {};
+      let subject = "";
+      if (t.type === "host") subject = hide ? "Endpoint" : (t.label || t.id || "");
+      else if (t.type === "client") subject = clientName(t.label || "");
+      else if (e.client) subject = clientName(e.client);
+      return `<li class="wall-act-row">
+        <span class="wall-cell wall-soft">${esc(when)}</span>
+        <span class="wall-cell wall-host">${subject ? esc(subject) : NO_VALUE}</span>
+        <span class="wall-cell">${esc(_wallActivityWords(e))}</span>
+      </li>`;
+    };
+    _wallFillRows(act, m.activity, actHtml, 0);
+  }
+}
+
+function _wallPaintClock() {
+  const now = new Date();
+  const c = document.getElementById("wallClock");
+  const d = document.getElementById("wallDate");
+  const t = _wallTime(now.getTime());
+  if (c.textContent !== t) c.textContent = t;
+  const ds = now.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
+  if (d.textContent !== ds) d.textContent = ds;
+}
+
+// Every minute on the minute: clock, "how long" times, daily reload.
+function _wallMinuteTick() {
+  const now = new Date();
+  // About 4:00 AM, once a day: reload so a wall left running picks up
+  // new releases. The address keeps ?wall=1. Skipped in the first hour
+  // after a load so a reload at 4:00 cannot loop.
+  if (now.getHours() === WALL_RELOAD_HOUR && now.getMinutes() < 30 && Date.now() - _wall.loadedAt > 3600000) {
+    location.reload();
+    return;
+  }
+  wallRender();
+  _wall.timers.minute = setTimeout(_wallMinuteTick, 60000 - (Date.now() % 60000) + 50);
+}
+
+function _wallPageTick() {
+  _wall.page++;
+  wallRender();
+}
+function _wallStartPaging() {
+  clearInterval(_wall.timers.page);
+  _wall.timers.page = setInterval(_wallPageTick, _wall.prefs.pageSeconds * 1000);
+}
+
+// Re-attach any wall listener that failed; nobody is there to click.
+function _wallRetry() {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+  for (const n of WALL_SOURCES) if (srcGet(n).status === "error") srcRetry(n);
+}
+
+// Burn-in care: move the whole layout by up to 4 px.
+function _wallShift() {
+  const root = document.getElementById("wall");
+  const r = () => Math.round(Math.random() * 8 - 4);
+  root.style.setProperty("--wall-dx", `${r()}px`);
+  root.style.setProperty("--wall-dy", `${r()}px`);
+  wallRender();
+}
+
+async function _wallWakeLock() {
+  try {
+    if (!_wall.active || document.visibilityState !== "visible" || !("wakeLock" in navigator)) return;
+    if (_wall.wakeLock && !_wall.wakeLock.released) return;
+    _wall.wakeLock = await navigator.wakeLock.request("screen");
+  } catch { /* not allowed or not supported: the TV's own settings apply */ }
+}
+
+function _wallShowControls() {
+  const root = document.getElementById("wall");
+  const ctl = document.getElementById("wallControls");
+  root.classList.remove("idle");
+  ctl.classList.remove("is-hidden");
+  clearTimeout(_wall.timers.idle);
+  _wall.timers.idle = setTimeout(() => {
+    if (ctl.contains(document.activeElement)) document.getElementById("wallMain").focus({ preventScroll: true });
+    ctl.classList.add("is-hidden");
+    root.classList.add("idle");
+  }, WALL_IDLE_MS);
+}
+
+function _wallPaintOptions() {
+  const p = _wall.prefs;
+  document.querySelectorAll("[data-wall-theme]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.wallTheme === p.theme)));
+  document.querySelectorAll("[data-wall-size]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.wallSize === p.textSize)));
+  document.getElementById("wallHideNames").checked = p.hideNames;
+  document.getElementById("wallPageSecs").value = String(p.pageSeconds);
+  const root = document.getElementById("wall");
+  if (p.textSize === "large") root.dataset.size = "large"; else delete root.dataset.size;
+  const fsBtn = document.getElementById("wallFullscreenBtn");
+  fsBtn.hidden = !document.fullscreenEnabled || !!document.fullscreenElement;
+}
+
+function enterWall({ fromClick } = {}) {
+  _wall.on = true;
+  if (fromClick) {
+    // Fullscreen needs the click itself; fine if the browser refuses.
+    try { const p = document.documentElement.requestFullscreen && document.documentElement.requestFullscreen(); if (p && p.catch) p.catch(() => {}); } catch {}
+  }
+  const u = new URL(location.href);
+  if (u.searchParams.get("wall") !== "1") { u.searchParams.set("wall", "1"); history.replaceState(history.state, "", u); }
+  if (_wall.active) { wallRender(); return; }
+  if (!state.user) return;
+  // Close anything open on the dashboard: the wall has no drawer or modal.
+  try { closeDrawer(); } catch {}
+  try { if ($("#modal").classList.contains("show")) closeModal(); } catch {}
+  try { _closeBadgePopover(); } catch {}
+  try { hideTip(); } catch {}
+  _wall.active = true;
+  _wall.page = 0;
+  _wall.loadedAt = _wall.loadedAt || Date.now();
+  _wall.timers = {};
+  _wall.ac = new AbortController();
+  const sig = { signal: _wall.ac.signal };
+  applyTheme(localStorage.getItem("wt.theme") || "light");
+  document.documentElement.classList.add("wall-on");
+  document.body.classList.add("wall-on");
+  $("#app").hidden = true;
+  const root = document.getElementById("wall");
+  root.hidden = false;
+  document.getElementById("wallSampleNote").hidden = !SAMPLE_MODE;
+  _wallPaintOptions();
+  if (!_wall.lastData && WALL_SOURCES.some(n => srcGet(n).hadData)) _wall.lastData = Date.now();
+
+  _wall.timers.retry = setInterval(_wallRetry, WALL_RETRY_MS);
+  _wall.timers.shift = setInterval(_wallShift, WALL_SHIFT_MS);
+  _wall.timers.minute = setTimeout(_wallMinuteTick, 60000 - (Date.now() % 60000) + 50);
+  _wallStartPaging();
+
+  // Escape leaves the wall (a visible tooltip closes first, as elsewhere).
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      if (_tip.el && !_tip.el.hidden) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      exitWall();
+      return;
+    }
+    _wallShowControls();
+  }, { capture: true, signal: _wall.ac.signal });
+  root.addEventListener("pointermove", _wallShowControls, sig);
+  root.addEventListener("pointerdown", _wallShowControls, sig);
+  window.addEventListener("online", () => { _wallRetry(); wallRender(); }, sig);
+  window.addEventListener("offline", wallRender, sig);
+  document.addEventListener("visibilitychange", () => { _wallWakeLock(); if (document.visibilityState === "visible") wallRender(); }, sig);
+  document.addEventListener("fullscreenchange", () => {
+    // Escape in full screen is taken by the browser to leave full
+    // screen; treat that as leaving the wall too.
+    if (document.fullscreenElement) _wall.wentFullscreen = true;
+    else if (_wall.wentFullscreen) { _wall.wentFullscreen = false; exitWall({ fromFullscreen: true }); return; }
+    _wallPaintOptions();
+  }, sig);
+  let resizeQueued = false;
+  _wall.ro = new ResizeObserver(() => {
+    if (resizeQueued) return;
+    resizeQueued = true;
+    setTimeout(() => { resizeQueued = false; wallRender(); }, 100);
+  });
+  _wall.ro.observe(root);
+
+  _wallWakeLock();
+  wallRender();
+  _wallShowControls();
+  document.getElementById("wallMain").focus({ preventScroll: true });
+}
+
+// Take the wall off screen and stop all of its timers and listeners.
+function _wallTeardown() {
+  if (!_wall.active) return;
+  _wall.active = false;
+  for (const k of Object.keys(_wall.timers || {})) { clearTimeout(_wall.timers[k]); clearInterval(_wall.timers[k]); }
+  _wall.timers = {};
+  if (_wall.ac) _wall.ac.abort();
+  _wall.ac = null;
+  if (_wall.ro) _wall.ro.disconnect();
+  _wall.ro = null;
+  if (_wall.wakeLock) { _wall.wakeLock.release().catch(() => {}); _wall.wakeLock = null; }
+  const root = document.getElementById("wall");
+  root.hidden = true;
+  root.classList.remove("idle");
+  // Drop the rendered rows so nothing builds up between visits.
+  ["wallFocus", "wallCounts", "wallAttnList", "wallClientGrid", "wallActivity"].forEach(id => {
+    const el = document.getElementById(id);
+    el.innerHTML = "";
+    el._html = undefined;
+  });
+  document.getElementById("wallAlert")._text = undefined;
+  document.getElementById("wallControls").classList.add("is-hidden");
+  document.documentElement.classList.remove("wall-on");
+  document.body.classList.remove("wall-on");
+}
+
+function exitWall({ fromFullscreen } = {}) {
+  _wallTeardown();
+  _wall.on = false;
+  if (!fromFullscreen && document.fullscreenElement) {
+    _wall.wentFullscreen = false;
+    try { const p = document.exitFullscreen(); if (p && p.catch) p.catch(() => {}); } catch {}
+  }
+  const u = new URL(location.href);
+  u.searchParams.delete("wall");
+  history.replaceState(history.state, "", u);
+  applyTheme(localStorage.getItem("wt.theme") || "light");
+  $("#app").hidden = !state.user;
+  activateTab("stats");
+  const btn = document.getElementById("wallOpenBtn");
+  if (btn) btn.focus({ preventScroll: true });
+}
+
+// Signed out (or the sign-in expired) while the wall is wanted: show the
+// sign-in card with the reason; signing in brings the wall back.
+function wallSignedOut() {
+  _wallTeardown();
+  const note = document.getElementById("signinWallNote");
+  note.textContent = _wall.hadUser ? "Signed out. Sign in again to resume." : "Sign in to show the TV wall.";
+  note.hidden = false;
+}
+
+// Controls.
+document.getElementById("wallOpenBtn").addEventListener("click", () => enterWall({ fromClick: true }));
+document.getElementById("wallExitBtn").addEventListener("click", () => exitWall());
+document.getElementById("wallFullscreenBtn").addEventListener("click", () => {
+  try { const p = document.documentElement.requestFullscreen(); if (p && p.catch) p.catch(() => {}); } catch {}
+});
+document.querySelectorAll("[data-wall-theme]").forEach(b => b.addEventListener("click", () => {
+  _wallSavePref("theme", b.dataset.wallTheme);
+  applyTheme(localStorage.getItem("wt.theme") || "light");
+  _wallPaintOptions();
+}));
+document.querySelectorAll("[data-wall-size]").forEach(b => b.addEventListener("click", () => {
+  _wallSavePref("textSize", b.dataset.wallSize);
+  _wallPaintOptions();
+  wallRender();
+}));
+document.getElementById("wallHideNames").addEventListener("change", (e) => {
+  _wallSavePref("hideNames", e.target.checked);
+  wallRender();
+});
+document.getElementById("wallPageSecs").addEventListener("change", (e) => {
+  _wallSavePref("pageSeconds", Number(e.target.value) || 15);
+  if (_wall.active) _wallStartPaging();
+});
+_wall.loadedAt = Date.now();
+
+// Sample mode only: a console handle to step the wall's timers in tests
+// instead of waiting for them.
+if (SAMPLE_MODE) {
+  window.__wtWall = {
+    nextPage: () => _wallPageTick(),
+    retryNow: () => _wallRetry(),
+    shiftNow: () => _wallShift(),
+    model: () => {
+      const m = wallModel();
+      return { counts: m.counts, snoozed: m.snoozed, rows: m.rows.map(r => ({ host: r.host, client: r.client, rank: r.rank, word: r.word, problem: r.problem, kind: r.kind })), clients: m.clients };
+    },
+  };
 }
 </script>
 

@@ -228,13 +228,21 @@ opens the whole dashboard with made-up clients and machines.
   listeners fail with a permission-denied error; since v0.14.171 only the
   first attach fails, so "Try again" succeeds), `?demo=flaky` (v0.14.171:
   data loads, then those listeners drop after 4 seconds, so "Reconnect"
-  can be tested).
+  can be tested), `?demo=healthy` (v0.14.176: only six endpoints with
+  nothing wrong, for the TV wall's "All endpoints healthy" state). Add
+  `&wall=1` to any of them to open the TV wall.
 - **Write failures**: in the browser console,
   `window.__wtSample.failNextWrites(n, code)` (v0.14.171) makes the next
   `n` writes fail with the given Firestore error code (default
   `unavailable`).
+- **Test handles** (v0.14.176): `__wtSample.writeCount()` counts every
+  write attempt (the TV wall must leave it at 0);
+  `__wtSample.docs("agents")` returns the fixture documents for counting
+  by hand; `__wtWall.nextPage()`, `.retryNow()`, `.shiftNow()` and
+  `.model()` step the wall's timers instead of waiting for them.
 - **Storage**: theme and text size are shared with the real dashboard;
-  column choices are stored under `wt.sample.endpointColumns`.
+  column choices are stored under `wt.sample.endpointColumns`, wall
+  options under `wt.sample.wall.*`.
 - **Timestamp shape**: documents the worker writes (`agents/{id}`, their
   `history`, and worker-logged `activity`) go through `workerShape()`,
   which turns ISO-time strings into Timestamp objects, the way the
@@ -248,6 +256,39 @@ opens the whole dashboard with made-up clients and machines.
 - **New UI states get a fixture**: when a change adds a badge, banner or
   empty state, add an endpoint spec (or edit one) in `sample-data.js` so
   it can be checked in both themes and at phone width before it ships.
+
+## TV wall (v0.14.176)
+
+A read-only wall board for the office TV, read from 3 to 5 metres.
+Opened from the Stats tab or with `?wall=1` (which survives sign-in and
+works with `?demo=`). Design decisions:
+
+- **Same numbers as the rest of the dashboard.** The wall calls
+  `statusOf()`, `backupHealthOf()`, `computeEndpointAlerts()` and
+  `computeEndpointHealth()`; it has no status rules of its own. Endpoints
+  = not decommissioned (Stats tab); Backup problems = the Stats tab's
+  backup status card; Critical alerts and Warnings = the alert chip. The
+  Needs attention list is the alert chip's endpoints plus Old report,
+  minus snoozed endpoints and those with monitoring off (counted on a
+  line underneath); the big number is that list's length.
+- **Never healthy when blind.** Loading shows "Loading"; a failed or
+  dropped listener, or the browser going offline, shows the "Not live"
+  bar and "Status unknown". Failed wall listeners (agents, activity) are
+  re-attached every 30 seconds with the existing retry functions.
+- **Fits any 16:9 screen without scrolling.** Every size is in em of one
+  unit, `clamp(10px, min(1vw, 1.7778vh), 64px)` (about 19px at 1080p,
+  the smallest text); portrait screens get one column. Lists measure
+  how many rows fit and page through the rest every 10/15/30 seconds.
+- **Unattended.** Screen Wake Lock while shown, a reload at about
+  4:00 AM local time, a few pixels of layout shift every 10 minutes for
+  burn-in, and every timer and listener cleared on exit.
+- **Calm look.** Dark by default (a white page glares on a TV), its own
+  theme setting separate from the dashboard's, no gradients, glow or
+  decorative motion; colour only on problem counts and always with an
+  icon and a word. Options live in localStorage under `wt.wall.*`.
+- **Signed out**: the wall steps aside for the normal sign-in card,
+  which then says "Signed out. Sign in again to resume." Signing in
+  brings the wall back.
 
 ## Open questions (deferred)
 

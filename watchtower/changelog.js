@@ -9,6 +9,11 @@
 // fixes). Patch-level no-op bumps don't need entries -- only stuff a
 // human reader would want to know about.
 export const CHANGELOG = [
+  { version: "0.14.176", date: "2026-12-10", changes: [
+    "A wall display for the office so the team can see fleet health at a glance without opening the dashboard. Open it with the TV wall button on the Stats tab, or bookmark the dashboard address with ?wall=1 on the TV. It shows how many endpoints need attention, the main counts, a worst-first list, every client's status and recent activity, all large enough to read from across the room.",
+    "The wall is read only and never pretends things are fine: while data loads it says Loading, and if the connection drops it says Not live, shows Status unknown and reconnects by itself every 30 seconds.",
+    "Wall options: a dark or light theme of its own, larger text, how often pages turn, and Hide client names for screens that visitors can see.",
+  ]},
   { version: "0.14.175", date: "2026-12-10", changes: [
     "One name for each thing. A monitored computer or server is now always an endpoint (the screens mixed endpoint, host, machine, PC and device). Agent means only the Watchtower software on it, host only a Hyper-V host, and device only a USB or storage device. The Clients table counts Endpoints, and the endpoints table names its first column Hostname.",
     "Snoozed and muted no longer mean the same thing in different places. Anything that ends on its own is a snooze: the Settings row is now Snooze tab icon alerts (it only quiets the browser tab icon), the badge menu snoozes all alerts for one endpoint, and each alert type can be snoozed for a set time or until cleared. Turning a check off for good is Monitoring off.",
