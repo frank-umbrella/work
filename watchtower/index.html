@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Watchtower &middot; Umbrella Automation</title>
 <meta name="description" content="Internal endpoint monitoring dashboard for Umbrella Automation client PCs.">
 <meta name="robots" content="noindex">
@@ -390,6 +390,11 @@
   /* top bar */
   header.bar { background: var(--surface); border-bottom: 1px solid var(--line); padding: 10px 20px; position: sticky; top: 0; z-index: 50; }
   header.bar .wrap { max-width: 1760px; margin: 0 auto; display: flex; align-items: center; gap: 16px; }
+  /* Narrow windows: the userbar drops under the wordmark instead of
+     overlapping it. Safe-area padding keeps the bar clear of a phone
+     notch when the page runs edge to edge (viewport-fit=cover). */
+  header.bar .wrap { flex-wrap: wrap; row-gap: 8px; }
+  header.bar { padding-top: max(10px, env(safe-area-inset-top, 0px)); padding-left: max(20px, env(safe-area-inset-left, 0px)); padding-right: max(20px, env(safe-area-inset-right, 0px)); }
   .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; color: var(--ink); text-decoration: none; cursor: pointer; border-radius: 8px; padding: 4px 6px; margin: -4px -6px; transition: background 0.12s; }
   .brand:hover { background: var(--surface-2); }
   .brand svg { width: 24px; height: 24px; }
@@ -665,6 +670,12 @@
     gap: 8px;
   }
   .stat-card.span-2 { grid-column: span 2; }
+  /* Below about two card widths the grid has one track, and span 2 would
+     add a phantom second column that pushes the page sideways. */
+  @media (max-width: 719.98px) {
+    .stat-card.span-2 { grid-column: auto; }
+    .stats-grid { grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); }
+  }
   .stat-card h4 {
     margin: 0;
     font-size: 12px;
@@ -780,7 +791,7 @@
      or shadow on the card itself (the parent .pair owns the shadow +
      radius). Width is fixed at 420px so the banner has a stable
      reference to stretch against. */
-  #signin .card { background: var(--surface); padding: 40px 36px; width: 420px; text-align: center; }
+  #signin .card { background: var(--surface); padding: 40px 36px; width: min(420px, calc(100vw - 32px)); text-align: center; }
   #signin svg.logo { width: 64px; height: 64px; }
   #signin h1 { font-size: 22px; margin: 14px 0 4px; }
   #signin p { color: var(--ink-soft); margin: 0 0 22px; font-size: 13.5px; }
@@ -791,7 +802,9 @@
   #signin .err[hidden] { display: none; }
   #signin .domain { margin-top: 22px; font-size: 12px; color: var(--ink-faint); }
   @media (max-width: 760px) {
-    #signin { gap: 0; }
+    #signin { gap: 0; padding: 16px; }
+    #signin .pair { max-width: 100%; }
+    #signin .card { padding: 32px 20px; }
     #signin .banner { display: none; }
   }
 
@@ -805,7 +818,9 @@
      -- not worth the layout fragility. */
   .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 14px 18px; }
   .filters input[type="search"], .filters select { padding: 7px 10px; border: 1px solid var(--control-line); border-radius: 7px; font-size: 13.5px; background: var(--surface); }
-  .filters input[type="search"] { width: 260px; }
+  .filters input[type="search"] { width: 260px; max-width: 100%; }
+  /* A long client name or status option must not widen the page. */
+  .filters select { max-width: 100%; min-width: 0; }
   .filters input:focus, .filters select:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: var(--accent); }
   .filters label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-faint); font-weight: 600; margin-right: 4px; }
   .filters .spacer { flex: 1; }
@@ -1604,7 +1619,8 @@
   .empty p { margin: 0 0 16px; font-size: 14px; }
 
   /* tabs */
-  .tabs { display: flex; gap: 4px; margin-bottom: 14px; border-bottom: 1px solid var(--line); }
+  .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 14px; border-bottom: 1px solid var(--line); }
+  .tabs-row { flex-wrap: wrap; row-gap: 8px; }
   .tab { background: none; border: none; padding: 10px 16px; font-size: 13.5px; font-weight: 600; color: var(--ink-faint); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
   .tab:hover { color: var(--ink); }
   .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
@@ -1614,7 +1630,7 @@
   table.clients th { text-align: left; padding: 10px 14px; font-size: 11px; text-transform: uppercase; color: var(--ink-faint); letter-spacing: 0.06em; font-weight: 700; border-bottom: 1px solid var(--line); background: var(--surface-2); }
   table.clients td { padding: 11px 14px; border-bottom: 1px solid var(--line); vertical-align: middle; }
   table.clients .name { font-weight: 600; color: var(--ink); }
-  table.clients .notes { font-size: 12.5px; color: var(--ink-soft); margin-top: 2px; }
+  table.clients .notes { font-size: 12.5px; color: var(--ink-soft); margin-top: 2px; overflow-wrap: anywhere; }
   table.clients .num { font-variant-numeric: tabular-nums; color: var(--ink-soft); }
   table.clients .actions { text-align: right; white-space: nowrap; }
   table.clients .actions .btn { margin-left: 4px; }
@@ -1779,100 +1795,137 @@
   html[data-theme="dark"] .pill-s1        { background: #3b0724; border-color: #be185d; color: #fecdd3; }
 
   @media (max-width: 760px) {
-    table.endpoints .col-client, table.endpoints .col-os, table.endpoints .col-intip, table.endpoints .col-products { display: none; }
     #drawer { width: 100vw; }
   }
 
-  /* iPhone-portrait: stack fleet rows as cards — each cell becomes a
-     labeled row so info stays readable without horizontal scrolling.
-     Triggered below 600px since iPhone 15/16 portrait is ~390 / 430px. */
-  @media (max-width: 600px) {
-    /* ------- Fleet table as cards ------- */
-    table.endpoints, table.endpoints thead, table.endpoints tbody, table.endpoints tr, table.endpoints td, table.endpoints th { display: block; }
-    table.endpoints thead { display: none; }
-    table.endpoints tr { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; margin: 0 12px 10px; }
-    table.endpoints tr:hover td { background: transparent; }
-    table.endpoints td { padding: 4px 0; border: 0; display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 13.5px; }
-    table.endpoints td::before {
-      content: attr(data-label);
-      font-size: 10.5px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--ink-faint);
-      flex: 0 0 auto;
-    }
-    /* Client row: turns into a full-width header band at the top of
-     * each card. Hides the redundant "CLIENT" pseudo-label (the value
-     * IS the label), uses negative margins to bleed to the card edges,
-     * and tints with the brand accent-soft so the eye lands on WHICH
-     * client this host belongs to before scanning the row's data. The
-     * Host row sits immediately below as the bigger identifier. */
-    table.endpoints td[data-label="Client"] {
-      display: block;
-      background: var(--accent-soft);
-      color: var(--accent-ink);
-      margin: -10px -12px 8px;
-      padding: 9px 14px;
-      border-radius: 9px 9px 0 0;            /* match card's --radius:10px, minus 1px border */
-      border-bottom: 1px solid var(--line);
-      font-size: 12.5px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-    }
-    table.endpoints td[data-label="Client"]::before { display: none; }
+  /* ---------------------------------------------------------------
+     Fit or stack (v0.14.170). A data table stays a table only while it
+     fits its panel. _fitOrStack() in the script measures the table
+     against its wrapper (ResizeObserver + after every render) and adds
+     .is-stacked when it would push the page sideways, or always under
+     640px. Stacked rows become cards: same DOM, CSS only. Cells carry
+     data-label (shown as the pair label) and data-card (layout role).
+     --------------------------------------------------------------- */
+  .card-sort { display: none; }
+  .is-stacked > .card-sort { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 2px 12px 12px; }
+  .card-sort label { font-size: 12.5px; color: var(--ink-faint); font-weight: 600; }
+  .card-sort select { padding: 6px 10px; border: 1px solid var(--control-line); border-radius: 7px; font-size: 13.5px; background: var(--surface); min-width: 0; max-width: 100%; }
+  .card-sort select:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: var(--accent); }
+  .is-stacked > table, .is-stacked > table > tbody { display: block; width: 100%; }
+  .is-stacked > table > thead { display: none; }
 
-    /* Host row gets prominent treatment as the card "title" */
-    table.endpoints td[data-label="Host"] { font-size: 16px; margin-bottom: 4px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
-    table.endpoints td[data-label="Host"]::before { display: none; }
-    table.endpoints td[data-label="Host"] .host { font-weight: 700; }
+  /* Laptop widths: compact table, then hidden low-priority columns. */
+  #endpointsWrap table.endpoints .is-shed { display: none; }
+  #endpointsWrap.is-compact table.endpoints th,
+  #endpointsWrap.is-compact table.endpoints td { padding-left: 8px; padding-right: 8px; }
+  #endpointsWrap.is-compact table.sortable th[data-sort] { padding-right: 18px; }
+  #endpointsWrap.is-compact table.sortable th[data-sort]::after { right: 5px; }
+  #endpointsWrap.is-compact table.endpoints .col-client { min-width: 110px; }
+  #endpointsWrap.is-compact table.endpoints .col-os { min-width: 96px; }
+  #endpointsWrap.is-compact table.endpoints .host-row { gap: 6px; }
+  .shed-note { background: none; border: 0; padding: 4px 2px; font: inherit; font-size: 12px; color: var(--ink-soft); text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
+  .shed-note:hover { color: var(--accent); }
+  .shed-note[hidden] { display: none; }
 
-    /* OS row on mobile: the inline Windows-flag icon was rendering
-       glued to the right side of the cell with a huge gap from the
-       "OS" label. flex-direction: row-reverse swaps the order so the
-       value-with-icon hugs the LEFT side immediately after the label,
-       matching how operators expect to read "OS: [icon] Server 2022".
-       Actually simpler: justify-content: flex-end keeps both label
-       and value tight together with a small gap and the icon glued
-       right next to its text. */
-    table.endpoints td[data-label="OS"] {
-      justify-content: flex-start;
-      gap: 8px;
-    }
-    table.endpoints td[data-label="OS"]::before {
-      margin-right: 4px;
-    }
-    /* Status / Backup / Remote cells can hold multiple badges or pills.
-     * Let them wrap to a second line on the value side when there isn't
-     * room for all of them on one row -- with .badge { white-space:
-     * nowrap } each individual badge keeps its text intact. */
-    table.endpoints td[data-label="Status"],
-    table.endpoints td[data-label="Backup"],
-    table.endpoints td[data-label="Remote"] {
-      flex-wrap: wrap;
-      justify-content: flex-start;
-      align-items: flex-start;
-      row-gap: 4px;
-    }
-    table.endpoints td[data-label="Status"]::before,
-    table.endpoints td[data-label="Backup"]::before,
-    table.endpoints td[data-label="Remote"]::before {
-      align-self: center;
-      margin-right: auto;   /* push label left, badges flow to the right */
-    }
-    /* Show ALL columns in card mode — col-* hides from the original
-       responsive rule don't apply here, but we re-show them explicitly. */
-    table.endpoints .col-client, table.endpoints .col-os, table.endpoints .col-intip, table.endpoints .col-products { display: flex; }
-    /* Hide rows with no useful info ("—") in card mode to keep cards tight */
-    table.endpoints td.client[data-label="OS"]:empty,
-    table.endpoints td.col-intip:has(.meta:only-child) { display: none; }
+  /* Endpoints card: host + type pill, client under it, status line,
+     then the other chosen columns as label/value pairs. */
+  #endpointsWrap.is-stacked table.endpoints tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 16px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    margin: 0 12px 10px;
+    cursor: pointer;
+  }
+  #endpointsWrap.is-stacked table.endpoints tr:hover { background: var(--surface-2); }
+  #endpointsWrap.is-stacked table.endpoints tr.selected { background: var(--accent-soft); border-color: var(--accent); }
+  /* Same faint tint the selected table row uses in dark mode; the full
+     accent-soft fill left the grey pair labels under 4.5:1. */
+  html[data-theme="dark"] #endpointsWrap.is-stacked table.endpoints tr.selected { background: rgba(94, 234, 212, 0.12); }
+  #endpointsWrap.is-stacked table.endpoints tr td { display: block; padding: 0; border: 0; min-width: 0; background: transparent; font-size: 13.5px; overflow-wrap: anywhere; }
+  #endpointsWrap.is-stacked table.endpoints td::before { content: attr(data-label); display: block; font-family: var(--sans); font-size: 11.5px; font-weight: 600; color: var(--ink-faint); margin-bottom: 2px; }
+  #endpointsWrap.is-stacked table.endpoints td[data-card="host"],
+  #endpointsWrap.is-stacked table.endpoints td[data-card="client"],
+  #endpointsWrap.is-stacked table.endpoints td[data-card="status"],
+  #endpointsWrap.is-stacked table.endpoints td[data-card-wide] { grid-column: 1 / -1; }
+  #endpointsWrap.is-stacked table.endpoints td[data-card="host"]::before,
+  #endpointsWrap.is-stacked table.endpoints td[data-card="client"]::before,
+  #endpointsWrap.is-stacked table.endpoints td[data-card="status"]::before { display: none; }
+  #endpointsWrap.is-stacked table.endpoints td[data-card="host"] { order: -3; font-size: 15px; }
+  #endpointsWrap.is-stacked table.endpoints td[data-card="host"] .host-row { display: flex; min-width: 0; }
+  #endpointsWrap.is-stacked table.endpoints td[data-card="host"] .host { font-weight: 700; min-width: 0; }
+  #endpointsWrap.is-stacked table.endpoints td[data-card="client"] { order: -2; margin-top: -8px; color: var(--ink-soft); font-size: 13px; }
+  #endpointsWrap.is-stacked table.endpoints td[data-card="status"] { order: -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
 
+  /* Clients card: name, notes and help-desk link on top, counts as
+     pairs, actions in a wrapping row. The expanded detail row hangs
+     under its card. */
+  #clientsWrap.is-stacked table.clients tr.client-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 16px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    margin: 0 12px 10px;
+  }
+  #clientsWrap.is-stacked table.clients tr.client-row:hover,
+  #clientsWrap.is-stacked table.clients tr.client-row.expanded { background: var(--surface-2); }
+  #clientsWrap.is-stacked table.clients tr.client-row.expanded { margin-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+  #clientsWrap.is-stacked table.clients tr.client-row td { display: block; padding: 0; border: 0; min-width: 0; background: transparent; overflow-wrap: anywhere; }
+  #clientsWrap.is-stacked table.clients tr.client-row td[data-label]::before { content: attr(data-label); display: block; font-size: 11.5px; font-weight: 600; color: var(--ink-faint); margin-bottom: 2px; }
+  #clientsWrap.is-stacked table.clients td[data-card="name"],
+  #clientsWrap.is-stacked table.clients td[data-card-wide],
+  #clientsWrap.is-stacked table.clients td.actions { grid-column: 1 / -1; }
+  #clientsWrap.is-stacked table.clients td.actions { display: flex; flex-wrap: wrap; gap: 8px; text-align: left; white-space: normal; padding-top: 10px; border-top: 1px solid var(--line); }
+  #clientsWrap.is-stacked table.clients td.actions .btn { margin-left: 0; }
+  #clientsWrap.is-stacked table.clients tr.tokens-row { display: block; margin: 0 12px 10px; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 var(--radius) var(--radius); overflow: hidden; }
+  #clientsWrap.is-stacked table.clients tr.tokens-row td { display: block; overflow-wrap: anywhere; }
+  #clientsWrap.is-stacked table.clients .hrow { grid-template-columns: minmax(0, 1fr) auto; }
+  #clientsWrap.is-stacked table.clients .hrow .hmeta { grid-column: 1 / -1; grid-row: 2; overflow-wrap: anywhere; }
+  #clientsWrap.is-stacked table.clients .tokens-list .trow { flex-wrap: wrap; }
+  #clientsWrap.is-stacked table.clients .tokens-list .tlabel { min-width: 0; }
+  /* One column of pairs on the narrowest phones. */
+  @media (max-width: 399.98px) {
+    #endpointsWrap.is-stacked table.endpoints tr,
+    #clientsWrap.is-stacked table.clients tr.client-row { grid-template-columns: minmax(0, 1fr); }
+  }
+
+  /* Drawer and modal never scroll sideways: long hostnames, paths and
+     hashes wrap, sub-tables wrap their cells, the tab row wraps. */
+  .drawer-tabs { flex-wrap: wrap; }
+  #drawer .kv > * { min-width: 0; overflow-wrap: anywhere; }
+  #drawer table td, #drawer table th { overflow-wrap: anywhere; }
+  #drawer .drawer-head { padding-top: max(16px, env(safe-area-inset-top, 0px)); }
+  #drawer .drawer-body { padding-bottom: calc(60px + env(safe-area-inset-bottom, 0px)); padding-right: max(22px, env(safe-area-inset-right, 0px)); }
+  #modal .modal-card { max-width: min(520px, calc(100vw - 24px)); }
+  #modal .modal-foot { flex-wrap: wrap; }
+  .toast { top: max(24px, calc(env(safe-area-inset-top, 0px) + 12px)); max-width: calc(100vw - 24px); }
+
+  /* Touch screens: every tap target is at least 44px in its tap
+     dimension. Buttons, tabs and selects grow by padding; small pills
+     keep their look and get a 44px invisible hit area instead. */
+  @media (pointer: coarse) {
+    .btn, .tab, .drawer-tab, .sub-tab, .appearance-btn, select, #modal .modal-close-x, #signin button, .shed-note { min-height: 44px; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; }
+    #modal .modal-close-x { min-width: 44px; top: 6px; right: 6px; }
+    .health-pill, .badge.badge-action, .host-tag[data-vmfilter], #alertChip { position: relative; }
+    .health-pill::after, .badge.badge-action::after, .host-tag[data-vmfilter]::after, #alertChip::after {
+      content: ""; position: absolute; left: -2px; right: -2px; top: 50%; height: 44px; transform: translateY(-50%);
+    }
+  }
+
+  /* Phones (under 640px): header, filters, drawer and modal tighten up. */
+  @media (max-width: 639.98px) {
     /* ------- Top header / brand row ------- */
     /* "Umbrella Automation" eyebrow is dead weight in 390px; the brand
        title alone identifies the product. Likewise the email pill in
        userbar -- the avatar is enough. */
-    header.bar { padding: 8px 12px; }
+    header.bar { padding: max(8px, env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) 8px max(12px, env(safe-area-inset-left, 0px)); }
     header.bar .wrap { gap: 8px; }
     .brand .meta { display: none; }
     /* On mobile, version chip drops to its own line below "Watchtower"
@@ -1919,14 +1972,15 @@
     .site-footer .wrap { flex-wrap: wrap; gap: 10px 14px; justify-content: center; }
     .site-footer .spacer { flex-basis: 100%; height: 0; }   /* force break onto second line */
 
-    /* ------- Tabs horizontally scroll instead of overflowing ------- */
-    .tabs { margin: 0 12px 14px; overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
-    .tabs::-webkit-scrollbar { display: none; }
-    .tab { padding: 10px 12px; flex: 0 0 auto; }
+    /* ------- Tabs wrap onto a second line (no sideways scrolling) ------- */
+    .tab { padding: 10px 11px; flex: 0 0 auto; }
 
     /* ------- Filter bar: search + selects + button cluster ------- */
     main { padding: 14px 0 60px; }
-    .filters { padding: 12px; flex-direction: column; align-items: stretch; gap: 8px; }
+    /* nowrap matters: a wrapping column flexbox sizes its line to the
+       widest select's longest option and pushed the page sideways. */
+    .filters { padding: 12px; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 8px; }
+    .filters select { width: 100%; min-width: 0; max-width: 100%; }
     /* iOS auto-zooms any text input under 16px on focus -- bump up to
      * disable that, while leaving the desktop styles intact. */
     .filters input[type="search"] { width: 100%; font-size: 16px; }
@@ -1945,7 +1999,7 @@
 
     /* ------- Drawer head: stack hostname row above action buttons ------- */
     #drawer .drawer-head {
-      padding: 12px 14px;
+      padding: max(12px, env(safe-area-inset-top, 0px)) 14px 12px;
       flex-wrap: wrap;
       gap: 8px;
     }
@@ -1962,7 +2016,7 @@
     #drawer .drawer-head .right .btn { flex: 1 1 calc(25% - 5px); min-width: 0; padding: 6px 8px; font-size: 12px; }
 
     /* ------- Drawer body: tighten padding + collapse kv to one column ------- */
-    #drawer .drawer-body { padding: 14px 14px 60px; }
+    #drawer .drawer-body { padding: 14px 14px calc(60px + env(safe-area-inset-bottom, 0px)); }
     #drawer .section { margin-bottom: 18px; }
     /* Single-column kv: label stacks above value with a small gap. Two-
      * column 160px+1fr on a 360px drawer left value cells around 170px
@@ -1996,16 +2050,15 @@
     select { font-size: 16px !important; }
 
     /* ------- Settings tab: collapse 120px+1fr grids to single column ------- */
-    #app .panel-body div[style*="grid-template-columns: 120px"] { grid-template-columns: 1fr !important; }
+    #app .panel-body div[style*="grid-template-columns: 120px"],
+    #app .panel-body div[style*="grid-template-columns:120px"],
+    #app .panel-body div[style*="grid-template-columns:100px"],
+    #notifPrefsGrid { grid-template-columns: 1fr !important; }
+    #notifPrefsGrid > .meta { margin: -4px 0 6px 24px; }
 
-    /* ------- Clients table: horizontal scroll so the Name/Agents/Tokens/
-     * Created/Actions columns don't crush each other on narrow screens.
-     * The table has expandable rows with nested host lists, so a full card
-     * treatment would be fragile; scrolling is the safe approach here. ------- */
-    #clientsWrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
-    table.clients { min-width: 480px; }
-    /* Shrink the actions column buttons slightly so the table fits in ~480px */
-    table.clients .actions .btn { padding: 4px 8px; font-size: 12px; }
+    /* Clients rows are cards here (fit or stack), so no sideways scroll. */
+    /* Feed search had a fixed 260px minimum; let it take the full row. */
+    #feedSearch { min-width: 0 !important; width: 100%; }
   }
 </style>
 </head>
@@ -2185,11 +2238,18 @@
           <div class="filter-actions">
             <button class="btn btn-sm" id="endpointsRefresh" title="Re-paint the table. Live Firestore subscription keeps host data current automatically, so this is just an escape hatch -- click it if a row looks stale or the 'Last check' relative timestamps haven't updated.">&#x21bb; Refresh</button>
             <button class="btn btn-sm" id="endpointsColumns" title="Pick which columns are visible in this table. Your selection is remembered in this browser.">Columns</button>
+            <button type="button" class="shed-note" id="endpointsShedNote" hidden></button>
             <button class="btn btn-sm" id="endpointsExportCsv" title="Download the visible endpoint rows as CSV">CSV</button>
             <button class="btn btn-sm" id="endpointsExportXlsx" title="Download the visible endpoint rows as an Excel workbook">Excel</button>
           </div>
         </div>
         <div id="endpointsWrap">
+          <!-- Shown only when the table is stacked as cards (headers hidden). -->
+          <div class="card-sort">
+            <label for="endpointsCardSortKey">Sort by</label>
+            <select id="endpointsCardSortKey"><option value="">Default order</option></select>
+            <button type="button" class="btn btn-sm" id="endpointsCardSortDir" disabled>Ascending &#9650;</button>
+          </div>
           <table class="endpoints sortable" data-sort-table="endpoints">
             <thead id="endpointsHead"></thead>
             <tbody id="endpointsBody"></tbody>
@@ -2502,6 +2562,11 @@
           </div>
         </div>
         <div id="clientsWrap">
+          <div class="card-sort">
+            <label for="clientsCardSortKey">Sort by</label>
+            <select id="clientsCardSortKey"><option value="">Default order</option></select>
+            <button type="button" class="btn btn-sm" id="clientsCardSortDir" disabled>Ascending &#9650;</button>
+          </div>
           <table class="clients sortable" data-sort-table="clients">
             <thead>
               <tr>
@@ -2600,7 +2665,7 @@ const firebaseConfig = {
   appId:             "1:637038228926:web:e8a793889c70162f0935ef"
 };
 
-const APP_VERSION = "0.14.169";
+const APP_VERSION = "0.14.170";
 const ALLOWED_DOMAIN = "umbrellaautomation.com";
 const WORKER_URL = "https://watchtower-worker.umbrelladev.workers.dev";
 
@@ -2685,6 +2750,15 @@ if (_versionChip) {
 // fixes). Patch-level no-op bumps don't need entries -- only stuff a
 // human reader would want to know about.
 const CHANGELOG = [
+  { version: "0.14.170", date: "2026-12-09", changes: [
+    "The dashboard no longer scrolls sideways on phones, tablets or narrow windows. On some laptop widths the Endpoints table pushed the whole page wider than the screen.",
+    "On laptops the Endpoints table stays a table. When it is too wide, it first tightens its spacing, then hides the least important columns, such as CPU, RAM and internal IP. A small note next to Columns says how many are hidden, and opening it shows which.",
+    "On phones and small tablets the rows turn into cards instead, with a Sort by control in place of the column headers.",
+    "Sorting by host name now keeps names in true A to Z order. Names such as BVP-NURSE-02 were being read as dates and landed in odd places.",
+    "The Clients list also turns into cards on phones, with the + Token, Rename and Delete buttons in a row under each client.",
+    "The header, the tab strip and the filters now wrap onto extra lines instead of hiding off the edge. The sign-in card fits small phones.",
+    "On touch screens, buttons, tabs and status pills are easier to tap, and nothing sits under a phone's notch or rounded corners.",
+  ]},
   { version: "0.14.169", date: "2026-12-09", changes: [
     "We could not check changes to the dashboard before they went live, because it only opens with a work sign-in. A sample-data mode now lets a developer open the whole dashboard on their own computer with made-up clients and machines. It does nothing on the live site.",
     "Sample mode only turns on for a page served from the developer's own computer with ?demo=1 in the address. A yellow strip at the top and a [Sample] tab title make it obvious. Nothing in it is real, nothing is sent anywhere, and changes disappear on reload.",
@@ -3162,9 +3236,12 @@ const $$ = sel => Array.from(document.querySelectorAll(sel));
 
 // ============== Click-to-sort table headers ==============
 // Generic comparator that handles strings (case-insensitive locale
-// compare, numeric-aware so "10" sorts after "2"), numbers, dates (any
-// value Date.parse handles), null/undefined (always sort last regardless
-// of direction so missing data doesn't poison the top of the list).
+// compare, numeric-aware so "10" sorts after "2"), numbers, Date objects,
+// null/undefined (always sort last regardless of direction so missing
+// data doesn't poison the top of the list). Strings are never guessed to
+// be dates: Date.parse read hostnames like "BVP-NURSE-02" as dates and
+// scrambled the order. Time columns are converted to numbers up front
+// (applySort's timeKeys + _timeVal).
 function _cmpValues(a, b, dir) {
   const mult = dir === "desc" ? -1 : 1;
   const aMissing = a === null || a === undefined || a === "";
@@ -3178,24 +3255,27 @@ function _cmpValues(a, b, dir) {
   if (!Number.isNaN(aNum) && !Number.isNaN(bNum) && typeof a !== "string" && typeof b !== "string") {
     return (aNum - bNum) * mult;
   }
-  // Try date — only if BOTH parse cleanly. Avoids accidentally sorting
-  // "1" and "2" as January and February.
-  if (typeof a === "string" && typeof b === "string") {
-    const aDate = Date.parse(a);
-    const bDate = Date.parse(b);
-    if (!Number.isNaN(aDate) && !Number.isNaN(bDate) && a.length >= 10 && b.length >= 10) {
-      return (aDate - bDate) * mult;
-    }
-    return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" }) * mult;
-  }
   return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" }) * mult;
+}
+
+// Time value -> epoch ms (null when unreadable). Accepts Date, ISO
+// string, Firestore Timestamp / {seconds} and WMI CIM strings.
+function _timeVal(v) {
+  if (v === null || v === undefined || v === "") return null;
+  if (typeof v === "number") return v;
+  const d = (typeof v === "string" && /^\d{14}/.test(v)) ? parseCimDate(v) : tsToDate(v);
+  return d ? d.getTime() : null;
 }
 
 // Apply current sort + paint header chevrons. Called from renderEndpoints
 // / renderClients after their existing filter pipeline runs.
-function applySort(rows, sortState, valueGetter) {
+// timeKeys: sort keys declared as date/time columns; only those are
+// compared as times.
+function applySort(rows, sortState, valueGetter, timeKeys) {
   if (!sortState.key) return rows;
-  return rows.slice().sort((a, b) => _cmpValues(valueGetter(a, sortState.key), valueGetter(b, sortState.key), sortState.dir));
+  const isTime = !!(timeKeys && timeKeys.includes(sortState.key));
+  const get = isTime ? (r) => _timeVal(valueGetter(r, sortState.key)) : (r) => valueGetter(r, sortState.key);
+  return rows.slice().sort((a, b) => _cmpValues(get(a), get(b), sortState.dir));
 }
 
 function paintSortHeaders(tableSelector, sortState) {
@@ -3227,6 +3307,161 @@ function wireSortableHeaders(tableSelector, stateKey, rerender) {
       }
       rerender();
     });
+  });
+}
+
+// ============== Fit or stack (v0.14.170) ==============
+// A data table must never push the page sideways. The Endpoints column
+// set is user-picked, so no fixed breakpoint can know whether it fits;
+// this measures instead. "Need" is the table's narrowest possible width
+// (min-content, measured in table mode; the classes are toggled and
+// measured synchronously, so nothing is painted in between).
+//
+// Endpoints walks a ladder and stops at the first rung that fits:
+//   0  normal table
+//   1  compact table (.is-compact: tighter padding, Client/OS wrap)
+//   2+ compact + hide selected columns, lowest FLEET_COLUMNS priority
+//      first (.is-shed on that column's th/td; the saved selection is
+//      untouched). Host, Client, Status and the sorted column stay, and
+//      at least _MIN_VISIBLE columns remain.
+//   cards (.is-stacked) only under _CARD_MIN_WIDTH, under 640px, or when
+//      shedding would go below the minimum.
+// Clients is simpler: table if it fits, else cards; always cards on
+// phones. _FIT_SLACK is hysteresis: moving to a BETTER rung than the
+// current one needs that much spare room, so a page scrollbar appearing
+// or vanishing cannot flip it back and forth.
+const _CARD_ROLES = { hostname: "host", client: "client", status: "status" };
+const _phoneMq = window.matchMedia("(max-width: 639.98px)");
+const _FIT_SLACK = 24;
+const _CARD_MIN_WIDTH = 900;
+const _MIN_VISIBLE = 5;            // host + client + status + 2 more
+const _STACK_LEVEL = 1000;
+const _endpointsShed = new Set();  // column keys hidden to fit right now
+function _minContentWidth(table) {
+  const prev = table.style.width;
+  table.style.width = "min-content";
+  const w = table.offsetWidth;
+  table.style.width = prev;
+  return w;
+}
+function _fitEndpoints(wrap, table) {
+  const prevLevel = wrap._fitLevel ?? 0;
+  const setShed = (keys) => {
+    _endpointsShed.clear();
+    keys.forEach(k => _endpointsShed.add(k));
+    table.querySelectorAll("[data-col]").forEach(el => el.classList.toggle("is-shed", _endpointsShed.has(el.dataset.col)));
+  };
+  const finish = (level) => {
+    wrap._fitLevel = level;
+    wrap.classList.toggle("is-stacked", level === _STACK_LEVEL);
+    wrap.classList.toggle("is-compact", level >= 1 && level !== _STACK_LEVEL);
+    if (level === _STACK_LEVEL || level < 2) setShed([]);
+    _paintShedNote();
+  };
+  if (_phoneMq.matches) { finish(_STACK_LEVEL); return; }
+  // Measure from a clean normal table.
+  wrap.classList.remove("is-stacked", "is-compact");
+  setShed([]);
+  const avail = wrap.clientWidth;
+  const cardsBelow = _CARD_MIN_WIDTH + (prevLevel === _STACK_LEVEL ? _FIT_SLACK : 0);
+  if (avail < cardsBelow) { finish(_STACK_LEVEL); return; }
+  const fits = (level) => _minContentWidth(table) <= avail - (level < prevLevel ? _FIT_SLACK : -1);
+  if (fits(0)) { finish(0); return; }
+  wrap.classList.add("is-compact");
+  if (fits(1)) { finish(1); return; }
+  const cols = activeEndpointsColumns();
+  const sortKey = state.sort.endpoints.key;
+  const order = cols
+    .filter(c => !_CARD_ROLES[c.key] && !(sortKey && c.sortKey === sortKey))
+    .sort((a, b) => (a.priority ?? 50) - (b.priority ?? 50));
+  const hidden = [];
+  for (const c of order) {
+    if (cols.length - hidden.length - 1 < _MIN_VISIBLE) break;
+    hidden.push(c.key);
+    setShed(hidden);
+    if (fits(1 + hidden.length)) { finish(1 + hidden.length); return; }
+  }
+  finish(_STACK_LEVEL);
+}
+// Quiet "N columns hidden to fit" note next to the Columns button.
+function _paintShedNote() {
+  const note = document.getElementById("endpointsShedNote");
+  if (!note) return;
+  const n = _endpointsShed.size;
+  note.hidden = n === 0;
+  if (!n) return;
+  const text = `${n} column${n === 1 ? "" : "s"} hidden to fit`;
+  if (note.textContent !== text) note.textContent = text;
+  note.title = `${text} this window. Open the column chooser to see which.`;
+  note.setAttribute("aria-label", note.title);
+}
+function _fitOrStack(wrap) {
+  if (!wrap) return;
+  const table = wrap.querySelector(":scope > table");
+  if (!table || !wrap.getClientRects().length) return;  // hidden tab: the observer re-checks on show
+  if (wrap.id === "endpointsWrap") { _fitEndpoints(wrap, table); return; }
+  const was = wrap.classList.contains("is-stacked");
+  let stack = true;
+  if (!_phoneMq.matches) {
+    if (was) wrap.classList.remove("is-stacked");
+    const need = _minContentWidth(table);
+    const avail = wrap.clientWidth;
+    stack = was ? need > avail - _FIT_SLACK : need > avail + 1;
+  }
+  wrap.classList.toggle("is-stacked", stack);
+}
+function _fitAll() {
+  _fitOrStack($("#endpointsWrap"));
+  _fitOrStack($("#clientsWrap"));
+}
+const _fitObserver = typeof ResizeObserver === "function" ? new ResizeObserver(entries => {
+  for (const e of entries) {
+    const w = Math.round(e.contentRect.width);
+    if (e.target._fitW === w) continue;   // height-only changes come from stacking itself
+    e.target._fitW = w;
+    _fitOrStack(e.target);
+  }
+}) : null;
+_onDomReady(() => {
+  ["#endpointsWrap", "#clientsWrap"].forEach(sel => { const el = $(sel); if (el && _fitObserver) _fitObserver.observe(el); });
+  _phoneMq.addEventListener("change", _fitAll);
+  if (!_fitObserver) window.addEventListener("resize", _fitAll);
+  _wireCardSort("endpoints", () => renderEndpoints());
+  _wireCardSort("clients", () => renderClients());
+  const shedNote = document.getElementById("endpointsShedNote");
+  if (shedNote) shedNote.addEventListener("click", () => openColumnChooser());
+});
+
+// "Sort by" control shown above a stacked table (its headers are hidden
+// there). Drives the same state.sort entry as the column headers.
+function _paintCardSort(tableKey, options) {
+  const sel = document.getElementById(tableKey + "CardSortKey");
+  const btn = document.getElementById(tableKey + "CardSortDir");
+  if (!sel || !btn) return;
+  const cur = state.sort[tableKey];
+  const html = `<option value="">Default order</option>` + options.map(([k, l]) => `<option value="${esc(k)}">${esc(l)}</option>`).join("");
+  if (sel._optsHtml !== html) { sel.innerHTML = html; sel._optsHtml = html; }
+  sel.value = (cur.key && options.some(o => o[0] === cur.key)) ? cur.key : "";
+  const desc = cur.dir === "desc";
+  btn.disabled = !cur.key;
+  btn.textContent = desc ? "Descending ▼" : "Ascending ▲";
+  btn.setAttribute("aria-label", `Sort direction: ${desc ? "descending" : "ascending"}. Activate to flip it.`);
+}
+function _wireCardSort(tableKey, rerender) {
+  const sel = document.getElementById(tableKey + "CardSortKey");
+  const btn = document.getElementById(tableKey + "CardSortDir");
+  if (!sel || !btn) return;
+  sel.addEventListener("change", () => {
+    const cur = state.sort[tableKey];
+    cur.key = sel.value || null;
+    if (!cur.dir) cur.dir = "asc";
+    rerender();
+  });
+  btn.addEventListener("click", () => {
+    const cur = state.sort[tableKey];
+    if (!cur.key) return;
+    cur.dir = cur.dir === "desc" ? "asc" : "desc";
+    rerender();
   });
 }
 
@@ -3849,43 +4084,48 @@ function rebuildClientFilter() {
 //   sortKey  -- which sort field to wire when the header is clicked (optional)
 //   thClass  -- CSS class on the <th>
 //   tdClass  -- CSS class on the <td>
+//   priority -- when the table is too wide for the window, selected
+//               columns are hidden lowest priority first (_fitOrStack).
+//               Host / Client / Status are never hidden.
+//   type     -- "time" for date/time columns, so sorting compares times
+//               (strings are never guessed to be dates)
 //   render(a, ctx) -- HTML for the cell. ctx carries pre-computed status /
 //                     backup-health / OMSA / badge HTML so each row doesn't
 //                     redo that work for every optional column.
 const FLEET_COLUMNS = [
   // ---- always-visible core columns ----
-  { key: "client",     label: "Client",       default: true,  sortKey: "client",        thClass: "col-client",   tdClass: "col-client client",
+  { key: "client",     priority: 98, label: "Client",       default: true,  sortKey: "client",        thClass: "col-client",   tdClass: "col-client client",
     render: (a) => esc(a.client || "—") },
-  { key: "hostname",   label: "Host",         default: true,  sortKey: "hostname",      thClass: "",             tdClass: "",
+  { key: "hostname",   priority: 99, label: "Host",         default: true,  sortKey: "hostname",      thClass: "",             tdClass: "",
     render: (a, ctx) => `<div class="host-row">${ctx.hostTag}<span class="host">${esc(a.hostname || a.id)}</span></div>` },
-  { key: "internalIp", label: "Internal IP",  default: true,  sortKey: "internalIp",    thClass: "col-intip",    tdClass: "col-intip ip",
+  { key: "internalIp", priority: 6, label: "Internal IP",  default: true,  sortKey: "internalIp",    thClass: "col-intip",    tdClass: "col-intip ip",
     render: (a) => esc(a.internalIp || "—") },
-  { key: "externalIp", label: "External IP",  default: true,  sortKey: "externalIp",    thClass: "",             tdClass: "ip",
+  { key: "externalIp", priority: 30, label: "External IP",  default: true,  sortKey: "externalIp",    thClass: "",             tdClass: "ip",
     render: (a) => esc(a.externalIp || "—") },
-  { key: "os",         label: "OS",           default: true,  sortKey: "os",            thClass: "col-os",       tdClass: "col-os client",
+  { key: "os",         priority: 20, label: "OS",           default: true,  sortKey: "os",            thClass: "col-os",       tdClass: "col-os client",
     // ctx.osCellHtml is icon-prefixed + already escaped (it includes
     // an inline Windows-flag SVG followed by the escaped OS text).
     // Falls back to ctx.os if an older code path didn't set it.
     render: (a, ctx) => ctx.osCellHtml || esc(ctx.os) },
-  { key: "backup",     label: "Backup",       default: true,  sortKey: null,            thClass: "col-products", tdClass: "col-products",
+  { key: "backup",     priority: 50, label: "Backup",       default: true,  sortKey: null,            thClass: "col-products", tdClass: "col-products",
     render: (a, ctx) => ctx.backupCell },
-  { key: "remote",     label: "Remote",       default: true,  sortKey: null,            thClass: "col-products", tdClass: "col-products",
+  { key: "remote",     priority: 15, label: "Remote",       default: true,  sortKey: null,            thClass: "col-products", tdClass: "col-products",
     render: (a, ctx) => ctx.remoteCell },
   // Security: SentinelOne pill today. Separate from Defender (which has
   // its own ON/OFF filter above) because Defender is universal baseline
   // coverage -- a pill-per-row for it would just be noise -- while S1
   // is the signal we actually want to scan down the column for.
-  { key: "security",   label: "Security",     default: true,  sortKey: null,            thClass: "col-products", tdClass: "col-products",
+  { key: "security",   priority: 45, label: "Security",     default: true,  sortKey: null,            thClass: "col-products", tdClass: "col-products",
     render: (a, ctx) => ctx.securityCell },
   // ---- hardware columns (default on; suppressed for VMs where irrelevant) ----
-  { key: "diskFree",   label: "C: free",      default: true,  sortKey: "cDriveFreePct", thClass: "",             tdClass: "meta",
+  { key: "diskFree",   priority: 9, label: "C: free",      default: true,  sortKey: "cDriveFreePct", thClass: "",             tdClass: "meta",
     render: (a) => {
       if (a.cDriveFreePct == null && a.cDriveFreeGB == null) return `<span class="meta">—</span>`;
       const pct = a.cDriveFreePct != null ? `${a.cDriveFreePct}%` : "";
       const gb  = a.cDriveFreeGB  != null ? `${a.cDriveFreeGB} GB` : "";
       return [gb, pct].filter(Boolean).join(" / ");
     } },
-  { key: "serviceTag", label: "Service tag",  default: true,  sortKey: "serviceTag",    thClass: "",             tdClass: "meta",
+  { key: "serviceTag", priority: 11, label: "Service tag",  default: true,  sortKey: "serviceTag",    thClass: "",             tdClass: "meta",
     render: (a) => {
       const s = a.report && a.report.system;
       // VMs don't have meaningful service tags -- show the purple VM
@@ -3897,7 +4137,7 @@ const FLEET_COLUMNS = [
       if (s.isVirtual) return `<span class="badge" style="background:#fae8ff;color:#581c87;font-weight:600;letter-spacing:0.04em;">VM</span>`;
       return s.serviceTag ? `<code>${esc(s.serviceTag)}</code>` : `<span class="meta">—</span>`;
     } },
-  { key: "model",      label: "Model",        default: true,  sortKey: "model",         thClass: "",             tdClass: "meta",
+  { key: "model",      priority: 12, label: "Model",        default: true,  sortKey: "model",         thClass: "",             tdClass: "meta",
     render: (a) => {
       const s = a.report && a.report.system;
       // VMs are not physical hardware -- show the same purple VM pill
@@ -3928,7 +4168,7 @@ const FLEET_COLUMNS = [
   // the left of Last check so the "what version + when did it last
   // phone home" pair reads together -- that's the bundle the operator
   // checks when triaging a stale host. ----
-  { key: "status",     label: "Status",       default: true,  sortKey: "status",        thClass: "",             tdClass: "",
+  { key: "status",     priority: 97, label: "Status",       default: true,  sortKey: "status",        thClass: "",             tdClass: "",
     // Consolidated health pill -- one clickable pill per row showing
     // the worst aggregate state (green ✓ / yellow ⚠ / red ⛛). Click
     // opens a popover listing every contributing issue with the same
@@ -3938,9 +4178,9 @@ const FLEET_COLUMNS = [
     // signals. Off-monitoring badges (WSB ✕ / OMSA ✕ / C: ✕) also
     // stay so the operator sees explicit opt-outs at a glance.
     render: (a, ctx) => `${ctx.healthPill}${ctx.retiredChip}${ctx.staleBadge}${ctx.offBadge}` },
-  { key: "agentVersion", label: "Agent",      default: true,  sortKey: "agentVersion",  thClass: "",             tdClass: "meta",
+  { key: "agentVersion", priority: 8, label: "Agent",      default: true,  sortKey: "agentVersion",  thClass: "",             tdClass: "meta",
     render: (a) => esc(a.agentVersion || "—") },
-  { key: "lastCheckin",label: "Last check",   default: true,  sortKey: "lastCheckin",   thClass: "",             tdClass: "age",
+  { key: "lastCheckin",priority: 40, type: "time", label: "Last check",   default: true,  sortKey: "lastCheckin",   thClass: "",             tdClass: "age",
     // Hover tooltip exposes the full timestamp -- the operator can scan
     // the relative "1d ago" at a glance but still get the exact wall-
     // clock time when they need it without opening the drawer. Plain
@@ -3950,24 +4190,24 @@ const FLEET_COLUMNS = [
       ? `<span title="${esc(tsToStr(a.lastCheckin))}">${fmtAge(a.lastCheckin)}</span>`
       : `<span class="meta">—</span>` },
   // ---- optional columns (off by default) ----
-  { key: "cpu",        label: "CPU",          default: false, sortKey: null,            thClass: "",             tdClass: "meta",
+  { key: "cpu",        priority: 1, label: "CPU",          default: false, sortKey: null,            thClass: "",             tdClass: "meta",
     render: (a) => {
       const c = a.report && a.report.system && a.report.system.cpu;
       if (!c) return `<span class="meta">—</span>`;
       const name = (c.name || "").trim();
       return name ? esc(name) : `<span class="meta">—</span>`;
     } },
-  { key: "memory",     label: "RAM",          default: false, sortKey: "ramGB",         thClass: "",             tdClass: "meta",
+  { key: "memory",     priority: 2, label: "RAM",          default: false, sortKey: "ramGB",         thClass: "",             tdClass: "meta",
     render: (a) => {
       const m = a.report && a.report.system && a.report.system.memoryGB;
       return (m != null) ? `${m} GB` : `<span class="meta">—</span>`;
     } },
-  { key: "uptime",     label: "Uptime",       default: false, sortKey: "lastBoot",      thClass: "",             tdClass: "meta",
+  { key: "uptime",     priority: 3, type: "time", label: "Uptime",       default: false, sortKey: "lastBoot",      thClass: "",             tdClass: "meta",
     render: (a) => {
       const lb = a.report && a.report.system && a.report.system.lastBoot;
       return lb ? fmtAge(lb).replace(" ago", "") : `<span class="meta">—</span>`;
     } },
-  { key: "vmHost",     label: "VM host",      default: false, sortKey: null,            thClass: "",             tdClass: "meta",
+  { key: "vmHost",     priority: 5, label: "VM host",      default: false, sortKey: null,            thClass: "",             tdClass: "meta",
     render: (a) => {
       const s = a.report && a.report.system;
       if (!s || !s.isVirtual) return `<span class="meta">—</span>`;
@@ -3981,7 +4221,7 @@ const FLEET_COLUMNS = [
   // test is still running. Sort key on downloadMbps so a host with
   // slow internet sorts to one end of the table when the operator
   // clicks the column header.
-  { key: "speed",      label: "Speed",        default: false, sortKey: "speedDown",     thClass: "",             tdClass: "meta",
+  { key: "speed",      priority: 4, label: "Speed",        default: false, sortKey: "speedDown",     thClass: "",             tdClass: "meta",
     render: (a) => {
       const sp = a.report && a.report.speed;
       if (!sp) return `<span class="meta">—</span>`;
@@ -4093,9 +4333,10 @@ function renderEndpointsHead() {
   const head = $("#endpointsHead");
   if (!head) return;
   head.innerHTML = `<tr>${cols.map(c => {
-    const cls = c.thClass ? ` class="${c.thClass}"` : "";
+    const classes = [c.thClass, _endpointsShed.has(c.key) ? "is-shed" : ""].filter(Boolean).join(" ");
+    const cls = classes ? ` class="${classes}"` : "";
     const sort = c.sortKey ? ` data-sort="${c.sortKey}"` : "";
-    return `<th${cls}${sort}>${esc(c.label)}</th>`;
+    return `<th${cls}${sort} data-col="${esc(c.key)}">${esc(c.label)}</th>`;
   }).join("")}</tr>`;
   // Re-wire sort handlers since thead was rebuilt.
   wireSortableHeaders("table.endpoints", "endpoints", renderEndpoints);
@@ -4128,7 +4369,8 @@ function openColumnChooser() {
     const c = FLEET_COLUMNS.find(col => col.key === k);
     if (!c) return "";
     const checked = selectedSet.has(k) ? "checked" : "";
-    const optTag = c.default ? "" : ' <span class="meta" style="font-size:11px;">(optional)</span>';
+    const optTag = (c.default ? "" : ' <span class="meta" style="font-size:11px;">(optional)</span>')
+      + (_endpointsShed.has(k) ? ' <span class="meta" style="font-size:11px;">(hidden at this width)</span>' : "");
     return `
       <div class="col-chooser-row" draggable="true" data-col-key="${esc(c.key)}"
            style="display:flex;align-items:center;gap:10px;padding:7px 10px;border:1px solid var(--line);border-radius:7px;background:var(--surface);cursor:grab;user-select:none;">
@@ -4356,8 +4598,9 @@ function renderEndpoints() {
       }
       default: return null;
     }
-  });
+  }, FLEET_COLUMNS.filter(c => c.type === "time").map(c => c.sortKey));
   paintSortHeaders("table.endpoints", state.sort.endpoints);
+  _paintCardSort("endpoints", activeEndpointsColumns().filter(c => c.sortKey).map(c => [c.sortKey, c.label]));
 
   $("#endpointsCount").textContent = sortedRows.length === state.agents.length
     ? `${sortedRows.length} host${sortedRows.length === 1 ? "" : "s"}`
@@ -4372,6 +4615,9 @@ function renderEndpoints() {
   $("#endpointsEmpty").hidden = true;
 
   const cols = activeEndpointsColumns();
+  const pairCols = cols.filter(c => !_CARD_ROLES[c.key]);
+  const pairCount = pairCols.length;
+  const lastPairKey = pairCount ? pairCols[pairCount - 1].key : null;
   const _keepFocus = _keepFocusAcross(tbody);  // live re-renders keep keyboard place
   tbody.innerHTML = sortedRows.map(a => {
     // Pre-compute everything any column might need so the per-column
@@ -4625,8 +4871,13 @@ function renderEndpoints() {
     ].filter(Boolean).join(' ');
 
     const cells = cols.map(c => {
-      const cls = c.tdClass ? ` class="${c.tdClass}"` : "";
-      const label = ` data-label="${esc(c.label)}"`;
+      const tdClasses = [c.tdClass, _endpointsShed.has(c.key) ? "is-shed" : ""].filter(Boolean).join(" ");
+      const cls = tdClasses ? ` class="${tdClasses}"` : "";
+      // data-card = the cell's place in the stacked card layout; the last
+      // label/value pair spans the full card width when the count is odd.
+      const role = _CARD_ROLES[c.key] || "pair";
+      const wide = (role === "pair" && c.key === lastPairKey && pairCount % 2 === 1) ? " data-card-wide" : "";
+      const label = ` data-label="${esc(c.label)}" data-card="${role}" data-col="${esc(c.key)}"${wide}`;
       let html;
       try { html = c.render(a, ctx); } catch (err) {
         console.error("[renderEndpoints] column", c.key, "failed for", a.id, err);
@@ -4676,6 +4927,7 @@ function renderEndpoints() {
     });
   });
   _keepFocus();
+  _fitOrStack($("#endpointsWrap"));
 }
 
 // filter wire-up
@@ -7346,8 +7598,9 @@ function renderClients() {
       case "created": return c.createdAt;
       default: return null;
     }
-  });
+  }, ["created"]);
   paintSortHeaders("table.clients", state.sort.clients);
+  _paintCardSort("clients", [["name", "Name"], ["agents", "Agents"], ["tokens", "Tokens"], ["created", "Created"]]);
 
   // Pre-bucket agents per clientId so the per-row expansion is O(1) lookup
   // rather than O(n*m) re-filter when many clients are expanded one after
@@ -7366,7 +7619,7 @@ function renderClients() {
 
     rows.push(`
       <tr data-id="${esc(c.id)}" class="client-row ${expanded ? 'expanded' : ''}" data-act="toggle" tabindex="0" aria-expanded="${expanded ? "true" : "false"}">
-        <td>
+        <td data-card="name">
           <div class="name">${esc(c.name)} <span class="row-chevron" aria-hidden="true">${expanded ? "▾" : "▸"}</span></div>
           ${c.notes ? `<div class="notes">${esc(c.notes)}</div>` : ""}
           ${c.helpDeskUrl ? `<div class="notes" style="margin-top:2px;">
@@ -7378,9 +7631,9 @@ function renderClients() {
             <span class="meta" style="font-size:11px;color:var(--ink-faint);">&middot; ${esc(c.helpDeskUrl)}</span>
           </div>` : ""}
         </td>
-        <td class="num">${agentCount[c.id] || 0}</td>
-        <td class="num">${activeTokens}${tokens.length > activeTokens ? ` <span class="meta">(+${tokens.length - activeTokens} revoked)</span>` : ""}</td>
-        <td class="num">${fmtAge(c.createdAt)}</td>
+        <td class="num" data-label="Agents">${agentCount[c.id] || 0}</td>
+        <td class="num" data-label="Tokens">${activeTokens}${tokens.length > activeTokens ? ` <span class="meta">(+${tokens.length - activeTokens} revoked)</span>` : ""}</td>
+        <td class="num" data-label="Created" data-card-wide>${fmtAge(c.createdAt)}</td>
         <td class="actions">
           <button class="btn btn-sm btn-primary" data-act="gen" data-id="${esc(c.id)}">+ Token</button>
           <button class="btn btn-sm" data-act="rename" data-id="${esc(c.id)}" title="Rename this client. Cascades through every endpoint and install token bound to this client so the dashboard stays consistent.">Rename</button>
@@ -7490,6 +7743,7 @@ function renderClients() {
   const _keepFocus = _keepFocusAcross(tbody);  // keep keyboard place across re-renders
   tbody.innerHTML = rows.join("");
   _keepFocus();
+  _fitOrStack($("#clientsWrap"));
 
   // Wire up row actions. Clicking anywhere on the client row toggles
   // expand/collapse; clicking specific action buttons stops propagation

@@ -1273,7 +1273,10 @@ function installChrome(variant) {
   strip.setAttribute("role", "note");
   strip.style.cssText = [
     "background:var(--warn-soft)", "color:var(--ink)", "border-bottom:1px solid var(--line-strong)",
-    "padding:7px 16px", "font:600 13px/1.4 var(--sans)", "text-align:center",
+    // Safe-area padding keeps the text clear of a phone notch (the page
+    // uses viewport-fit=cover).
+    "padding:max(7px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 7px max(16px, env(safe-area-inset-left, 0px))",
+    "font:600 13px/1.4 var(--sans)", "text-align:center",
     "overflow-wrap:anywhere", "box-sizing:border-box", "width:100%", "max-width:100%",
   ].join(";");
   const extra = variant && variant !== "1" ? ` State switch: ${variant}.` : "";
