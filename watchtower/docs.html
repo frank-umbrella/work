@@ -2,8 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Watchtower Docs &middot; Umbrella Automation</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Keep the version in the title in step with the version chip below. -->
+<title>Watchtower Operator's Guide v0.14.173</title>
 <meta name="description" content="Operator guide for Watchtower — install, customize, uninstall, troubleshoot.">
 <meta name="robots" content="noindex">
 <!-- See index.html for rationale -- same no-cache policy. -->
@@ -53,8 +54,13 @@
   a { color: var(--accent); }
   a:hover { color: var(--accent-ink); }
 
-  header.bar { background: var(--surface); border-bottom: 1px solid var(--line); padding: 10px 20px; position: sticky; top: 0; z-index: 50; }
-  header.bar .wrap { max-width: 980px; margin: 0 auto; display: flex; align-items: center; gap: 16px; }
+  /* Same keyboard focus ring as the dashboard. */
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  [tabindex="-1"]:focus:not(:focus-visible) { outline: none; }
+
+  /* Safe-area insets keep the bar clear of notches on home-screen installs. */
+  header.bar { background: var(--surface); border-bottom: 1px solid var(--line); padding: calc(10px + env(safe-area-inset-top, 0px)) calc(20px + env(safe-area-inset-right, 0px)) 10px calc(20px + env(safe-area-inset-left, 0px)); position: sticky; top: 0; z-index: 50; }
+  header.bar .wrap { max-width: 1040px; margin: 0 auto; display: flex; align-items: center; gap: 16px; }
   .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; color: var(--ink); text-decoration: none; cursor: pointer; border-radius: 8px; padding: 4px 6px; margin: -4px -6px; transition: background 0.12s; }
   .brand:hover { background: #f1f3f7; }
   .brand svg { width: 24px; height: 24px; }
@@ -65,14 +71,77 @@
   .btn { background: var(--surface); border: 1px solid var(--control-line); color: var(--ink); font-size: 13px; font-weight: 600; padding: 7px 13px; border-radius: 7px; text-decoration: none; }
   .btn:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 
-  main { max-width: 980px; margin: 0 auto; padding: 28px 24px 80px; display: grid; grid-template-columns: 220px 1fr; gap: 36px; }
-  nav.toc { position: sticky; top: 74px; align-self: start; font-size: 13.5px; }
-  nav.toc h2 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-faint); margin: 0 0 10px; font-weight: 700; }
-  nav.toc a { display: block; padding: 5px 0; color: var(--ink-soft); text-decoration: none; border-left: 2px solid transparent; padding-left: 10px; margin-left: -12px; }
-  nav.toc a:hover { color: var(--ink); }
-  nav.toc a.section { font-weight: 600; color: var(--ink); margin-top: 10px; }
+  /* ---- Layout + contents navigation ------------------------------------
+     --hdr-h is the live height of the sticky header, measured by the
+     script at the bottom of the page. The contents list sticks below it
+     and scrolls on its own (.toc-scroll) when it is taller than the
+     window. Under 960px the list becomes a panel opened from the
+     header's Contents button. */
+  :root { --hdr-h: 64px; }
+  main { width: 100%; max-width: 1040px; margin: 0 auto; padding: 28px 24px 80px; display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 40px; }
+  article h2[id], article h3[id] { scroll-margin-top: calc(var(--hdr-h) + 12px); }
 
+  nav.toc { position: sticky; top: calc(var(--hdr-h) + 16px); align-self: start; font-size: 13.5px; display: flex; flex-direction: column; max-height: calc(100vh - var(--hdr-h) - 32px); max-height: calc(100dvh - var(--hdr-h) - 32px); min-width: 0; }
+  .toc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 8px; }
+  .toc-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-faint); margin: 0; font-weight: 700; }
+  .toc-filter-label { display: block; font-size: 12px; font-weight: 600; color: var(--ink-soft); margin: 0 0 4px; }
+  .toc-filter-wrap { position: relative; margin: 0 0 6px; }
+  .toc-filter-wrap svg { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); color: var(--ink-faint); pointer-events: none; }
+  .toc-filter { width: 100%; font: inherit; font-size: 13px; color: var(--ink); background: var(--surface); border: 1px solid var(--control-line); border-radius: 7px; padding: 6px 10px 6px 30px; min-height: 34px; }
+  .toc-filter::-webkit-search-cancel-button { cursor: pointer; }
+  .toc-bulk { display: flex; gap: 14px; margin: 0 0 6px; }
+  .toc-textbtn { background: none; border: 0; padding: 4px 0; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--accent); cursor: pointer; border-radius: 4px; }
+  .toc-textbtn:hover { color: var(--accent-ink); text-decoration: underline; }
+  .toc-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; list-style: none; margin: 0; padding: 4px 6px 8px 4px; border-top: 1px solid var(--line); }
+  .toc-scroll::-webkit-scrollbar { width: 6px; }
+  .toc-scroll::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 3px; }
+  .toc-scroll::-webkit-scrollbar-track { background: transparent; }
+  .toc-scroll ul { list-style: none; margin: 0 0 4px; padding: 0 0 0 28px; }
+  .toc-group { margin: 2px 0 0; }
+  .toc-row { display: flex; align-items: flex-start; gap: 2px; }
+  .toc-toggle, .toc-spacer { flex: 0 0 26px; width: 26px; height: 28px; }
+  .toc-toggle { display: inline-flex; align-items: center; justify-content: center; background: none; border: 0; padding: 0; color: var(--ink-faint); cursor: pointer; border-radius: 5px; }
+  .toc-toggle:hover { background: var(--accent-soft); color: var(--accent); }
+  .toc-toggle svg { transition: transform 0.15s ease; }
+  .toc-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+  .toc-link { display: block; flex: 1 1 auto; min-width: 0; padding: 4px 8px; color: var(--ink-soft); text-decoration: none; border-radius: 5px; line-height: 1.4; overflow-wrap: anywhere; }
+  .toc-link:hover { color: var(--ink); background: var(--surface); }
+  .toc-l2 { font-weight: 600; color: var(--ink); }
+  .toc-l3 { font-size: 13px; }
+  .toc-link[aria-current="location"] { color: var(--accent); font-weight: 700; background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+  .toc-group.has-active > .toc-row .toc-l2 { color: var(--accent); }
+  .toc-group.is-filtered-out, .toc-scroll li.is-filtered-out { display: none; }
+  .toc-empty { color: var(--ink-faint); font-size: 13px; margin: 8px 4px; }
+  .toc-close, .toc-open { display: none; }
+  .toc-open svg, .toc-close svg { vertical-align: -3px; margin-right: 6px; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .toc-toggle svg { transition: none; }
+    nav.toc.is-open { animation: none !important; }
+  }
+
+  @media (max-width: 959px) {
+    main { grid-template-columns: minmax(0, 1fr); gap: 0; padding-top: 22px; }
+    header.bar .wrap { flex-wrap: wrap; row-gap: 8px; }
+    .toc-open { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; font-family: inherit; }
+    .brand-link { display: inline-flex; align-items: center; min-height: 44px; }
+    nav.toc { display: none; position: fixed; top: var(--hdr-h); left: 0; right: 0; z-index: 45; max-height: calc(100vh - var(--hdr-h)); max-height: calc(100dvh - var(--hdr-h)); background: var(--surface); border-bottom: 1px solid var(--line-strong); box-shadow: 0 10px 24px rgba(20, 25, 40, 0.14); padding: 12px calc(16px + env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px)); font-size: 15px; }
+    nav.toc.is-open { display: flex; animation: toc-drop 0.16s ease-out; }
+    .toc-close { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; font-family: inherit; }
+    .toc-filter { font-size: 16px; min-height: 44px; }
+    .toc-textbtn { min-height: 44px; font-size: 14px; }
+    .toc-toggle, .toc-spacer { flex-basis: 44px; width: 44px; height: 44px; }
+    .toc-link { display: flex; align-items: center; min-height: 44px; padding: 6px 10px; }
+    .toc-l3 { font-size: 14.5px; }
+    .toc-scroll ul { padding-left: 46px; }
+    .toc-link:hover { background: var(--surface-2); }
+  }
+  @keyframes toc-drop { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+
+  /* Prose keeps about 75 to 80 characters per line; tables and code
+     blocks may use the full column. */
   article { min-width: 0; }
+  article > p, article > ul, article > ol, article > .callout, article section > p, article section > ul { max-width: 62ch; }
   article h1 { font-size: 28px; margin: 0 0 6px; letter-spacing: -0.01em; }
   article .lede { color: var(--ink-soft); font-size: 15.5px; margin: 0 0 28px; }
   article h2 { font-size: 20px; margin: 36px 0 12px; padding-top: 14px; border-top: 1px solid var(--line); letter-spacing: -0.01em; }
@@ -95,16 +164,33 @@
   article table.opts th { text-align: left; padding: 8px 12px; background: var(--surface-2); border-bottom: 1px solid var(--line); font-size: 11px; text-transform: uppercase; color: var(--ink-faint); letter-spacing: 0.06em; }
   article table.opts td { padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
   article table.opts td code { white-space: nowrap; }
+  /* Long values (worker URLs, install paths) would push the table past
+     the column at mid widths; let them wrap there. */
+  @media (max-width: 1279px) {
+    article table.opts td code { white-space: normal; overflow-wrap: anywhere; }
+  }
 
   @media (max-width: 760px) {
-    main { grid-template-columns: 1fr; gap: 18px; }
-    nav.toc { position: static; }
     /* The "What gets installed" table has long Windows paths in <code>
      * elements. On narrow screens those overflow horizontally.
      * Allow the table to scroll and let code text wrap so nothing
      * bleeds outside the viewport. */
     article table.opts { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
     article table.opts td code { white-space: normal; word-break: break-word; }
+    /* Same for the inline-styled webhook table, which has no class. */
+    article table:not(.opts) { display: block; overflow-x: auto; }
+    article table td, article table th { overflow-wrap: anywhere; }
+    article table td code { white-space: normal; }
+    /* Long inline paths in prose break instead of widening the page. */
+    article code { overflow-wrap: anywhere; }
+  }
+
+  /* Print: no navigation, the article runs full width. */
+  @media print {
+    header.bar { position: static; }
+    nav.toc, .toc-open, .brand-link { display: none !important; }
+    main { display: block; max-width: none; padding: 0; }
+    article { max-width: none; }
   }
 </style>
 </head>
@@ -133,89 +219,34 @@
       </svg>
       <div>
         <div class="meta">Umbrella Automation</div>
-        <h1>Watchtower &middot; Docs <span class="version-chip">v0.14.172</span></h1>
+        <h1>Watchtower &middot; Docs <!-- Keep in step with APP_VERSION in index.html --><span class="version-chip">v0.14.173</span></h1>
       </div>
     </a>
     <a class="btn brand-link" href="index.html">&larr; Back to dashboard</a>
+    <button type="button" class="btn toc-open" id="toc-open" aria-controls="toc" aria-expanded="false"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 12h16"/><path d="M4 18h16"/><path d="M4 6h16"/></svg>Contents</button>
   </div>
 </header>
 
 <main>
 
-<nav class="toc">
-  <h2>On this page</h2>
-  <a href="#what" class="section">What Watchtower is</a>
-  <a href="#quick">Quick start</a>
-  <a href="#install" class="section">Install</a>
-  <a href="#install-build">Build the installer (once)</a>
-  <a href="#install-worker">Auto-deploy the worker</a>
-  <a href="#install-flow">Deploy to a client PC</a>
-  <a href="#install-verify">Verify check-in</a>
-  <a href="#install-reinstall">Re-installing</a>
-  <a href="#av-exclusions" class="section">Antivirus / EDR exclusions</a>
-  <a href="#av-why">Why it gets flagged</a>
-  <a href="#av-exclusions-needed">Exclusions to add</a>
-  <a href="#av-sentinelone">SentinelOne &mdash; specific steps</a>
-  <a href="#av-defender">Microsoft Defender &mdash; specific steps</a>
-  <a href="#av-other-vendors">Other EDR vendors</a>
-  <a href="#customize" class="section">Customize install</a>
-  <a href="#customize-silent">Silent / RMM install</a>
-  <a href="#customize-build">build.ps1 parameters</a>
-  <a href="#customize-logmein">Bundle LogMeIn MSI</a>
-  <a href="#customize-dir">Custom install directory</a>
-  <a href="#customize-worker">Alternate worker URL</a>
-  <a href="#uninstall" class="section">Uninstall &amp; decommission</a>
-  <a href="#uninstall-remote">Remote (admin)</a>
-  <a href="#uninstall-local">Local (on the host)</a>
-  <a href="#reactivation">Reactivation</a>
-  <a href="#filtering-decom">Finding decom'd hosts</a>
-  <a href="#tokens" class="section">Install tokens</a>
-  <a href="#tokens-revoke">Revoking a token</a>
-  <a href="#endpoints-table" class="section">Endpoints table</a>
-  <a href="#endpoints-columns">Picking columns</a>
-  <a href="#endpoints-cards">Narrow windows and phones</a>
-  <a href="#clients-mgmt" class="section">Managing clients</a>
-  <a href="#clients-rename">Rename a client</a>
-  <a href="#lifecycle" class="section">Endpoint lifecycle</a>
-  <a href="#lifecycle-retired">Retired hosts (14-day cadence)</a>
-  <a href="#settings" class="section">Settings</a>
-  <a href="#settings-appearance">Appearance (dark mode + text size)</a>
-  <a href="#settings-webhook">Master webhook URL</a>
-  <a href="#updates" class="section">Agent auto-update</a>
-  <a href="#updates-safety">Safety guarantees</a>
-  <a href="#updates-tray">Tray "Check for updates"</a>
-  <a href="#dell" class="section">Dell-aware UX</a>
-  <a href="#dell-tag">Service Tag + Express Code</a>
-  <a href="#captured" class="section">What gets captured</a>
-  <a href="#captured-summary">Per-probe summary</a>
-  <a href="#captured-example">Example check-in payload</a>
-  <a href="#intake-email" class="section">Intake email</a>
-  <a href="#intake-when">When it fires</a>
-  <a href="#intake-contents">What's in it</a>
-  <a href="#backup-monitoring" class="section">Backup monitoring</a>
-  <a href="#backup-fleet">Endpoint visibility</a>
-  <a href="#backup-drawer">Per-host drawer</a>
-  <a href="#storage-monitoring" class="section">Storage health (OMSA)</a>
-  <a href="#storage-fleet">Endpoint visibility</a>
-  <a href="#storage-how">How duration tracks</a>
-  <a href="#windows-updates" class="section">Pending Windows Updates</a>
-  <a href="#windows-updates-fleet">Endpoint visibility</a>
-  <a href="#windows-updates-drawer">Per-host drawer</a>
-  <a href="#windows-updates-cost">Cost note</a>
-  <a href="#hyperv" class="section">Hyper-V parent &harr; guest</a>
-  <a href="#backup-alerts">Email alerts</a>
-  <a href="#exports" class="section">Exports (PDF / CSV / Excel)</a>
-  <a href="#troubleshooting" class="section">Troubleshooting</a>
-  <a href="#operator-commands">Verified operator commands</a>
-  <a href="#recovery">Stuck install recovery</a>
-  <a href="#layout" class="section">What gets installed</a>
-  <span class="staff-only" data-staff-only hidden>
-    <a href="#supply-chain" class="section">Build pipeline security <span class="staff-tag">staff</span></a>
-    <a href="#supply-chain-scanner">CVE scanner (pip-audit)</a>
-    <a href="#supply-chain-sbom">SBOM archive</a>
-    <a href="#supply-chain-dependabot">Dependabot watcher</a>
-    <a href="#supply-chain-roadmap">What's still left</a>
-  </span>
+<nav class="toc" id="toc" aria-label="Guide contents">
+  <div class="toc-head">
+    <p class="toc-title">On this page</p>
+    <button type="button" class="btn toc-close" id="toc-close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>Close</button>
+  </div>
+  <label class="toc-filter-label" for="toc-filter">Filter sections</label>
+  <div class="toc-filter-wrap">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
+    <input type="search" class="toc-filter" id="toc-filter" autocomplete="off" spellcheck="false" aria-describedby="toc-empty">
+  </div>
+  <div class="toc-bulk">
+    <button type="button" class="toc-textbtn" id="toc-expand-all">Expand all</button>
+    <button type="button" class="toc-textbtn" id="toc-collapse-all">Collapse all</button>
+  </div>
+  <!-- Filled from the article's h2/h3 headings by the script at the
+       bottom of the page, so the list always matches the document. -->
+  <ul class="toc-scroll" id="toc-tree"></ul>
+  <p class="toc-empty" id="toc-empty" role="status" hidden>No sections match</p>
 </nav>
 
 <article>
@@ -914,7 +945,7 @@ Remove-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" 
 </ul>
 <p>Hosts that don't run Watchtower can't be correlated &mdash; you'll see "<b>HYPERV-NAME</b> <span style="background:var(--surface-2);color:#475063;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:600;">not monitored</span>" in the VM drawer until you install the agent on the host too. VMware and other hypervisors don't expose the parent identity to the guest in the same way (VMware via vmtools is on the roadmap); VirtualBox doesn't expose it at all.</p>
 
-<h2 id="backup-monitoring">Backup monitoring (continued)</h2>
+<h2 id="backup-monitoring-continued">Backup monitoring (continued)</h2>
 
 <h3 id="backup-alerts">Email alerts on new failures</h3>
 <p>The worker fires a Resend email when a check-in arrives showing a new failed backup attempt. Deduping is based on the WSB <code>lastBackupTime</code> field: one email per new failed attempt, not one per check-in for an ongoing failure. So a daily backup that fails 5 days in a row produces 5 emails (one per day), not dozens.</p>
@@ -1194,6 +1225,311 @@ Write-Host "Cleaned. Download a fresh installer and run it." -ForegroundColor Gr
     margin-left: 10px;
   }
 </style>
+
+<script>
+// Contents navigation. Builds the collapsible list from the article's
+// h2 (groups) and h3 (entries) headings, keeps the entry for the section
+// being read highlighted, and turns into a drop-down panel under 960px.
+// Runs before the staff-gate module below, so the staff section's group
+// is already in the list when the gate shows or hides that section.
+(function () {
+  "use strict";
+  var STORE_KEY = "wt.docs.tocOpen";
+  var NARROW = window.matchMedia("(max-width: 959px)");
+  var REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)");
+  var root = document.documentElement;
+  var header = document.querySelector("header.bar");
+  var nav = document.getElementById("toc");
+  var tree = document.getElementById("toc-tree");
+  var filter = document.getElementById("toc-filter");
+  var empty = document.getElementById("toc-empty");
+  var openBtn = document.getElementById("toc-open");
+  var closeBtn = document.getElementById("toc-close");
+  var CHEVRON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 18 6-6-6-6"/></svg>';
+
+  // Header height feeds scroll-margin-top, the sticky offset and the panel.
+  function measureHeader() { root.style.setProperty("--hdr-h", header.offsetHeight + "px"); }
+  measureHeader();
+  if (window.ResizeObserver) new ResizeObserver(measureHeader).observe(header);
+
+  // ---- Ids: keep existing ones, slugify missing ones, never duplicate.
+  var used = {};
+  document.querySelectorAll("[id]").forEach(function (el) { used[el.id] = (used[el.id] || 0) + 1; });
+  function headingLabel(h) {
+    var c = h.cloneNode(true);
+    c.querySelectorAll(".staff-tag-inline").forEach(function (t) { t.remove(); });
+    return c.textContent.replace(/\s+/g, " ").trim();
+  }
+  function slugify(text) {
+    var base = text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "section";
+    var id = base, n = 2;
+    while (used[id]) id = base + "-" + n++;
+    used[id] = 1;
+    return id;
+  }
+
+  // ---- Build the tree.
+  var groups = [];   // { id, li, link, toggle, list, children: [{ li, link }], section }
+  var entries = [];  // { heading, link, group }
+  var current = null;
+  document.querySelectorAll("article h2, article h3").forEach(function (h) {
+    if (!h.id) h.id = slugify(headingLabel(h));
+    h.setAttribute("tabindex", "-1");
+    var label = headingLabel(h);
+    var a = document.createElement("a");
+    a.href = "#" + h.id;
+    a.textContent = label;
+    if (h.tagName === "H2" || !current) {
+      a.className = "toc-link toc-l2";
+      if (h.querySelector(".staff-tag-inline")) a.insertAdjacentHTML("beforeend", ' <span class="staff-tag">staff</span>');
+      var li = document.createElement("li");
+      li.className = "toc-group";
+      var row = document.createElement("div");
+      row.className = "toc-row";
+      li.appendChild(row);
+      tree.appendChild(li);
+      current = { id: h.id, li: li, row: row, link: a, toggle: null, list: null, children: [], label: label.toLowerCase(), section: h.closest("[data-staff-only]") };
+      groups.push(current);
+      entries.push({ heading: h, link: a, group: current });
+    } else {
+      a.className = "toc-link toc-l3";
+      if (!current.list) {
+        current.list = document.createElement("ul");
+        current.list.id = "toc-g-" + current.id;
+        current.li.appendChild(current.list);
+      }
+      var cli = document.createElement("li");
+      cli.appendChild(a);
+      current.list.appendChild(cli);
+      current.children.push({ li: cli, link: a, label: label.toLowerCase() });
+      entries.push({ heading: h, link: a, group: current });
+    }
+  });
+  groups.forEach(function (g) {
+    if (g.list) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "toc-toggle";
+      b.setAttribute("aria-controls", g.list.id);
+      b.setAttribute("aria-label", "Subsections of " + g.link.textContent.replace(/\s+staff$/, ""));
+      b.innerHTML = CHEVRON;
+      b.addEventListener("click", function () { toggleGroup(g); });
+      g.toggle = b;
+      g.row.appendChild(b);
+    } else {
+      var s = document.createElement("span");
+      s.className = "toc-spacer";
+      s.setAttribute("aria-hidden", "true");
+      g.row.appendChild(s);
+    }
+    g.row.appendChild(g.link);
+    // Mirror the staff gate: the group shows only when its section does.
+    if (g.section) {
+      g.li.hidden = g.section.hidden;
+      new MutationObserver(function () { g.li.hidden = g.section.hidden; renderOpen(); })
+        .observe(g.section, { attributes: true, attributeFilter: ["hidden"] });
+    }
+  });
+
+  // ---- Open / closed state. Manual choices persist; the group holding
+  // the section being read opens on its own unless the reader just
+  // collapsed it.
+  var manual = {};
+  try { manual = JSON.parse(localStorage.getItem(STORE_KEY) || "{}") || {}; } catch (e) { manual = {}; }
+  function saveManual() { try { localStorage.setItem(STORE_KEY, JSON.stringify(manual)); } catch (e) { /* storage blocked */ } }
+  var activeEntry = null;
+  var suppressed = null; // group id the reader collapsed while it was active
+  var query = "";
+  function isOpen(g) {
+    if (query) return true;
+    if (activeEntry && activeEntry.group === g && suppressed !== g.id) return true;
+    return manual[g.id] === true;
+  }
+  function renderOpen() {
+    groups.forEach(function (g) {
+      if (!g.list) return;
+      var open = isOpen(g);
+      g.list.hidden = !open;
+      g.toggle.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+  }
+  function toggleGroup(g) {
+    var open = !isOpen(g);
+    manual[g.id] = open;
+    if (activeEntry && activeEntry.group === g) suppressed = open ? null : g.id;
+    saveManual();
+    renderOpen();
+  }
+  document.getElementById("toc-expand-all").addEventListener("click", function () {
+    groups.forEach(function (g) { if (g.list) manual[g.id] = true; });
+    suppressed = null;
+    saveManual();
+    renderOpen();
+  });
+  document.getElementById("toc-collapse-all").addEventListener("click", function () {
+    groups.forEach(function (g) { if (g.list) manual[g.id] = false; });
+    suppressed = activeEntry ? activeEntry.group.id : null;
+    saveManual();
+    renderOpen();
+  });
+
+  // ---- Active entry.
+  function keepVisibleInList(link) {
+    // Scroll only the list (never the page) just enough to show the link.
+    if (!link.offsetParent) return;
+    var lr = link.getBoundingClientRect();
+    var tr = tree.getBoundingClientRect();
+    if (lr.top < tr.top + 4) tree.scrollTop -= (tr.top + 4 - lr.top);
+    else if (lr.bottom > tr.bottom - 4) tree.scrollTop += (lr.bottom - (tr.bottom - 4));
+  }
+  function setActive(entry) {
+    if (entry === activeEntry) return;
+    if (activeEntry) {
+      activeEntry.link.removeAttribute("aria-current");
+      activeEntry.group.li.classList.remove("has-active");
+    }
+    if (!activeEntry || !entry || activeEntry.group !== entry.group) suppressed = null;
+    activeEntry = entry;
+    if (entry) {
+      entry.link.setAttribute("aria-current", "location");
+      entry.group.li.classList.add("has-active");
+    }
+    renderOpen();
+    if (entry) keepVisibleInList(entry.link);
+  }
+  function visibleEntries() {
+    return entries.filter(function (e) { return e.heading.offsetParent !== null; });
+  }
+  // After a click the chosen entry stays highlighted until the reader
+  // scrolls on, even when a short section lets the next heading into the
+  // top third of the window.
+  var spyLockUntil = 0, pinned = null, pinnedY = null;
+  function computeActive() {
+    if (Date.now() < spyLockUntil) return;
+    if (pinned) {
+      if (pinnedY === null) { pinnedY = window.scrollY; return; }
+      if (Math.abs(window.scrollY - pinnedY) < 8) return;
+      pinned = null;
+    }
+    var list = visibleEntries();
+    if (!list.length) return;
+    var doc = document.documentElement;
+    if (window.innerHeight + window.scrollY >= doc.scrollHeight - 2) { setActive(list[list.length - 1]); return; }
+    var line = Math.max(window.innerHeight / 3, header.offsetHeight + 16);
+    var pick = list[0];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].heading.getBoundingClientRect().top <= line) pick = list[i]; else break;
+    }
+    setActive(pick);
+  }
+  // The observer fires when a heading crosses the band between the header
+  // and the top third of the window. A jump (scrollbar drag, End key)
+  // can carry a heading straight past that band without an observer
+  // event, and the last section may never reach it at the bottom of the
+  // page, so a frame-throttled scroll check backs it up.
+  if ("IntersectionObserver" in window) {
+    var io = new IntersectionObserver(computeActive, { rootMargin: "-" + header.offsetHeight + "px 0px -67% 0px", threshold: [0, 1] });
+    entries.forEach(function (e) { io.observe(e.heading); });
+  }
+  var scrollTick = false;
+  window.addEventListener("scroll", function () {
+    if (scrollTick) return;
+    scrollTick = true;
+    requestAnimationFrame(function () { scrollTick = false; computeActive(); });
+  }, { passive: true });
+
+  // ---- Navigation.
+  function goTo(entry, pushHash) {
+    var smooth = !REDUCED.matches;
+    spyLockUntil = Date.now() + (smooth ? 1200 : 0);
+    pinned = entry;
+    pinnedY = null;
+    setActive(entry);
+    entry.heading.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
+    entry.heading.focus({ preventScroll: true });
+    if (pushHash && location.hash !== "#" + entry.heading.id) history.pushState(null, "", "#" + entry.heading.id);
+  }
+  window.addEventListener("scrollend", function () {
+    if (pinned && Date.now() < spyLockUntil) pinnedY = window.scrollY;
+    spyLockUntil = 0;
+  });
+  entries.forEach(function (e) {
+    e.link.addEventListener("click", function (ev) {
+      if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+      ev.preventDefault();
+      if (NARROW.matches) closePanel(false);
+      goTo(e, true);
+    });
+  });
+
+  // ---- Filter.
+  function applyFilter() {
+    query = filter.value.trim().toLowerCase();
+    var any = false;
+    groups.forEach(function (g) {
+      var groupHit = !query || g.label.indexOf(query) !== -1;
+      var childHit = false;
+      g.children.forEach(function (c) {
+        var hit = groupHit || c.label.indexOf(query) !== -1;
+        c.li.classList.toggle("is-filtered-out", !hit);
+        if (hit && query) childHit = true;
+      });
+      var show = groupHit || childHit;
+      g.li.classList.toggle("is-filtered-out", !show);
+      if (show && !g.li.hidden) any = true;
+    });
+    empty.hidden = any;
+    renderOpen();
+  }
+  filter.addEventListener("input", applyFilter);
+  filter.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape" && filter.value) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      filter.value = "";
+      applyFilter();
+    }
+  });
+
+  // ---- Narrow-screen panel.
+  function openPanel() {
+    nav.classList.add("is-open");
+    openBtn.setAttribute("aria-expanded", "true");
+    if (activeEntry) keepVisibleInList(activeEntry.link);
+    closeBtn.focus();
+  }
+  function closePanel(returnFocus) {
+    nav.classList.remove("is-open");
+    openBtn.setAttribute("aria-expanded", "false");
+    if (returnFocus) openBtn.focus();
+  }
+  openBtn.addEventListener("click", function () {
+    if (nav.classList.contains("is-open")) closePanel(true); else openPanel();
+  });
+  closeBtn.addEventListener("click", function () { closePanel(true); });
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape" && nav.classList.contains("is-open")) closePanel(true);
+  });
+  NARROW.addEventListener("change", function () { if (!NARROW.matches) closePanel(false); });
+
+  // ---- Start.
+  renderOpen();
+  computeActive();
+  // A hash for a heading whose id was added above cannot have scrolled
+  // during page load; land on it now.
+  // It runs again on load because the browser's own reload scroll
+  // restore can land after this script and ignore the header offset.
+  function landOnHash() {
+    if (location.hash.length < 2) return;
+    var target = null;
+    try { target = document.getElementById(decodeURIComponent(location.hash.slice(1))); } catch (e) { target = null; }
+    var hit = entries.filter(function (e) { return e.heading === target; })[0];
+    if (hit) { spyLockUntil = 0; pinned = hit; pinnedY = null; setActive(hit); hit.heading.scrollIntoView({ block: "start" }); }
+  }
+  landOnHash();
+  window.addEventListener("load", function () { setTimeout(landOnHash, 0); });
+})();
+</script>
 
 <script type="module">
 // Staff-only section gate.
