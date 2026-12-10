@@ -84,7 +84,7 @@ shows the fleet, lets us drill into any PC, and lets us flip kill-switches
 /agents/{pcId}                       # pcId = stable per-install UUID, NOT hostname
   hostname: string
   workgroup: string
-  client: string                     # which client this PC belongs to (e.g. "OPFD")
+  client: string                     # which client this PC belongs to (e.g. "NWD")
   installedAt: timestamp
   lastCheckin: timestamp
   agentVersion: string
@@ -193,8 +193,8 @@ in the dashboard which probes failed and why.
 
 ## Build & deploy
 
-- **Agent**: `installer/build.ps1 -ClientName "OPFD" -Token <generated>`
-  produces `installer/dist/Watchtower-Setup-OPFD.exe`. Token + client
+- **Agent**: `installer/build.ps1 -ClientName "NWD" -Token <generated>`
+  produces `installer/dist/Watchtower-Setup-NWD.exe`. Token + client
   name are baked into the installer; the installer drops them into
   `%ProgramData%\Watchtower\config.json` on first run.
 - **Worker**: `cd worker && wrangler deploy`.

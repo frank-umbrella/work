@@ -518,9 +518,9 @@ function buildFixtures(now) {
     nwd: { id: "sample-client-northwind", name: "Northwind Dental (sample)", notes: "Two-chair dental office. Front desk opens at 7:30.", helpDeskUrl: "https://helpdesk.example.com/northwind", sentinelOneToken: "SAMPLE-S1-SITE-TOKEN-NORTHWIND-NOT-REAL", createdAt: iso(420 * D), createdBy: ADMIN },
     hsl: { id: "sample-client-harbor", name: "Harbor Street Law (sample)", notes: "Hyper-V host with three guests. Partners travel with laptops.", helpDeskUrl: "https://helpdesk.example.com/harbor-street", sentinelOneToken: "SAMPLE-S1-SITE-TOKEN-HARBOR-NOT-REAL", createdAt: iso(380 * D), createdBy: ADMIN },
     bvp: { id: "sample-client-bluevalley", name: "Blue Valley Pediatrics (sample)", notes: null, createdAt: iso(300 * D), createdBy: TECH },
-    crf: { id: "sample-client-cedar", name: "Cedar Ridge Farm Supply (sample)", notes: "Shop floor PCs are shared logins.", createdAt: iso(250 * D), createdBy: TECH },
+    crf: { id: "sample-client-cedar", name: "Cedar Ridge Farm Supply (sample)", notes: "Shop floor endpoints use shared logins.", createdAt: iso(250 * D), createdBy: TECH },
     lrv: { id: "sample-client-longname", name: "The Lakeside Regional Cooperative of Independent Veterinary Clinics and Animal Hospitals (sample)", notes: "Very long client name on purpose: checks wrapping in the table, the drawer subhead and the client filter.", helpDeskUrl: "https://helpdesk.example.com/a/very/long/path/for/the/lakeside/regional/veterinary/cooperative/portal", createdAt: iso(90 * D), createdBy: ADMIN },
-    qpb: { id: "sample-client-quietpines", name: "Quiet Pines Bookkeeping (sample)", notes: "Signed last week. No machines installed yet.", createdAt: iso(5 * D), createdBy: ADMIN },
+    qpb: { id: "sample-client-quietpines", name: "Quiet Pines Bookkeeping (sample)", notes: "Signed last week. No agents installed yet.", createdAt: iso(5 * D), createdBy: ADMIN },
   };
   for (const c of Object.values(clients)) {
     const { id, ...rest } = c;
@@ -1080,7 +1080,7 @@ function buildFixtures(now) {
   endpoint({
     host: "CRF-SHOP-PC", client: "crf", hw: "generic", os: "w10", int: "10.50.0.44", ext: "198.51.100.88", isp: 0,
     checkinAgo: 30 * H,
-    top: { decommissioned: true, decommissionedAt: iso(6 * H), decommissionedBy: "admin", decommissionedByEmail: ADMIN, decommissionedReason: "Replaced by a new shop PC (sample)" },
+    top: { decommissioned: true, decommissionedAt: iso(6 * H), decommissionedBy: "admin", decommissionedByEmail: ADMIN, decommissionedReason: "Replaced by a new shop endpoint (sample)" },
     config: { uninstall: true },
   });
   endpoint({
@@ -1193,7 +1193,7 @@ function buildFixtures(now) {
   note("BVP-SRV-01", 10 * D, "Server is due for replacement in Q2. Quote sent.\nKeep an eye on the RAID until then.", null);
   note("HSL-HYP-01", 3 * D, "SMART warning on 0:1:2. Disk is a hot spare, low urgency.", "omsa");
   note("HSL-HYP-01", 20 * H, "NAS share filled up. Pruned old exports, should recover tonight.", "wsb", { by: ADMIN, name: "Sample Admin" });
-  note("NWD-FRONT-01", 15 * D, "Front desk PC. Do not reboot during office hours (7:30 to 17:00).", null);
+  note("NWD-FRONT-01", 15 * D, "Front desk endpoint. Do not reboot during office hours (7:30 to 17:00).", null);
 
   // ----- activity -----
   const host = (h) => ({ type: "host", id: agentIds[h], label: h });
@@ -1206,13 +1206,13 @@ function buildFixtures(now) {
   };
   act(8 * MIN, "host_first_seen", host("BVP-NEW-01"), "bvp", { agentVersion: LATEST_AGENT, externalIp: "192.0.2.50" }, agentActor("BVP-NEW-01"));
   act(3 * H, "ip_change", host("HSL-PARTNER-LT"), "hsl", { previousIp: "198.51.100.20", newIp: "203.0.113.77" }, agentActor("HSL-PARTNER-LT"));
-  act(6 * H, "agent_decommissioned", host("CRF-SHOP-PC"), "crf", { reason: "Replaced by a new shop PC (sample)" }, adminActor());
+  act(6 * H, "agent_decommissioned", host("CRF-SHOP-PC"), "crf", { reason: "Replaced by a new shop endpoint (sample)" }, adminActor());
   act(10 * H, "wsb_failure", host("HSL-HYP-01"), "hsl", { result: "Failed" }, agentActor("HSL-HYP-01"));
   act(11 * H, "wsb_failure", host("BVP-SRV-01"), "bvp", { result: "Failed" }, agentActor("BVP-SRV-01"));
   act(20 * H, "endpoint_note_added", host("HSL-HYP-01"), "hsl", { eventKind: "wsb" }, adminActor());
   act(26 * H, "alerts_snoozed", host("BVP-NURSE-01"), "bvp", { kind: "wu-critical", hours: 72 }, adminActor(TECH));
   act(30 * H, "monitoring_disabled", host("BVP-LAB-PC"), "bvp", { kind: "disk", monitorField: "monitorDisk" }, adminActor(TECH));
-  act(30 * H + 5 * MIN, "marked_false_positive", host("BVP-LAB-PC"), "bvp", { kind: "wsb", monitorField: "monitorWsb", reason: "Lab PC uses Carbonite, not WSB (sample)" }, adminActor(TECH));
+  act(30 * H + 5 * MIN, "marked_false_positive", host("BVP-LAB-PC"), "bvp", { kind: "wsb", monitorField: "monitorWsb", reason: "Lab endpoint uses Carbonite, not WSB (sample)" }, adminActor(TECH));
   act(2 * D, "force_update_requested", host("LRV-OLD-WIN10"), "lrv", { currentVersion: "0.14.24" }, adminActor());
   act(2 * D + 1 * H, "update_applied", host("LRV-SURGERY-01"), "lrv", { from: "0.14.54", to: LATEST_AGENT }, agentActor("LRV-SURGERY-01"));
   act(3 * D, "backup_disk_aged", host("BVP-SRV-01"), "bvp", { target: "BVP-SRV-01 2023_10_18 DISK_01", ageDays: 1147, thresholdDays: 913, newestBackup: iso(6 * D) }, agentActor("BVP-SRV-01"));
@@ -1275,7 +1275,7 @@ function createFetch({ store, fs, workerUrl, user }) {
         return notAvailable("Resending the intake email");
       case "/decommission": {
         const p = `agents/${body.pcId}`;
-        if (!store.has(p)) return json({ error: "Host not found" }, 404);
+        if (!store.has(p)) return json({ error: "Endpoint not found" }, 404);
         await fs.updateDoc(fs.doc(null, "agents", body.pcId), {
           decommissioned: true, decommissionedAt: SampleTimestamp.now(), decommissionedBy: "admin",
           decommissionedByEmail: user.email, decommissionedReason: body.reason || null,
@@ -1287,14 +1287,14 @@ function createFetch({ store, fs, workerUrl, user }) {
       }
       case "/force-update": {
         const a = store.get(`agents/${body.pcId}`);
-        if (!a) return json({ error: "Host not found" }, 404);
+        if (!a) return json({ error: "Endpoint not found" }, 404);
         await fs.setDoc(ensureConfig(body.pcId), { forceUpdate: true }, { merge: true });
         await logAct("force_update_requested", { type: "host", id: body.pcId, label: a.hostname }, a.client, { currentVersion: a.agentVersion });
         return json({ ok: true });
       }
       case "/reassign-client": {
         const a = store.get(`agents/${body.pcId}`);
-        if (!a) return json({ ok: false, error: "Host not found" }, 404);
+        if (!a) return json({ ok: false, error: "Endpoint not found" }, 404);
         if (!originalClient.has(body.pcId)) originalClient.set(body.pcId, { client: a.client, clientId: a.clientId });
         let target = originalClient.get(body.pcId);
         if (body.clientId) {
