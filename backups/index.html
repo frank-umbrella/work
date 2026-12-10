@@ -483,6 +483,7 @@
         </span>
         <label class="chk"><input type="checkbox" id="fFocus" /> Highlighted only</label>
         <label class="chk"><input type="checkbox" id="fLatest" /> Latest per server</label>
+        <label class="chk"><input type="checkbox" id="fRetired" /> Show retired</label>
         <button class="btn sm" id="solFilterChip" hidden></button>
         <div class="grow"></div>
         <button class="btn sm" id="importBtn">Import</button>
@@ -627,7 +628,7 @@ const firebaseConfig = {
   appId:             "1:637038228926:web:e8a793889c70162f0935ef"
 };
 
-const APP_VERSION    = "0.10.0";
+const APP_VERSION    = "0.11.0";
 const ALLOWED_DOMAIN = "umbrellaautomation.com";
 const OWNER_EMAIL    = "frank@umbrellaautomation.com";
 
@@ -1155,7 +1156,11 @@ function subscribeActivity() {
 // STATS
 // ---------------------------------------------------------------
 function renderStats() {
-  const a = state.audits;
+  // Fleet numbers count ACTIVE audits only — retired records (dead/past
+  // clients) would otherwise inflate every count. A "Retired" card appears
+  // when any exist so they're still visible at a glance.
+  const a = state.audits.filter(x => !x.retired);
+  const retiredCount = state.audits.length - a.length;
   const clients = new Set(a.map(x => x.client).filter(Boolean));
   const focus = a.filter(x => x.focus).length;
   const errors = a.filter(x => (x.errors || "").trim()).length;
@@ -1168,6 +1173,7 @@ function renderStats() {
     { n: errors, l: "With errors logged", cls: errors ? "bad" : "" },
     { n: stale, l: "Local backup ≥ 30d", cls: stale ? "warn" : "" },
     { n: recTested, l: "Recovery media tested", cls: "ok" },
+    ...(retiredCount ? [{ n: retiredCount, l: "Retired" }] : []),
   ];
   $("#stats").innerHTML = cards.map(c =>
     `<div class="stat ${c.cls || ""}"><div class="n">${c.n}</div><div class="l">${esc(c.l)}</div></div>`).join("");
@@ -1349,7 +1355,9 @@ initTheme();
 function filteredSorted() {
   const term = $("#search").value.trim().toLowerCase();
   const fc = $("#fClient").value, fa = $("#fAuditor").value, fp = $("#fPriority").value, ff = $("#fFocus").checked;
+  const showRetired = $("#fRetired").checked;
   let rows = state.audits.filter(r => {
+    if (!showRetired && r.retired) return false;   // retired hidden by default
     if (fc && r.client !== fc) return false;
     if (fa && r.auditor !== fa) return false;
     if (fp && r.priority !== fp) return false;
@@ -1488,7 +1496,15 @@ function cellHtml(r, k) {
   }
   if (f.t === "bool") return td(v ? '<span class="pill focus">FOCUS</span>' : "");
   if (k === "priority" && v) return td(`<span class="pill ${v.toLowerCase()}">${esc(v)}</span>`);
-  if (f.t === "multi") return td((v || []).map(x => f.k === "backupSolutions" ? solTagT(x) : `<span class="tag">${esc(x)}</span>`).join(""));
+  if (f.t === "multi") {
+    let arr = v || [];
+    // Item E: with a backup-solution filter active, put the matched solution
+    // first in every cell so the matching tags line up down the column.
+    if (f.k === "backupSolutions" && state.solFilter && arr.includes(state.solFilter)) {
+      arr = [state.solFilter, ...arr.filter(x => x !== state.solFilter)];
+    }
+    return td(arr.map(x => f.k === "backupSolutions" ? solTagT(x) : `<span class="tag">${esc(x)}</span>`).join(""));
+  }
   if (f.t === "date") return td(fmtDate(v));
   if (f.sensitive && v) return td('<span class="secret">••••••</span>');
   const nab = naBubble(v);                       // "VM - N/A" / "Workstation - N/A" -> bubble
@@ -1500,6 +1516,7 @@ function cellHtml(r, k) {
 ["search", "fClient", "fAuditor", "fPriority"].forEach(id => $("#" + id).addEventListener("input", renderTable));
 $("#fFocus").addEventListener("change", renderTable);
 $("#fLatest").addEventListener("change", renderTable);
+$("#fRetired").addEventListener("change", () => { renderStats(); renderTable(); });
 
 function buildClientFilter() {
   const sel = $("#fClient");

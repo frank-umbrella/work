@@ -73,6 +73,17 @@ Pages. Two server-side pieces are deployed separately:
 
 ## Changelog
 
+### v0.11.0 - 2026-12-10
+Two dashboard tweaks for working with a growing list.
+- **Retired records are hidden by default.** Audits marked retired (dead or
+  past clients) no longer clutter the active list. A **Show retired** toggle in
+  the toolbar brings them back when you need them, and a **Retired** stat card
+  shows how many there are. The fleet counts (audited servers, clients, etc.)
+  now count active audits only.
+- **Tag-click ordering.** Clicking a backup-solution tag already filters to it;
+  now it also pulls that solution to the front of every row's tag cell, so the
+  matching tags line up neatly down the column.
+
 ### v0.10.0 - 2026-12-10
 Server passwords are now visible only to the owner. Before this, the password
 for each audit sat on the audit record itself, where any signed-in Umbrella
