@@ -288,6 +288,18 @@ service cloud.firestore {
       allow get, create, update, delete: if isMSPAdmin() && request.auth.uid == uid;
     }
 
+    // -------- /backup_secrets/{auditId} --------
+    // Owner-only credential store (0.10.0). The per-audit password used to
+    // live on the /backup_audits doc, where ANY admin for whom Backup Audits
+    // is open could read it. It now lives here, keyed by the audit's doc id,
+    // and ONLY the owner (frank@umbrellaautomation.com) may read or write it.
+    // This is real access control, not a UI mask: another signed-in admin's
+    // read of this collection is refused by Firestore. The digest worker does
+    // not touch it; it reads via service account anyway, which bypasses rules.
+    match /backup_secrets/{auditId} {
+      allow read, write: if backupsOwner();
+    }
+
     // -------- Sundial (work/sundial) --------
     // Personal hours tracker. Shares THIS project's login like Backup
     // Audits, but the data is per-user: /sundial_users/{uid} holds the

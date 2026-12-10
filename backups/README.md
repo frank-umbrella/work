@@ -37,7 +37,8 @@ Live: <https://frank-umbrella.github.io/work/backups/>
 - `index.html` — single-file SPA. Firebase Auth (Google) + Firestore.
   No build step.
 - Firestore collections (in `watchtower-6fbe1`): `/backup_audits`,
-  `/backup_activity`, `/backup_settings/activity_viewers`, `/backup_users`.
+  `/backup_activity`, `/backup_settings/activity_viewers`, `/backup_users`,
+  and `/backup_secrets` (owner-only credential store, see below).
 - Security rules live in **`../watchtower/firestore.rules`** (a Firebase
   project has one ruleset; Backups' rules were appended there). Deploy from
   `work/watchtower` with the account that owns `watchtower-6fbe1`.
@@ -71,6 +72,20 @@ Pages. Two server-side pieces are deployed separately:
 2. **Digest worker**: see `worker/README.md`.
 
 ## Changelog
+
+### v0.10.0 - 2026-12-10
+Server passwords are now visible only to the owner. Before this, the password
+for each audit sat on the audit record itself, where any signed-in Umbrella
+admin could reveal it. Now each password lives in a separate, owner-only store
+that Firestore refuses to anyone but `frank@umbrellaautomation.com` — real
+access control, not just a hidden field.
+- Passwords moved out of `/backup_audits` into a new `/backup_secrets`
+  collection, locked to the owner by a Firestore rule. Existing passwords were
+  migrated across and removed from the audit records.
+- The **Password** field only appears — in the form and in the detail
+  drawer — when the owner is signed in. Everyone else no longer sees it at all.
+- The owner reveals a password on demand in the detail drawer; it's fetched
+  only at that moment, never loaded with the rest of the audit.
 
 ### v0.9.1 - 2026-12-09
 The wall board TV's account could have opened Backup Audits if the

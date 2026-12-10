@@ -627,7 +627,7 @@ const firebaseConfig = {
   appId:             "1:637038228926:web:e8a793889c70162f0935ef"
 };
 
-const APP_VERSION    = "0.9.1";
+const APP_VERSION    = "0.10.0";
 const ALLOWED_DOMAIN = "umbrellaautomation.com";
 const OWNER_EMAIL    = "frank@umbrellaautomation.com";
 
@@ -1743,11 +1743,25 @@ function openForm(record, opts = {}) {
   $("#formSub").textContent = isNew && !clone ? "Fill in what you checked. Advanced fields are optional."
     : `${data.client || ""} — ${data.server || ""}${clone ? " · new dated record, the previous audit is kept" : ""}`;
   $("#coreFields").innerHTML = FIELDS.filter(f => f.g === "core").map(f => fieldBlock(f, data[f.k])).join("");
-  $("#advFields").innerHTML  = FIELDS.filter(f => f.g === "advanced").map(f => fieldBlock(f, data[f.k])).join("");
+  // 0.10.0: the Password field is owner-only. For everyone else it isn't even
+  // rendered — the value lives in the owner-only /backup_secrets store, not on
+  // the audit doc, so no other admin can read or write it.
+  $("#advFields").innerHTML  = FIELDS.filter(f => f.g === "advanced" && (f.k !== "password" || state.isOwner)).map(f => fieldBlock(f, data[f.k])).join("");
   $("#advBlock").open = clone;   // show advanced when re-auditing so values can be updated
   $("#deleteBtn").hidden = isNew;
   // New / re-audit defaults to today's date so each audit is date-stamped.
   if (isNew) { const d = $("#f_auditDate"); if (d) d.value = new Date().toISOString().slice(0, 10); }
+  // Owner editing/re-auditing an existing server: pull the stored password into
+  // the field. A brand-new audit has none to load.
+  state._pwLoaded = !(record && state.isOwner);   // nothing to load for a new record
+  if (record && state.isOwner) {
+    const srcId = record.id;
+    getDoc(doc(db, "backup_secrets", srcId)).then(snap => {
+      const pwEl = $("#f_password");
+      if (pwEl && snap.exists() && snap.data().password) pwEl.value = snap.data().password;
+      state._pwLoaded = true;
+    }).catch(e => { console.warn("secret load failed:", e); state._pwLoaded = false; });
+  }
   // wire status segments
   $$(".seg").forEach(seg => seg.addEventListener("click", e => {
     const b = e.target.closest("button"); if (!b) return;
@@ -1783,10 +1797,35 @@ $("#newBtn").addEventListener("click", () => openForm(null));
 $("#formClose").addEventListener("click", () => $("#formOverlay").hidden = true);
 $("#cancelBtn").addEventListener("click", () => $("#formOverlay").hidden = true);
 
+// 0.10.0: owner-only credential store. The password for audit {id} lives at
+// /backup_secrets/{id}, which the Firestore rules let ONLY the owner read or
+// write. A non-owner never calls this (their form has no password field).
+async function saveSecret(id, pw) {
+  if (!state.isOwner || !id) return;
+  pw = (pw || "").trim();
+  try {
+    if (pw) {
+      await setDoc(doc(db, "backup_secrets", id),
+        { password: pw, updatedAt: serverTimestamp(), updatedBy: state.user.email }, { merge: true });
+    } else if (state._pwLoaded) {
+      // Owner cleared a password that had been loaded -> remove the stored one.
+      await deleteDoc(doc(db, "backup_secrets", id));
+    }
+  } catch (e) {
+    console.warn("saveSecret failed:", e);
+    toast("Password wasn't saved: " + (e.message || e), true);
+  }
+}
+
 $("#saveBtn").addEventListener("click", async () => {
   const data = collectForm();
   if (!data.client) { toast("Client is required.", true); return; }
   if (!data.server) { toast("Server / workstation name is required.", true); return; }
+  // 0.10.0: the password never rides along on the audit doc. It goes only to
+  // the owner-only /backup_secrets store (see saveSecret). For a non-owner the
+  // field isn't rendered, so collectForm returns "" — strip it either way.
+  const pw = data.password;
+  delete data.password;
   $("#saveBtn").disabled = true;
   try {
     const meta = {
@@ -1797,12 +1836,14 @@ $("#saveBtn").addEventListener("click", async () => {
     if (state.editingId) {
       const prev = state.audits.find(a => a.id === state.editingId) || {};
       await updateDoc(doc(db, "backup_audits", state.editingId), { ...data, ...meta });
+      await saveSecret(state.editingId, pw);
       await logActivity("update", state.editingId, data, prev);
       toast("Audit updated.");
     } else {
       const ref = await addDoc(collection(db, "backup_audits"), {
         ...data, ...meta, createdAt: serverTimestamp(), createdBy: state.user.email, createdByName: state.user.name,
       });
+      await saveSecret(ref.id, pw);
       await logActivity("create", ref.id, data, {});
       toast("Audit saved.");
     }
@@ -1890,10 +1931,16 @@ function openDetail(id) {
   for (const [title, keys] of groups) {
     const rows = keys.map(k => {
       const f = FIELD_BY_KEY[k]; let v = r[k];
+      // 0.10.0: the password lives in the owner-only /backup_secrets store, not
+      // on this doc. Only the owner gets a row, and its value is fetched on
+      // demand when "reveal" is clicked — other admins never see it at all.
+      if (f.sensitive) {
+        if (!state.isOwner) return "";
+        return `<div class="drow"><div class="k">🔑 ${esc(f.label)}</div><div class="v"><span class="secret">••••••</span><span class="reveal" data-reveal-secret>reveal</span></div></div>`;
+      }
       if (v == null || v === "" || (Array.isArray(v) && !v.length) || (f.t === "bool" && !v)) return "";
       let vh;
-      if (f.sensitive) vh = `<span class="secret" data-secret="${esc(v)}">••••••</span><span class="reveal" data-reveal>reveal</span>`;
-      else if (f.t === "status") vh = `<span class="status ${statusClass(v)}">${esc(v)}</span>`;
+      if (f.t === "status") vh = `<span class="status ${statusClass(v)}">${esc(v)}</span>`;
       else if (f.t === "multi") vh = (v || []).map(x => f.k === "backupSolutions" ? solTag(x) : `<span class="tag">${esc(x)}</span>`).join("");
       else if (f.t === "bool") vh = "Yes";
       else if (f.t === "date") vh = fmtDate(v);
@@ -1918,9 +1965,19 @@ function openDetail(id) {
     html = `<div class="detail-grp"><h3>History — ${esc(hist.length)} audits for this server</h3>${items}</div>` + html;
   }
   $("#detailBody").innerHTML = html || '<div class="notice">No data.</div>';
-  $$("[data-reveal]", $("#detailBody")).forEach(el => el.addEventListener("click", () => {
-    const s = el.previousElementSibling;
-    s.textContent = s.dataset.secret; el.remove();
+  // Owner-only password reveal: fetch from /backup_secrets on click (the rules
+  // refuse this collection to anyone else, so the row only exists for the owner).
+  $$("[data-reveal-secret]", $("#detailBody")).forEach(el => el.addEventListener("click", async () => {
+    const span = el.previousElementSibling;
+    const wantId = detailId;
+    el.textContent = "…";
+    try {
+      const snap = await getDoc(doc(db, "backup_secrets", wantId));
+      if (detailId !== wantId) return;   // drawer navigated away while fetching
+      const pw = snap.exists() ? (snap.data().password || "") : "";
+      span.textContent = pw || "(none set)";
+      el.remove();
+    } catch (e) { el.textContent = "reveal"; toast("Couldn't read the password: " + (e.message || e), true); }
   }));
   $$("[data-hist]", $("#detailBody")).forEach(el => el.addEventListener("click", () => openDetail(el.dataset.hist)));
   $("#detailOverlay").hidden = false;
