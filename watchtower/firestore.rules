@@ -213,6 +213,21 @@ service cloud.firestore {
         allow create, update, delete: if false;
       }
 
+      // -------- /agents/{pcId}/events/{eventId} --------
+      // Endpoint event log (agent 0.14.57, worker 0.4.0): boots,
+      // shutdowns / restarts (with the Windows account that started
+      // them), crashes, sleep / wake, network up / down, LogMeIn service
+      // changes, and "could not reach Watchtower" periods. Doc fields:
+      //   ts, kind, cause, detail, eventId, receivedAt, hostname, client
+      // Written only by the worker (service account, bypasses rules),
+      // which also deletes events older than 90 days.
+      //
+      // Read: MSP admins only. Write: nobody from a browser.
+      match /events/{eventId} {
+        allow get, list: if isMSPAdmin();
+        allow create, update, delete: if false;
+      }
+
       // -------- /agents/{pcId}/notes/{noteId} --------
       // Operator notes attached to a specific endpoint. Shared across
       // all signed-in MSP staff so anyone looking at the host can see

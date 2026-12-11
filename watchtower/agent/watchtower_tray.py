@@ -299,9 +299,9 @@ def _tooltip(state):
 
 
 def _on_check_now(icon, item):
-    """Drop a marker file so the service picks up an unscheduled check-in
-    next time it loops. (In v0.1.0 the service's loop tick is daily, so
-    'check now' really means 'next time the service wakes up.')"""
+    """Drop a marker file; the service (0.14.57+) looks for it on its
+    one-minute tick, deletes it and checks in right away, so the check-in
+    starts within about a minute. Same path as checkin.RUN_NOW_MARKER."""
     try:
         cfg_mod.DATA_DIR.mkdir(parents=True, exist_ok=True)
         RUN_NOW_MARKER.touch(exist_ok=True)

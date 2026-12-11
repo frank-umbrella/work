@@ -93,7 +93,7 @@
 </header>
 
 <p class="lede">Watchtower is an internal monitoring tool Umbrella Automation runs on the Windows endpoints we manage for our clients. This page describes what the agent reports back, where that data is stored, who can read it, and how long we keep it.</p>
-<p class="updated">Last updated: 2026-05-27</p>
+<p class="updated">Last updated: 2026-12-11</p>
 
 <div class="callout">
   <b>Watchtower is operational telemetry for an existing managed-services relationship.</b> It is not a consumer product. We only install it on endpoints owned by our MSP clients under a signed service agreement, and the data it collects only goes to Umbrella Automation staff: not sold, not shared with third parties for marketing, not used for any purpose outside of supporting and securing your IT environment.
@@ -101,7 +101,7 @@
 
 <h2 id="what">1. What we collect</h2>
 
-<p>The agent runs once per day on each monitored endpoint and reports a single check-in payload to our Cloudflare Worker, which writes it to our Firestore database. The categories below are the complete list of fields the agent can populate. Nothing else is collected, recorded, or transmitted.</p>
+<p>The agent runs once per day on each monitored endpoint and reports a single check-in payload to our Cloudflare Worker, which writes it to our Firestore database. Between check-ins it also sends short event reports (see the event log below) when the endpoint starts or stops, or when LogMeIn changes state. The categories below are the complete list of fields the agent can populate. Nothing else is collected, recorded, or transmitted.</p>
 
 <h3>Identity and system</h3>
 <table class="collect">
@@ -136,6 +136,18 @@
     <tr><td>SentinelOne</td><td>Install state, version and service state. <b>No telemetry from SentinelOne itself</b>: just whether it's installed and running.</td></tr>
     <tr><td>Dell OMSA / iDRAC</td><td>On Dell hardware: RAID controller info, virtual disk (array) health, physical disk health with vendor, serial and SMART predictive-failure flag.</td></tr>
     <tr><td>LogMeIn</td><td>Install state, version, service state, Central computer description (the friendly endpoint label set by the technician).</td></tr>
+  </tbody>
+</table>
+
+<h3>Event log</h3>
+<p>The agent reads a short, fixed list of power, network and LogMeIn service events from the Windows event log, so we can see when an endpoint went offline and why.</p>
+<table class="collect">
+  <thead><tr><th>Category</th><th>What it contains</th></tr></thead>
+  <tbody>
+    <tr><td>Power</td><td>When Windows started, shut down or restarted, went to sleep or woke up, crashed with a blue screen (with its stop code), or went down without a clean shutdown (power loss or a forced power-off). For a planned shutdown or restart: the program that asked for it, the reason Windows recorded, any comment typed with it, and <b>the Windows account name that started it</b>.</td></tr>
+    <tr><td>Network</td><td>When the endpoint connected to or disconnected from a network, and whether Windows treated that network as public, private or domain. <b>Not the network's name.</b></td></tr>
+    <tr><td>LogMeIn service</td><td>When the LogMeIn service started, stopped or was set to a different start type. No other service is read.</td></tr>
+    <tr><td>Watchtower connection</td><td>When the endpoint could not reach Watchtower, for how long, and whether its internet connection was down at the time.</td></tr>
   </tbody>
 </table>
 
@@ -189,6 +201,7 @@
   <li>Current per-endpoint status: kept indefinitely while the endpoint is active. Replaced on each daily check-in.</li>
   <li>Per-endpoint history (timeline of check-ins, IP changes, events): kept for as long as we manage the endpoint.</li>
   <li>Decommissioned endpoints: the record is preserved (marked decommissioned) until the client requests its deletion or we close the account.</li>
+  <li>Event log (power, network, LogMeIn and connection events): kept for 90 days, then deleted.</li>
   <li>Activity log: append-only; preserved for audit purposes.</li>
   <li>Email notifications: held by Resend for 90 days, then aged out.</li>
 </ul>

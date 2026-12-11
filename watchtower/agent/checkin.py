@@ -31,6 +31,7 @@ import collector
 import client
 import logger as _logger
 import health as _health
+import event_sync as _event_sync
 
 
 # Local cap on how much offline history we keep in state.json. Worker
@@ -61,6 +62,68 @@ AGENT_VERSION = _read_version()
 
 def _now_iso():
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+# Tray "Check now" drops this file (watchtower_tray.RUN_NOW_MARKER points
+# at the same path). Before 0.14.57 nothing read it; the service now looks
+# for it on every one-minute tick and runs a check-in right away.
+RUN_NOW_MARKER = cfg_mod.DATA_DIR / ".run-now"
+
+# mtime of a marker we acted on but could not delete. Stops a marker that
+# refuses to go away (ACL glitch, AV lock) from triggering a check-in on
+# every tick: the same file only counts again once it is touched again.
+_run_now_seen = {"mtime": None}
+
+
+def consume_run_now_marker(path=None):
+    """True when the tray asked for a check-in. Deletes the marker BEFORE
+    the caller runs anything; a delete failure is tolerated without
+    spinning (see _run_now_seen). Never raises."""
+    p = path or RUN_NOW_MARKER
+    try:
+        if not p.exists():
+            _run_now_seen["mtime"] = None
+            return False
+        mtime = p.stat().st_mtime
+    except OSError:
+        return False
+    try:
+        p.unlink()
+        _run_now_seen["mtime"] = None
+        return True
+    except OSError:
+        if _run_now_seen["mtime"] == mtime:
+            return False
+        _run_now_seen["mtime"] = mtime
+        _logger.log("run-now marker could not be deleted; acting on it once")
+        return True
+
+
+def sleep_until_next_checkin(next_wait_sec, wait, tick, run_now=None, clock=None, tick_sec=60):
+    """The service's wait between check-ins, cut into tick_sec slices.
+      wait(seconds) -> True when the service is stopping
+      tick()        -> the event pump's minute tick
+      run_now()     -> True when the tray asked for a check-in now
+    Returns "stop", "due" (the normal schedule) or "run_now". The caller
+    runs the check-in for "due" and "run_now" alike, so the next interval
+    is counted from that check-in. time.monotonic keeps counting while the
+    machine sleeps, so a check-in that came due during sleep runs soon
+    after wake."""
+    clock = clock or time.monotonic
+    run_now = run_now or consume_run_now_marker
+    deadline = clock() + next_wait_sec
+    while True:
+        remaining = deadline - clock()
+        if remaining <= 0:
+            return "due"
+        if wait(min(tick_sec, remaining)):
+            return "stop"
+        try:
+            tick()
+        except Exception as e:
+            _logger.log(f"service tick failed (non-fatal) -- {e}")
+        if run_now():
+            return "run_now"
 
 
 def _classify_failure(exc):
@@ -251,6 +314,18 @@ def run_checkin():
         # check-in; the worker stores + logs it only when `at` changes.
         if state.get("lastLogmeinEnable"):
             payload["logmeinEnable"] = state.get("lastLogmeinEnable")
+        # Endpoint event log (0.14.57): read anything new from the Windows
+        # event log, then send the queue along as top-level `events`. The
+        # same queue also goes to /events from the service's minute tick;
+        # whichever the worker acknowledges first removes it.
+        queued_events = []
+        try:
+            _event_sync.collect()
+            queued_events = _event_sync.pending(_event_sync.SEND_MAX)
+        except Exception as e:
+            _logger.log(f"run_checkin: event log read failed (non-fatal) -- {e}")
+        if queued_events:
+            payload["events"] = queued_events
         _logger.log(f"run_checkin: collected {len(report)} keys, posting to worker")
         resp = client.post_checkin(
             worker_url=config["workerUrl"],
@@ -262,6 +337,17 @@ def run_checkin():
         closed = _close_offline_period_if_any(state)
         if closed:
             _logger.log(f"run_checkin: closed offline period: started={closed.get('startedAt')}, duration={closed.get('durationSec')}s, reason={closed.get('reason')}")
+        # Event log: drop what the worker acknowledged, then queue the
+        # closed offline period as conn_lost / conn_back ("could not reach
+        # Watchtower"). They go out on the next minute tick or check-in.
+        try:
+            if queued_events:
+                n = _event_sync.apply_ack(resp.get("events"), queued_events)
+                _logger.log(f"run_checkin: worker acknowledged {n} of {len(queued_events)} event(s)")
+            if closed:
+                _event_sync.queue_events(_event_sync.connection_events(closed))
+        except Exception as e:
+            _logger.log(f"run_checkin: event queue update failed (non-fatal) -- {e}")
         state["consecutiveFailures"] = 0
         state.pop("lastFailureKind", None)
         state["lastCheckinAt"] = _now_iso()

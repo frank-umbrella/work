@@ -7,10 +7,18 @@ be registered with `sc create` and survive logouts. Runs as LocalSystem
 (LogMeIn V5, USBSTOR) and Defender state.
 
 Schedule:
-  - On service start: wait 30s (let the system stabilize), then run.
+  - On service start: wait 30s (let the system stabilize), send any new
+    endpoint events (previous shutdown's cause, this boot), then run.
   - Every 24h thereafter: run another check-in.
+  - Between check-ins the wait is cut into 60 s slices; each slice ends
+    with a cheap tick (event_sync.Pump.tick): one SCM query for the
+    LogMeIn service state, and an event send only when that state changed
+    or queued events are due for a retry. The tick also looks for the
+    tray's "Check now" marker (%ProgramData%\\Watchtower\\.run-now); when
+    present it is deleted and a check-in runs straight away.
   - SCM stop event interrupts the wait immediately so service stop
-    doesn't time out.
+    doesn't time out. Stop and system shutdown first make one
+    best-effort event send with a 3 s timeout.
 
 If the worker returns `uninstall:true`, the service spawns the
 uninstaller and exits. Doing that from inside the service we're
@@ -36,10 +44,13 @@ if _here not in sys.path:
     sys.path.insert(0, _here)
 
 import checkin  # noqa: E402  (must come after sys.path tweak)
+import event_sync  # noqa: E402
 
 
 CHECKIN_INTERVAL_SEC = 24 * 60 * 60   # daily on success
 STARTUP_DELAY_SEC = 30                # let the network come up first
+TICK_SEC = event_sync.TICK_SEC        # LogMeIn watch / event retry cadence
+FINAL_FLUSH_JOIN_SEC = 4              # cap on the stop/shutdown event send
 
 # Exponential-backoff schedule after a failed check-in (in seconds).
 # Index N = wait time after the (N+1)th consecutive failure. After we
@@ -81,10 +92,44 @@ class WatchtowerService(win32serviceutil.ServiceFramework):
         win32serviceutil.ServiceFramework.__init__(self, args)
         # Manual-reset event the main loop blocks on. SCM stop signals it.
         self.stop_event = win32event.CreateEvent(None, 0, 0, None)
+        self.pump = event_sync.Pump()
+        self._flushed = False
+
+    def _final_flush(self, why):
+        """One best-effort event send before stopping (3 s HTTP timeout,
+        joined for at most FINAL_FLUSH_JOIN_SEC). Runs on a daemon thread
+        so a hung network call can never hold up the stop."""
+        if self._flushed:
+            return
+        self._flushed = True
+        try:
+            import threading
+            t = threading.Thread(target=self.pump.final_flush, kwargs={"timeout": 3.0},
+                                 name="watchtower-final-flush", daemon=True)
+            t.start()
+            t.join(FINAL_FLUSH_JOIN_SEC)
+        except Exception as e:
+            try:
+                servicemanager.LogErrorMsg(f"final event send ({why}) failed: {e}")
+            except Exception:
+                pass
 
     def SvcStop(self):
-        self.ReportServiceStatus(win32service.SERVICE_STOP_PENDING)
+        self.ReportServiceStatus(win32service.SERVICE_STOP_PENDING, waitHint=10000)
+        self._final_flush("stop")
         win32event.SetEvent(self.stop_event)
+
+    # Present = pywin32 adds SERVICE_ACCEPT_SHUTDOWN, so Windows tells us
+    # it is shutting down. Preshutdown is deliberately NOT accepted: with
+    # preshutdown Windows waits for this service to finish, and a
+    # check-in in progress could then hold up the endpoint's shutdown.
+    def SvcShutdown(self):
+        self._final_flush("shutdown")
+        win32event.SetEvent(self.stop_event)
+
+    def _wait(self, seconds):
+        """Interruptible sleep. True = stop requested."""
+        return win32event.WaitForSingleObject(self.stop_event, int(seconds * 1000)) == win32event.WAIT_OBJECT_0
 
     def SvcDoRun(self):
         servicemanager.LogMsg(
@@ -96,6 +141,14 @@ class WatchtowerService(win32serviceutil.ServiceFramework):
         # Initial settle delay — but cooperatively. If SCM signals stop
         # during the settle window, exit cleanly.
         if win32event.WaitForSingleObject(self.stop_event, STARTUP_DELAY_SEC * 1000) == win32event.WAIT_OBJECT_0:
+            return
+
+        # Endpoint events first: reports why the machine last went down
+        # and that it booted, before the (slower) full collection. Up to
+        # 3 tries 10 s apart; whatever does not go out rides along with
+        # the check-in below.
+        self.pump.startup(self._wait)
+        if win32event.WaitForSingleObject(self.stop_event, 0) == win32event.WAIT_OBJECT_0:
             return
 
         while True:
@@ -147,10 +200,22 @@ class WatchtowerService(win32serviceutil.ServiceFramework):
                 except Exception:
                     next_wait_sec = CHECKIN_INTERVAL_SEC
 
-            # Sleep until either next_wait_sec elapses or stop is signaled.
-            wait = win32event.WaitForSingleObject(self.stop_event, next_wait_sec * 1000)
-            if wait == win32event.WAIT_OBJECT_0:
+            # Sleep until either next_wait_sec elapses or stop is signaled,
+            # in TICK_SEC slices. Each slice ends with the event pump's
+            # tick (one SCM query; sends only when something changed or a
+            # retry is due). Stop interrupts any slice immediately.
+            # time.monotonic keeps counting while the machine sleeps, so a
+            # check-in that came due during sleep runs soon after wake.
+            # The tray's "Check now" marker is also checked every slice:
+            # "run_now" goes straight back to the top of this loop, the
+            # same check-in path (and failure backoff) as the schedule,
+            # and the next interval counts from that check-in.
+            outcome = checkin.sleep_until_next_checkin(
+                next_wait_sec, self._wait, self.pump.tick, tick_sec=TICK_SEC)
+            if outcome == "stop":
                 return
+            if outcome == "run_now":
+                servicemanager.LogInfoMsg("Check now requested from the tray; checking in.")
 
 
 def _spawn_uninstaller():

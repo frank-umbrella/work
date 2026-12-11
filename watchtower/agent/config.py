@@ -20,6 +20,7 @@ shared location both can read.
 
 import json
 import os
+import threading
 import uuid
 from pathlib import Path
 
@@ -84,6 +85,18 @@ def save_config(cfg):
     tmp.replace(CONFIG_PATH)
 
 
+# Keys owned by the endpoint event log (event_sync.py, agent 0.14.57+).
+# They are changed ONLY through update_state(). save_state() always
+# carries the on-disk values of these keys forward, so run_checkin()
+# saving the state dict it loaded minutes earlier can never undo an
+# event the minute tick or the shutdown handler queued in the meantime.
+EVENT_STATE_KEYS = ("eventQueue", "eventBookmarks", "lmiWatch")
+
+# One writer at a time inside this process (the service's main loop, the
+# SCM control-handler thread at shutdown). The tray only reads.
+_STATE_LOCK = threading.RLock()
+
+
 def load_state():
     """Returns the most recent state dict, or an empty dict if none yet."""
     _ensure_dir()
@@ -96,11 +109,36 @@ def load_state():
         return {}
 
 
-def save_state(state):
-    """Atomic-ish write: write to .tmp, then rename over the target.
-    Tray polls state.json — never tear a half-written file in front of it."""
-    _ensure_dir()
+def _write_state(state):
     tmp = STATE_PATH.with_suffix(".json.tmp")
     with tmp.open("w", encoding="utf-8") as f:
         json.dump(state, f, indent=2)
     tmp.replace(STATE_PATH)
+
+
+def save_state(state):
+    """Atomic-ish write: write to .tmp, then rename over the target.
+    Tray polls state.json — never tear a half-written file in front of it.
+    Event-log keys (EVENT_STATE_KEYS) are taken from disk, not from
+    `state`; the caller's dict is updated to match."""
+    _ensure_dir()
+    with _STATE_LOCK:
+        disk = load_state()
+        for k in EVENT_STATE_KEYS:
+            if k in disk:
+                state[k] = disk[k]
+            else:
+                state.pop(k, None)
+        _write_state(state)
+
+
+def update_state(mutator):
+    """Read-modify-write of state.json under the in-process lock. The
+    mutator gets the fresh dict and changes it in place; its return value
+    is passed back. This is the only way EVENT_STATE_KEYS are written."""
+    _ensure_dir()
+    with _STATE_LOCK:
+        state = load_state()
+        result = mutator(state)
+        _write_state(state)
+        return result

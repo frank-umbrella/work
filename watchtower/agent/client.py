@@ -112,3 +112,35 @@ def post_checkin(worker_url, install_token, payload, timeout=30):
             raise CheckinError(f"worker returned non-JSON 2xx: {r.text[:200]}", kind="http")
 
     raise CheckinError(f"All 3 attempts failed. Last error: {last_err}", kind="network")
+
+
+def post_events(worker_url, install_token, payload, timeout=10):
+    """
+    POST endpoint events to the worker's /events (agent 0.14.57+).
+    Body: { pcId, agentVersion, hostname, events: [...] }. Same Bearer
+    install token as /checkin. ONE attempt only: the caller keeps the
+    events queued and retries on its own schedule (minute tick with
+    backoff, or the next check-in, which carries the same queue).
+
+    Returns the parsed JSON: { ok, accepted: [ids], duplicates: n,
+    duplicateIds: [ids], rejected: [ids] }. Raises CheckinError
+    (kind 'network' or 'http') on any failure.
+    """
+    url = worker_url.rstrip("/") + "/events"
+    headers = {
+        "Authorization": f"Bearer {install_token}",
+        "Content-Type": "application/json",
+        "User-Agent": f"watchtower-agent/{payload.get('agentVersion', 'unknown')}",
+    }
+    try:
+        r = requests.post(url, headers=headers, json=payload, timeout=timeout)
+    except requests.RequestException as e:
+        raise CheckinError(f"network error: {e}", kind="network")
+    if 400 <= r.status_code < 500:
+        raise CheckinError(f"HTTP {r.status_code}: {r.text[:200]}", kind="http")
+    if r.status_code >= 500:
+        raise CheckinError(f"HTTP {r.status_code}: {r.text[:200]}", kind="network")
+    try:
+        return r.json()
+    except ValueError:
+        raise CheckinError(f"worker returned non-JSON 2xx: {r.text[:200]}", kind="http")

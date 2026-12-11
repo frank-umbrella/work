@@ -126,6 +126,14 @@ shows the fleet, lets us drill into any PC, and lets us flip kill-switches
   externalIp: string
   changed: bool
   fields: { ...delta from previous... }
+
+/agents/{pcId}/events/{eventId}     # endpoint event log, worker deletes > 90 days
+  ts: timestamp                      # when it happened (the event's own time)
+  kind: string                       # see "Endpoint event log" below
+  cause: string                      # plain-English phrase
+  detail: map                        # small, capped strings / numbers / bools
+  eventId, hostname, client: string
+  receivedAt: timestamp
 ```
 
 ## Security model
@@ -380,6 +388,123 @@ we can get remote access back without a site visit.
   on Server 2012 R2 without PowerShell 5.
 - **Not verified:** no test against a real LogMeIn install; tests mock
   sc.exe (agent) and Firestore (worker).
+
+## Endpoint event log (agent 0.14.57, worker 0.4.0)
+
+Owner's ask: each endpoint's activity log shows when LogMeIn went
+offline and online, and when the endpoint went offline or online and
+why (connection, shutdown, restart, crash...). Log only by default;
+chat and email alerts are opt-in.
+
+- **Sources (agent `events.py`).** Windows event log via `EvtQuery`
+  (works for Operational channels; Server 2012 R2 through Windows 11).
+  Fixed providers and IDs, filtered in the XPath query:
+  System / User32 1074 -> `shutdown` or `restart` (process, reason,
+  comment and the Windows account that started it); EventLog 6008 and
+  Kernel-Power 41 -> `unexpected_shutdown` (6008's binary gives the
+  last-alive time, 41 says when the power button was held);
+  BugCheck 1001 -> `crash` with the stop code; EventLog 6005 /
+  Kernel-General 12 -> `boot`; Kernel-Power 42 -> `sleep`;
+  Power-Troubleshooter 1 -> `wake`; NetworkProfile/Operational
+  10000 / 10001 -> `net_up` / `net_down` (network name left out);
+  Service Control Manager 7036 / 7031 / 7034 / 7040 for the LogMeIn
+  service only -> `lmi_up` / `lmi_down` / `lmi_start_type`. LogMeIn is
+  matched by the service key name in the event's binary data, not by
+  the localized text. Pairs are merged: 41 + 6008 for one outage, an
+  unexpected shutdown next to a blue screen, 6005 + 12 for one boot.
+- **Windows 10/11 gap.** On the Windows 10 22H2 build machine SCM writes
+  no 7036 at all (7040 / 7031 / 7034 still appear), so the agent also
+  watches the LogMeIn service itself: once a minute it asks the SCM
+  (`win32service`, no process spawn) and on a change reads the log right
+  away; when the log has no matching LogMeIn event it adds its own
+  (`detail.source = "service watch"`, time = when it noticed, within
+  about a minute). "Not running" is not reported in the first 5 minutes
+  after the agent starts (LogMeIn is often still starting after a boot);
+  after that it is reported as "LogMeIn was not running when Watchtower
+  started".
+- **Connection history.** When a check-in closes an offline period the
+  agent queues `conn_lost` (at its start) and `conn_back` (at its end)
+  with the reason (`internet_down` / `worker_down`) and duration. These
+  mean the endpoint could not reach Watchtower, nothing more.
+- **Event shape.** `{ id, at, kind, cause, detail }`. `id` = channel tag
+  + EventRecordID + the event's own UTC time (stable, unique per
+  endpoint even after a log is cleared); `at` = the event's own time.
+- **Agent queue.** `state.json` keys `eventQueue` (newest 500),
+  `eventBookmarks` (per channel: last record id and time; first run
+  looks back 7 days) and `lmiWatch` (last LogMeIn state). Up to 200
+  events per batch, oldest first, the rest carried over. These keys are
+  written only through `config.update_state()`; `save_state()` always
+  keeps their on-disk values, so the check-in saving an older copy of
+  state cannot undo what the minute tick queued.
+- **When the agent sends.** At service start (after the 30 s settle, up
+  to 3 tries 10 s apart: reports the last shutdown's cause and the
+  boot), on a LogMeIn change, on stop and on Windows shutdown (one try,
+  3 s timeout; preshutdown is not used because it would make Windows
+  wait on us), on the minute tick when queued events are due a retry
+  (backoff 1, 2, 4 ... 60 min), and with every check-in as top-level
+  `events`. An event leaves the queue only when the worker lists it as
+  accepted, duplicate or rejected.
+- **Worker.** `POST /events` `{ pcId, agentVersion, hostname, events }`,
+  install-token auth exactly like `/checkin`, no CORS, 404 for a pcId
+  that never checked in. `/checkin` runs `events` through the same
+  code. Each event is sanitized (kind allow-list, time no more than
+  5 min ahead or 30 days old, strings 200 chars, detail 12 keys, 200
+  per request) and created only if absent at
+  `agents/{pcId}/events/{docId}` (one Firestore `batchWrite` with an
+  exists=false precondition per doc), so a resend never duplicates or
+  re-alerts. Response `{ ok, accepted, duplicates, duplicateIds,
+  rejected }`; the check-in response carries the same object as
+  `events`.
+- **Fleet activity.** Only `lmi_down`, `lmi_up`, `unexpected_shutdown`
+  and `crash` are mirrored, as `logmein_down`, `logmein_up`,
+  `endpoint_unexpected_shutdown`, `endpoint_crash` (same doc shape as
+  `logActivity`; `ts` = when logged, `details.at` = when it happened).
+  Written in one batch per request to stay inside the 50-subrequest
+  limit.
+- **Alerts.** `settings/notifications.webhookEndpointEvents` and
+  `emailEndpointEvents`, both off unless explicitly `true`. Alert kinds:
+  `lmi_down` (not within 2 minutes of a shutdown / restart / unexpected
+  shutdown in the same batch or already stored), `unexpected_shutdown`,
+  `crash`. Never for an event more than 6 hours old (covers the 7-day
+  first-run backfill). Per-endpoint `enabled`, `emailEnabled`,
+  `webhookEnabled`, the alert snooze and retired lifecycle apply. One
+  message per event, at most 3 per endpoint per request; the third says
+  "+N more". Webhook events `logmein_down`,
+  `endpoint_unexpected_shutdown`, `endpoint_crash`.
+- **Retention.** Each request that stores events deletes up to 20 of
+  that endpoint's events older than 90 days.
+- **Rules / indexes.** `agents/{pcId}/events/{id}`: admins read, no
+  browser writes. The dashboard query (one endpoint, `orderBy ts desc`,
+  `limit`) and the worker's range queries use the automatic single-field
+  index: no `firestore.indexes.json` change.
+- **Volume, ~200 endpoints.** Requests: 1 check-in + about 2-4 event
+  sends per endpoint per day (start, stop, the odd LogMeIn change) is
+  roughly 600-1,000 a day, well under the Workers free tier of 100,000.
+  A `/events` request makes at most about 16 subrequests. Firestore: one
+  write per event. Most endpoints log a few boots, shutdowns and network
+  changes a day; laptops on VPNs or Wi-Fi log more (the build machine
+  logged 26 network events in 7 days). Estimate 1,000-3,000 event writes
+  a day plus the same in retention deletes once 90 days have passed,
+  against Spark's 20,000 writes and 20,000 deletes a day. The first run
+  backfills 7 days (46 events on the build machine), so updating all
+  200 endpoints on one day could add about 10,000 writes that day:
+  stagger the rollout if the project is on the free plan. Reads: one
+  retention query per storing request plus three settings reads when a
+  fresh alertable event arrives.
+- **Tray "Check now" works again.** The tray has always dropped
+  `%ProgramData%\Watchtower\.run-now`, but the service never read it, so
+  Check now did nothing until the next daily check-in. The service's
+  new one-minute tick looks for it, deletes it first, and runs the same
+  check-in path as the schedule (failure backoff included); the next
+  interval counts from that check-in. A marker that cannot be deleted
+  triggers once, not on every tick.
+- **Not verified:** no test against real event logs on Server 2012 R2,
+  2016, 2019, 2022 or Windows 11, a real LogMeIn install, or a deployed
+  worker. Event layouts for 1074, 6005, 6008, 41, 1001, 12, 7034, 7040
+  and NetworkProfile 10000 were checked against one Windows 10 22H2
+  machine; 7036's binary format ("KeyName/StateCode"), 7031, 42,
+  Power-Troubleshooter 1, the 6008 layout on older builds and Firestore
+  `batchWrite` status codes come from documentation and memory.
 
 ## Open questions (deferred)
 
