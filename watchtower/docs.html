@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- Keep the version in the title in step with the version chip below. -->
-<title>Watchtower Operator's Guide v0.14.177</title>
+<title>Watchtower Operator's Guide v0.14.178</title>
 <meta name="description" content="Operator guide for Watchtower: install, customize, uninstall, troubleshoot.">
 <meta name="robots" content="noindex">
 <!-- See index.html for rationale -- same no-cache policy. -->
@@ -219,7 +219,7 @@
       </svg>
       <div>
         <div class="meta">Umbrella Automation</div>
-        <h1>Watchtower &middot; Docs <!-- Keep in step with APP_VERSION in index.html --><span class="version-chip">v0.14.177</span></h1>
+        <h1>Watchtower &middot; Docs <!-- Keep in step with APP_VERSION in index.html --><span class="version-chip">v0.14.178</span></h1>
       </div>
     </a>
     <a class="btn brand-link" href="index.html">&larr; Back to dashboard</a>
@@ -512,7 +512,8 @@ Add-MpPreference -ExclusionProcess "watchtower-tray.exe"</code></pre></li>
 <h3 id="uninstall-remote">Remote (admin in the dashboard)</h3>
 <ol class="steps">
   <li>Endpoints tab &rarr; click the endpoint's row.</li>
-  <li>In the drawer, click <b>Decommission</b>. Add an optional reason (shown in the banner and the activity log).</li>
+  <li>In the drawer, open <b>Config &amp; kill-switches</b> and click <b>Decommission</b> under <b>Danger zone</b>, at the bottom of the panel.</li>
+  <li>The window lists what will happen. Type the endpoint's hostname in the box (it is shown above the box; capital letters do not matter). <b>Decommission endpoint</b> stays off until the text matches, and Enter does nothing until then. Add an optional reason (shown in the banner and the activity log), then click <b>Decommission endpoint</b>. Cancel or Escape closes the window without changes; clicking outside it does nothing. If the change cannot be saved, the window stays open with the reason, so you can try again.</li>
   <li>Two things happen at once:
     <ul style="margin-top:6px;">
       <li>The endpoint is marked <code>decommissioned</code> right away, with source <code>admin</code>, and hidden from the default Endpoints view.</li>
@@ -521,7 +522,8 @@ Add-MpPreference -ExclusionProcess "watchtower-tray.exe"</code></pre></li>
   </li>
   <li>If the agent does come back to do the uninstall, the uninstaller phones home and flips the source from <code>admin</code> to <code>agent-uninstall</code>.</li>
 </ol>
-<div class="callout"><b>If the endpoint is dead or offline for good:</b> the admin decommission still works. It stays at source <code>admin</code> because no agent is left to phone home. Use <b>Delete row</b> in the drawer banner when you're sure the endpoint isn't coming back.</div>
+<div class="callout"><b>If the endpoint is dead or offline for good:</b> the admin decommission still works. It stays at source <code>admin</code> because no agent is left to phone home. Use <b>Delete row</b> in the drawer banner when you're sure the endpoint isn't coming back. Delete row also asks you to type the hostname, because it removes the endpoint and its history for good.</div>
+<div class="callout"><b>Decommission has no undo button.</b> Once the agent has uninstalled itself, its folder on the endpoint is gone. Installing Watchtower again gives the endpoint a new pcId, so it appears as a new entry and the old one stays as Decommissioned until you delete it.</div>
 
 <h3 id="uninstall-local">Local (on the endpoint)</h3>
 <p><b>UI:</b> Settings &rarr; Apps &rarr; Installed apps &rarr; <i>Umbrella Watchtower Agent</i> &rarr; Uninstall.</p>
@@ -545,7 +547,8 @@ Remove-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" 
 <p>After the manual CLI path, the dashboard still shows the endpoint as active until it turns <b>Stale</b> (no check-in for over 30 h). Use the admin <b>Decommission</b> button to mark it sooner.</p>
 
 <h3 id="reactivation">Reactivation</h3>
-<p>If a decommissioned endpoint checks in again (for example you reinstalled the agent, or the admin Decommission was a mistake and the agent didn't get the uninstall flag in time), the worker clears the decommissioned fields on that check-in and writes an <code>agent_reactivated</code> activity entry. You don't need to undo anything; the endpoint shows up in the active Endpoints view again.</p>
+<p>If a decommissioned endpoint checks in again with the same pcId (for example Watchtower was reinstalled over an install whose <code>config.json</code> was still there), the worker clears the decommissioned fields on that check-in and writes an <code>agent_reactivated</code> activity entry, and the endpoint shows up in the active Endpoints view again.</p>
+<p>This does not take back an admin <b>Decommission</b>: the uninstall request stays in the endpoint's settings and is handed to the agent on that same check-in, so the agent still removes itself. The dashboard has no button to cancel the request.</p>
 
 <h3 id="filtering-decom">Finding decommissioned endpoints</h3>
 <p>The Endpoints status filter has three relevant options:</p>
@@ -562,6 +565,7 @@ Remove-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" 
 
 <h3 id="tokens-dialogs">Labels, renames and deletes</h3>
 <p>The token label, client rename, token revoke, client delete and Decommission all ask in a window inside the dashboard, not a browser pop-up. The window stays open while the change saves. If it fails, the reason shows in the window and you can try again or cancel.</p>
+<p>The actions that are hard or impossible to undo ask you to type a word first, and their red button stays off until the text matches (spaces at the ends and capital letters do not matter): <b>Decommission</b> and <b>Delete row</b> ask for the hostname, and <b>Revoke</b> asks for the token label (or the client name if the token has no label) when the client still has active endpoints that could be using the token. Revoking a token of a client with no active endpoints, deleting a client (only possible once it has no endpoints), deleting a note and the other confirmations keep the plain window.</p>
 
 <h3 id="tokens-revoke">Revoking a token</h3>
 <p>On the Clients tab, click <b>Tokens</b> on the client's row to expand the token list, then click <b>Revoke</b> on the token. The token record is kept (with <code>revoked: true</code>) as an audit trail; the worker treats revoked and unknown tokens the same way, so an attacker can't tell which tokens ever existed.</p>
@@ -915,6 +919,7 @@ Remove-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" 
 <p>Useful when someone is already at the endpoint: they can pull a fix without you signing in and pushing it.</p>
 
 <h3 id="updates-force">Force update now</h3>
+<p>The drawer's Config &amp; kill-switches panel ends with an <b>Actions</b> block: <b>Force update now</b> and <b>Resend intake email</b>, each with a line beside it saying what it does, then <b>Decommission</b> on its own under <b>Danger zone</b>. While an update is queued, the button reads <b>Update queued</b> and does nothing (asking again would change nothing), and the line beside it shows the queued status in amber until the endpoint takes the update.</p>
 <p>The <b>Force update now</b> button in an endpoint's drawer (Config section) queues the latest agent for that endpoint once, even if Auto-install updates is off. It does not reach the endpoint straight away: the agent only picks up the request at its <b>next check-in, which can take up to 24 hours</b>. When the request arrives, the agent installs the update and checks in again about a minute later with the new version. That check-in writes <b>Agent updated</b> to Activity, marked <i>(forced)</i>, and clears the request. For an update right now, someone at the endpoint can use the tray's <b>Check for updates</b>.</p>
 
 <h3 id="updates-messages">Agent update messages</h3>

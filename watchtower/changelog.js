@@ -9,6 +9,11 @@
 // fixes). Patch-level no-op bumps don't need entries -- only stuff a
 // human reader would want to know about.
 export const CHANGELOG = [
+  { version: "0.14.178", date: "2026-12-11", changes: [
+    "Decommissioning an endpoint is hard to undo, so it now asks you to type the hostname first. The red button stays off until the text matches, capital letters do not matter, and the window says exactly what will happen: the endpoint leaves the active list, the agent uninstalls itself at its next check-in, and its history stays. If the change cannot be saved, the window stays open and says why.",
+    "The same typed check now guards Delete row (it removes an endpoint and its history for good) and revoking an install token while the client still has active endpoints that could be using it. Lighter actions keep the plain confirmation.",
+    "The action buttons in the endpoint panel are lined up and each says what it does. Force update now and Resend intake email sit in an Actions block at the same width, with a short line beside each, and Decommission sits apart under Danger zone. While an update is queued, the button reads Update queued and the status shows in its line instead of squeezing in beside the button. On phones the rows stack.",
+  ]},
   { version: "0.14.177", date: "2026-12-10", changes: [
     "So you can see which endpoints actually take a new agent version, especially after pressing Force update now. Every agent version change is now written to Activity as Agent updated (or Agent downgraded), with the old and new version, and marked forced when it came from Force update now. Activity's Type filter can show just these.",
     "Optional chat message for the same thing. Turn on Send a chat message when an agent updates in Settings, under the webhook URL. It is off by default, needs a saved webhook URL, and sends no email. Each endpoint posts once per version change, so a release to the whole fleet posts one message per endpoint.",

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- The version in this title is also set from APP_VERSION at boot; bump both. -->
-<title>Watchtower v0.14.177 &middot; Umbrella Automation</title>
+<title>Watchtower v0.14.178 &middot; Umbrella Automation</title>
 <meta name="description" content="Internal monitoring dashboard for Umbrella Automation client endpoints.">
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -1504,6 +1504,22 @@
   #drawer .toggle-row .label { font-size: 13.5px; }
   #drawer .toggle-row .desc { font-size: 12px; color: var(--ink-faint); }
   #drawer .config-actions { margin-top: 14px; display: flex; gap: 8px; }
+  /* Actions block (v0.14.178): each row is the button at one shared
+     width on the left and one muted line on the right saying what it
+     does (or its status). Danger zone sits below a divider. Rows stack
+     under 640px. */
+  #drawer .drawer-actions { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+  #drawer .act-row { display: grid; grid-template-columns: 10.5rem minmax(0, 1fr); align-items: center; gap: 6px 14px; padding: 4px 0; }
+  #drawer .act-row .btn { width: 100%; white-space: nowrap; text-align: center; }
+  #drawer .act-desc { margin: 0; font-size: 12px; line-height: 1.45; color: var(--ink-faint); overflow-wrap: anywhere; }
+  #drawer .act-desc.is-queued { display: flex; align-items: center; gap: 6px; color: var(--warn); font-weight: 600; }
+  #drawer .act-desc.is-queued .ico { flex: 0 0 auto; }
+  #drawer .act-danger { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+  #drawer .act-danger h3 { color: var(--danger); }
+  #drawer .act-row .btn[aria-disabled="true"] { color: var(--ink-soft); background: var(--surface-3); cursor: not-allowed; }
+  @media (max-width: 640px) {
+    #drawer .act-row { grid-template-columns: minmax(0, 1fr); padding: 6px 0; }
+  }
   #drawer textarea, #drawer input[type="url"], #drawer input[type="text"] { width: 100%; padding: 7px 10px; border: 1px solid var(--control-line); border-radius: 7px; font-size: 13.5px; background: var(--surface); }
 
   /* toggle switch */
@@ -1684,6 +1700,9 @@
   #modal .ask-err { margin: 0 0 6px; font-size: 13px; color: var(--danger); font-weight: 600; overflow-wrap: anywhere; }
   #modal .ask-err[hidden] { display: none; }
   #modal input[aria-invalid="true"] { border-color: var(--danger); }
+  /* askTypedConfirm (v0.14.178): the undo line and the text to type. */
+  #modal .ask-undo { margin: 0 0 14px; font-size: 13px; line-height: 1.5; color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+  #modal .ask-phrase { margin: 0 0 8px; font-family: var(--mono); font-size: 14px; color: var(--ink); background: var(--surface-3); padding: 6px 10px; border-radius: 6px; overflow-wrap: anywhere; }
 
   /* Attention glow (v0.14.173): a decision the operator still has to
      make (an empty select that decides where data lands). Amber ring,
@@ -2936,7 +2955,7 @@ const firebaseConfig = {
 // Release chore: also bump the version chip in docs.html (hard-coded
 // there) and the <title> literal at the top of this file, and add the
 // release's entry at the top of changelog.js.
-const APP_VERSION = "0.14.177";
+const APP_VERSION = "0.14.178";
 const ALLOWED_DOMAIN = "umbrellaautomation.com";
 const WORKER_URL = "https://watchtower-worker.umbrelladev.workers.dev";
 
@@ -8716,10 +8735,74 @@ function askConfirm({ title, sub = "", message, details, confirmLabel, busyLabel
     $("#askConfirmCancel").focus({ preventScroll: true });
   });
 }
+// askTypedConfirm (v0.14.178): askConfirm for actions that are hard or
+// impossible to undo and hit a whole endpoint or a token in use. The
+// confirm button stays off until the operator types `phrase` (trimmed,
+// not case sensitive: hostnames are not). With no phrase, `fallback` is
+// typed instead. Focus starts in the text field; Enter submits only when
+// it matches. undo: one line on how to undo it, or that you cannot.
+// reason: optional { label, placeholder } adds a free-text box whose
+// value is passed to action({ reason }). Resolves true / false.
+function askTypedConfirm({ title, sub = "", message = "", details, undo = "", phrase, fallback = "confirm", phraseLabel = "Type the hostname to confirm", confirmLabel, busyLabel = "Working", failText = "That did not work.", reason, action }) {
+  const typed = String(phrase || "").trim();
+  const want = typed || fallback;
+  const label = typed ? phraseLabel : `Type ${fallback} to confirm`;
+  const norm = (s) => String(s).trim().toLowerCase();
+  return new Promise(resolve => {
+    let result = false;
+    openModal({
+      title, sub, stack: true,
+      body: `
+        ${message ? `<p class="ask-msg">${esc(message)}</p>` : ""}
+        ${details && details.length ? `<ul class="ask-list">${details.map(d => `<li>${esc(d)}</li>`).join("")}</ul>` : ""}
+        ${undo ? `<p class="ask-undo">${esc(undo)}</p>` : ""}
+        <label for="askTypedInput">${esc(label)}</label>
+        <p class="ask-phrase" id="askTypedPhrase">${esc(want)}</p>
+        <input type="text" id="askTypedInput" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="200" aria-describedby="askTypedPhrase askTypedHint askTypedErr">
+        <p class="ask-hint" id="askTypedHint">Not case sensitive.</p>
+        ${reason ? `<label for="askTypedReason">${esc(reason.label)}</label>
+        <textarea id="askTypedReason" rows="2" placeholder="${esc(reason.placeholder || "")}"></textarea>` : ""}
+        <p class="sr-only" id="askTypedLive" aria-live="polite"></p>
+        <p class="ask-err" id="askTypedErr" role="alert" hidden></p>`,
+      foot: `<button type="button" class="btn" data-modal-close id="askTypedCancel">Cancel</button>
+        <button type="button" class="btn btn-danger" id="askTypedOk" disabled>${esc(confirmLabel)}</button>`,
+      onClose: () => resolve(result),
+    });
+    const input = $("#askTypedInput"), ok = $("#askTypedOk"), err = $("#askTypedErr"), live = $("#askTypedLive");
+    const matches = () => norm(input.value) === norm(want);
+    let was = false;
+    const sync = () => {
+      const m = matches();
+      if (ok.dataset.busy !== "1") ok.disabled = !m;
+      if (m !== was) {
+        live.textContent = m ? `Matches. ${confirmLabel} is now available.` : `${confirmLabel} is off until the text matches.`;
+        was = m;
+      }
+    };
+    input.addEventListener("input", () => { err.hidden = true; sync(); });
+    input.addEventListener("keydown", e => {
+      if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); if (matches()) ok.click(); }
+    });
+    ok.addEventListener("click", () => withBusy(ok, busyLabel, async () => {
+      if (!matches()) return;
+      err.hidden = true;
+      try {
+        const r = $("#askTypedReason");
+        if (action) await action({ reason: r ? r.value.trim() : "" });
+        result = true;
+        closeModal();
+      } catch (e) {
+        err.textContent = _askErr(e, failText);
+        err.hidden = false;
+      }
+    }));
+    input.focus({ preventScroll: true });
+  });
+}
 
 // Sample mode only: console handles for testing the dialogs, e.g.
 // stacking a confirm on top of an open modal.
-if (SAMPLE_MODE && window.__wtSample) Object.assign(window.__wtSample, { askText, askConfirm });
+if (SAMPLE_MODE && window.__wtSample) Object.assign(window.__wtSample, { askText, askConfirm, askTypedConfirm });
 
 // ============== tooltips (v0.14.173) ==============
 // One shared bubble (#wtTip, role="tooltip") for every element with a
@@ -9251,19 +9334,43 @@ async function sha256Hex(s) {
 async function revokeToken(hash) {
   const tok = state.tokens.find(t => t.hash === hash);
   const name = tok && tok.label ? `"${tok.label}"` : `${hash.slice(0, 12)}…`;
-  const ok = await askConfirm({
-    title: `Revoke token ${name}?`,
-    sub: tok && tok.clientName ? `Install token for ${tok.clientName}` : "",
-    message: `Token ${name} stops working: no new endpoint can install with it, and agents that check in with it are refused from their next check-in. This cannot be undone; generate a new token if you need one.`,
-    details: ["The token record stays in the list, marked Revoked, for the audit trail."],
-    confirmLabel: "Revoke token", busyLabel: "Revoking",
-    failText: "Could not revoke the token.",
-    action: () => updateDoc(doc(db, "install_tokens", hash), {
-      revoked: true,
-      revokedAt: new Date().toISOString(),
-      revokedBy: state.user.email,
-    }),
+  const write = () => updateDoc(doc(db, "install_tokens", hash), {
+    revoked: true,
+    revokedAt: new Date().toISOString(),
+    revokedBy: state.user.email,
   });
+  // Agents do not record which token they installed with, so any active
+  // endpoint of the token's client may be using it. When there are any,
+  // revoking can cut them off: type the token label (or the client name)
+  // first (v0.14.178). With none, the lighter confirm is enough.
+  const inScope = tok && tok.clientId
+    ? state.agents.filter(a => a.clientId === tok.clientId && a.decommissioned !== true).length
+    : 0;
+  const ok = inScope > 0
+    ? await askTypedConfirm({
+      title: `Revoke token ${name}?`,
+      sub: tok.clientName ? `Install token for ${tok.clientName}` : "",
+      details: [
+        "No new endpoint can install with it.",
+        `${tok.clientName || "This client"} has ${inScope} active endpoint${inScope === 1 ? "" : "s"}. Any that use this token are refused from their next check-in and stop reporting until they get a new token.`,
+        "The token record stays in the list, marked Revoked, for the audit trail.",
+      ],
+      undo: "This cannot be undone. If you need a token again, generate a new one and reinstall with it.",
+      phrase: tok.label || tok.clientName, fallback: "revoke",
+      phraseLabel: tok.label ? "Type the token label to confirm" : "Type the client name to confirm",
+      confirmLabel: "Revoke token", busyLabel: "Revoking",
+      failText: "Could not revoke the token.",
+      action: write,
+    })
+    : await askConfirm({
+      title: `Revoke token ${name}?`,
+      sub: tok && tok.clientName ? `Install token for ${tok.clientName}` : "",
+      message: `Token ${name} stops working: no new endpoint can install with it, and agents that check in with it are refused from their next check-in. This cannot be undone; generate a new token if you need one.`,
+      details: ["The token record stays in the list, marked Revoked, for the audit trail."],
+      confirmLabel: "Revoke token", busyLabel: "Revoking",
+      failText: "Could not revoke the token.",
+      action: write,
+    });
   if (!ok) return;
   toast("Token revoked.");
   logActivity({
@@ -11747,7 +11854,7 @@ function renderDrawer(pcId) {
         <span class="meta">${esc(tsToStr(a.decommissionedAt))}${a.decommissionedReason ? ` &middot; ${esc(a.decommissionedReason)}` : ""}</span>
       </div>
       <div style="margin-top:10px;">
-        <button class="btn btn-sm btn-danger" id="dDeleteRow" data-tip="Deletes this endpoint and all its history from Watchtower for good. Asks first.">Delete row</button>
+        <button class="btn btn-sm btn-danger" id="dDeleteRow" data-tip="Deletes this endpoint and all its history from Watchtower for good. Asks you to type the hostname first.">Delete row</button>
       </div>
     </div>
   ` : "";
@@ -11916,19 +12023,27 @@ function renderDrawer(pcId) {
         </div>
         <label class="switch"><input type="checkbox" data-cfg="autoUpdate" ${cfg.autoUpdate !== false ? "checked" : ""}><span class="slider"></span></label>
       </div>
-      <div class="config-actions" style="margin-top:8px;align-items:center;">
-        <button class="btn btn-sm" id="dForceUpdate" data-tip="Installs the latest agent on this endpoint once. The endpoint updates at its next check-in, which can take up to 24 hours. You will see 'Agent updated' in Activity when it lands. Asks first.">Force update now</button>
-        ${cfg.forceUpdate === true
-          ? `<span class="meta" style="color:#b45309;">Update queued &middot; applies at the next check-in (up to 24 hours)</span>`
-          : `<span class="meta">${updateAvailableFor(a) ? `v${esc(state.latestAgent.version)} available` : "Agent is up to date"}</span>`}
-      </div>
-      <div class="config-actions" style="margin-top:14px;">
-        <button class="btn btn-sm" id="dResendIntake" data-tip="Sends the new-endpoint summary email again to the alert address, using today's data. Asks first.">Resend intake email</button>
-      </div>
-      <div class="config-actions" style="margin-top:14px;">
-        ${isDecom
-          ? `<span class="meta">Already decommissioned. Use <b>Delete row</b> in the banner above to remove this entry entirely.</span>`
-          : `<button class="btn btn-sm btn-danger" id="dDecommission" data-tip="Hides this endpoint from the active list and has the agent uninstall itself at its next check-in. Its history stays. Asks first.">Decommission</button>`}
+      <div class="drawer-actions" id="dActions">
+        <h3>Actions</h3>
+        <div class="act-row">
+          ${cfg.forceUpdate === true
+            ? `<button type="button" class="btn btn-sm" id="dForceUpdate" aria-disabled="true" aria-describedby="dForceUpdateDesc" data-tip="An update is already queued. Asking again changes nothing: the endpoint installs it at its next check-in, then the request clears itself.">Update queued</button>`
+            : `<button type="button" class="btn btn-sm" id="dForceUpdate" aria-describedby="dForceUpdateDesc" data-tip="Installs the latest agent on this endpoint once. The endpoint updates at its next check-in, which can take up to 24 hours. You will see 'Agent updated' in Activity when it lands. Asks first.">Force update now</button>`}
+          <p class="act-desc${cfg.forceUpdate === true ? " is-queued" : ""}" id="dForceUpdateDesc" aria-live="polite">${dForceUpdateDescHtml(a, cfg.forceUpdate === true)}</p>
+        </div>
+        <div class="act-row">
+          <button type="button" class="btn btn-sm" id="dResendIntake" aria-describedby="dResendIntakeDesc" data-tip="Sends the new-endpoint summary email again to the alert address, using today's data. Asks first.">Resend intake email</button>
+          <p class="act-desc" id="dResendIntakeDesc">Emails the new-endpoint summary to the alert address again.</p>
+        </div>
+        <div class="act-danger">
+          <h3>Danger zone</h3>
+          ${isDecom
+            ? `<p class="act-desc">Already decommissioned. Use <b>Delete row</b> in the red banner at the top to remove this entry for good.</p>`
+            : `<div class="act-row">
+            <button type="button" class="btn btn-sm btn-danger" id="dDecommission" aria-describedby="dDecommissionDesc" data-tip="Hides this endpoint from the active list and has the agent uninstall itself at its next check-in. Its history stays. Asks you to type the hostname first.">Decommission</button>
+            <p class="act-desc" id="dDecommissionDesc">Uninstalls the agent at its next check-in. No undo.</p>
+          </div>`}
+        </div>
       </div>
     </details>`;
     })()}
@@ -12505,7 +12620,12 @@ function renderDrawer(pcId) {
   const delBtn = document.getElementById("dDeleteRow");
   if (delBtn) delBtn.addEventListener("click", () => deleteAgentRow(pcId, a.hostname));
   const forceBtn = document.getElementById("dForceUpdate");
-  if (forceBtn) forceBtn.addEventListener("click", () => forceUpdate(pcId, a.hostname));
+  // aria-disabled (not disabled) once queued, so the button keeps focus
+  // and its tooltip; the click does nothing then.
+  if (forceBtn) forceBtn.addEventListener("click", () => {
+    if (forceBtn.getAttribute("aria-disabled") === "true") return;
+    forceUpdate(pcId, a.hostname);
+  });
   const resendIntakeBtn = $("#dResendIntake");
   if (resendIntakeBtn) resendIntakeBtn.addEventListener("click", () => resendIntakeEmail(pcId, a.hostname));
 
@@ -14219,37 +14339,27 @@ async function _logBadgeActivity(type, pcId, hostname, details) {
 }
 
 async function decommission(pcId, hostname) {
-  // Center-screen confirmation modal instead of a browser confirm() --
-  // decommission is a destructive multi-step action (hides host, queues
-  // uninstall, fires activity log). A modal forces the operator to look
-  // at the explanation + an explicit Decommission button instead of
-  // mindlessly hitting Enter on an OS alert. Also gives us a proper
-  // reason textarea instead of a single-line prompt() input.
+  // Typed confirm (v0.14.178): decommission cannot be undone from the
+  // dashboard, so the operator types the hostname before the button
+  // turns on. What the dialog promises matches the worker's
+  // /decommission handler and the agent's uninstall: the agent doc is
+  // marked decommissioned, its config gets uninstall=true, the agent
+  // removes itself (service and %ProgramData%\Watchtower) at its next
+  // check-in, and the worker writes agent_decommissioned to Activity.
   const label = hostname || pcId;
-  openModal({
+  const ok = await askTypedConfirm({
     title: `Decommission ${label}?`,
-    sub: "This hides the endpoint and uninstalls the agent. Read what happens below.",
-    body: `
-      <ul style="margin:0 0 14px 18px; padding:0; font-size:13.5px; line-height:1.6; color:var(--ink-soft);">
-        <li>The endpoint is <b>hidden from the active Endpoints view</b> right away (still visible under the "Decommissioned only" filter).</li>
-        <li>If the agent is still running, it <b>uninstalls itself at its next check-in</b> (within 24 h).</li>
-        <li>When the uninstaller reports back, the source changes to "agent-uninstall".</li>
-        <li>The row stays for history. Use <b>Delete row</b> in the banner to remove it completely later.</li>
-      </ul>
-      <label style="display:block; font-size:12.5px; font-weight:600; color:var(--ink); margin-bottom:4px;">Reason (optional, shown in the banner and the Activity log)</label>
-      <textarea id="decomReason" rows="2" style="width:100%; padding:8px 10px; border:1px solid var(--control-line); border-radius:7px; font-size:13.5px; font-family:var(--sans); resize:vertical; box-sizing:border-box;" placeholder="For example: replaced by a new server, retired, hardware failure"></textarea>
-    `,
-    foot: `
-      <button class="btn" data-modal-close>Cancel</button>
-      <button class="btn btn-danger" id="decomConfirmBtn">Decommission ${esc(label)}</button>
-    `,
-  });
-
-  const confirmBtn = document.getElementById("decomConfirmBtn");
-  if (!confirmBtn) return;
-  confirmBtn.addEventListener("click", () => withBusy(confirmBtn, "Decommissioning", async () => {
-    const reason = (document.getElementById("decomReason")?.value || "").trim();
-    try {
+    details: [
+      "It leaves the active Endpoints list right away. The Decommissioned only filter still shows it.",
+      "At its next check-in (up to 24 hours) the agent uninstalls itself and removes its files from the endpoint.",
+      "Its history stays in Watchtower, and the decommission is written to Activity.",
+    ],
+    undo: "There is no undo. To monitor this endpoint again, reinstall Watchtower on it; it comes back as a new entry.",
+    phrase: hostname, fallback: "decommission",
+    confirmLabel: "Decommission endpoint", busyLabel: "Decommissioning",
+    failText: `Could not decommission ${label}.`,
+    reason: { label: "Reason (optional, shown in the banner and the Activity log)", placeholder: "For example: replaced by a new server, retired, hardware failure" },
+    action: async ({ reason }) => {
       const idToken = await state.user.getIdToken();
       const resp = await fetch(`${WORKER_URL}/decommission`, {
         method: "POST",
@@ -14263,15 +14373,21 @@ async function decommission(pcId, hostname) {
         const err = await resp.json().catch(() => ({ error: `HTTP ${resp.status}` }));
         throw new Error(err.error || `HTTP ${resp.status}`);
       }
-      closeModal();
-      toast(`Decommissioned ${label}. The agent uninstalls itself at its next check-in.`);
-      // Activity log entry is written by the worker -- no client-side
-      // logActivity call here, otherwise we'd get a duplicate event.
-    } catch (e) {
-      // The window stays open with the reason as typed.
-      toast(`Could not decommission ${label}. ${failReason(e)}`, true);
-    }
-  }));
+    },
+  });
+  if (!ok) return;
+  toast(`Decommissioned ${label}. The agent uninstalls itself at its next check-in.`);
+  // The drawer re-renders without the Decommission button once the
+  // change arrives, which drops focus to the page: land on Delete row
+  // (or the drawer's close button) instead.
+  setTimeout(() => {
+    const ae = document.activeElement;
+    if (ae && ae !== document.body && ae.isConnected) return;
+    const t = document.getElementById("dDeleteRow") || document.getElementById("closeDrawer");
+    if (t && $("#drawer").classList.contains("open")) t.focus({ preventScroll: true });
+  }, 400);
+  // Activity log entry is written by the worker -- no client-side
+  // logActivity call here, otherwise we'd get a duplicate event.
 }
 
 async function forceUpdate(pcId, hostname) {
@@ -14306,9 +14422,38 @@ async function forceUpdate(pcId, hostname) {
     },
   });
   if (!ok) return;
+  // Show the queued state in place right away; the config listener
+  // re-renders the drawer with the same markup when the write lands.
+  const btn = document.getElementById("dForceUpdate");
+  const desc = document.getElementById("dForceUpdateDesc");
+  if (state.openPcId === pcId && btn && desc) {
+    btn.textContent = "Update queued";
+    btn.setAttribute("aria-disabled", "true");
+    btn.dataset.tip = "An update is already queued. Asking again changes nothing: the endpoint installs it at its next check-in, then the request clears itself.";
+    desc.classList.add("is-queued");
+    desc.innerHTML = dForceUpdateDescHtml(state.agents.find(x => x.id === pcId) || {}, true);
+    // The config listener re-renders the drawer a moment later, which
+    // drops focus to the page: put it back on the (new) button.
+    setTimeout(() => {
+      const ae = document.activeElement;
+      if (ae && ae !== document.body && ae.isConnected) return;
+      const t = document.getElementById("dForceUpdate");
+      if (t && $("#drawer").classList.contains("open")) t.focus({ preventScroll: true });
+    }, 400);
+  }
   toast(`Update queued for ${name}. It installs at the next check-in, up to 24 hours away.`);
   // Activity entry is written by the worker -- no client-side
   // logActivity call here, otherwise we'd get a duplicate event.
+}
+
+// The line beside Force update now in the drawer's Actions block. When
+// an update is queued it becomes the status (the worker keeps one
+// forceUpdate flag, so queuing again would change nothing).
+function dForceUpdateDescHtml(a, queued) {
+  if (queued) return `${icon("hourglass", { size: 14 })}<span>Update queued for the next check-in (up to 24 hours).</span>`;
+  return updateAvailableFor(a)
+    ? `Installs v${esc(state.latestAgent.version)} at the next check-in (up to 24 hours).`
+    : "Agent is up to date. Nothing to install right now.";
 }
 
 async function resendIntakeEmail(pcId, hostname) {
@@ -14493,13 +14638,17 @@ async function clearEventSnooze(pcId, hostname, kind) {
 async function deleteAgentRow(pcId, hostname) {
   const name = hostname || pcId;
   const client = (state.agents.find(x => x.id === pcId) || {}).client || null;
-  const ok = await askConfirm({
+  // Typed confirm (v0.14.178): the endpoint record and its history go
+  // for good, so the hostname is typed first.
+  const ok = await askTypedConfirm({
     title: `Permanently delete ${name}?`,
-    message: `${name} and all of its history are deleted from Watchtower. This cannot be undone.`,
     details: [
+      `${name} and all of its history are deleted from Watchtower.`,
       "Activity log entries for this endpoint stay.",
       "Only do this for endpoints that will not come back. If the same endpoint reinstalls Watchtower, it appears again as a new entry.",
     ],
+    undo: "This cannot be undone.",
+    phrase: hostname, fallback: "delete",
     confirmLabel: "Delete endpoint", busyLabel: "Deleting",
     failText: "Could not delete the endpoint.",
     action: () => deleteDoc(doc(db, "agents", pcId)),

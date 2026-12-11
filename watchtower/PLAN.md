@@ -317,6 +317,30 @@ So the owner can press Force update now and see which endpoints take it.
 - **Not done on purpose:** batching or digest of fleet-wide releases,
   per-client webhook URLs, bulk force update.
 
+## Drawer actions and typed confirm (v0.14.178)
+
+Owner asked for tidier drawer buttons and a typed check on Decommission.
+
+- **Layout.** The config panel ends in `#dActions`: rows of button
+  (10.5rem, nowrap) + one muted line (`.act-desc`); `.act-danger` below
+  a divider holds Decommission. Under 640px rows stack. Ids kept
+  (`dForceUpdate`, `dResendIntake`, `dDecommission`, `dDeleteRow` stays
+  in the banner).
+- **Force update.** One `forceUpdate` flag in config, so queuing again
+  changes nothing: when set, the button reads Update queued with
+  `aria-disabled` (keeps focus and tooltip) and the line becomes the
+  status (`dForceUpdateDescHtml`).
+- **`askTypedConfirm`** next to askConfirm: confirm off until the typed
+  text matches (trim, case-insensitive), focus in the field, Enter only
+  when matched, optional reason box, inline error on failure. Used by
+  Decommission and Delete row (hostname) and Revoke token when the
+  client has non-decommissioned endpoints (label, else client name).
+- **Found, not fixed (worker is read-only here):** nothing ever clears
+  `config.uninstall` after an admin decommission, so a same-pcId
+  check-in reactivates the doc and then uninstalls anyway. The dashboard
+  has no "cancel decommission". Worth a worker change if an undo is
+  wanted.
+
 ## Open questions (deferred)
 
 - Should the agent also report Hyper-V VM list? (Belarc does — easy add)
