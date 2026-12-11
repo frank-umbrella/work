@@ -43,13 +43,28 @@ Worker URL: `https://watchtower-worker.umbrelladev.workers.dev`
 ## Tests
 
 ```powershell
-node test/agent-updated.test.mjs
+npm test
 ```
 
-No install needed. Covers the agent version change logic and the
-`agent_updated` webhook bodies. Nothing in it calls the network.
+Runs `test/agent-updated.test.mjs` and `test/enable-logmein.test.mjs`
+with plain node. No install needed. Covers the agent version change
+logic, the `agent_updated` webhook bodies, and Turn LogMeIn on (the
+request endpoint, exactly-once delivery at check-in, and storing the
+agent's result). Nothing in them calls the network; Firestore is an
+in-memory fake.
 
 ## Changes
+
+- **0.3.0** (agent 0.14.56): Turn LogMeIn on. An admin can ask one
+  endpoint to set its LogMeIn service back to automatic start and
+  start it, for when someone stopped or disabled it. New
+  `POST /enable-logmein` (`{ pcId }`, or `{ pcId, cancel: true }` to
+  withdraw). The next check-in clears the request and then tells the
+  agent, so it runs once and never repeats on its own. Agents older
+  than 0.14.56 would ignore it, so the request is refused with a 409
+  instead of sitting there. The agent's result is stored on the
+  endpoint as `logmeinEnableResult` and logged in activity. No email or
+  webhook.
 
 - **0.2.0** (dashboard 0.14.177): on every agent version change the
   check-in writes an `update_applied` activity entry (`from`, `to`,

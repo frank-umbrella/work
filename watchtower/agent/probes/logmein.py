@@ -3,7 +3,8 @@ probes/logmein.py — LogMeIn (GoTo) host detection.
 
 Three signals:
   1. Install state — registry HKLM\\SOFTWARE\\LogMeIn (also WOW6432Node).
-  2. Service state — Get-Service LogMeIn (Running / Stopped / Disabled).
+  2. Service state — sc.exe query LogMeIn (Running / Stopped / Disabled),
+     plus the start type from sc.exe qc (auto / manual / disabled).
   3. Computer description — the value shown in the LogMeIn Central
      web UI. Confirmed on a live celtic-hyperv host: this is stored
      at HKLM\\SOFTWARE\\LogMeIn\\V5\\WebSvc as the 'HostDescription'
@@ -26,6 +27,7 @@ read from. Useful when the wrong key is being picked or when adding
 a new explicit candidate after a fleet-wide LogMeIn version bump.
 """
 
+import re
 import subprocess
 import urllib.parse
 import winreg
@@ -223,6 +225,38 @@ def _service_state(name):
         return None
 
 
+# sc.exe qc prints "START_TYPE : 2   AUTO_START" (the label is not
+# localized; the number is what we trust). 2 = automatic (also covers
+# "(DELAYED)"), 3 = manual / demand, 4 = disabled. Boot / system start
+# types (0, 1) never apply to LogMeIn and read as None.
+_START_TYPE_CODES = {"2": "auto", "3": "manual", "4": "disabled"}
+_START_TYPE_RE = re.compile(r"START_TYPE\s*:\s*(\d+)")
+
+
+def parse_start_type(qc_stdout):
+    """Map `sc.exe qc` output to 'auto' | 'manual' | 'disabled' | None."""
+    if not qc_stdout:
+        return None
+    m = _START_TYPE_RE.search(qc_stdout)
+    if not m:
+        return None
+    return _START_TYPE_CODES.get(m.group(1))
+
+
+def _service_start_type(name):
+    """Returns 'auto', 'manual', 'disabled', or None (not registered,
+    unreadable or an unexpected start type)."""
+    try:
+        qc = subprocess.run(
+            ["sc.exe", "qc", name],
+            capture_output=True, text=True, timeout=10,
+            creationflags=0x08000000,
+        )
+        return parse_start_type(qc.stdout)
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+
+
 def _maybe_url_decode(value):
     """LogMeIn's LMIDescription value (the internal computer ID) is
     URL-encoded (e.g. 'CELTIC%2DHYPERV' for 'CELTIC-HYPERV'). The
@@ -274,6 +308,10 @@ def collect():
             "installed": True,
             "version": _detect_version(),
             "serviceState": _service_state("LogMeIn"),
+            # 'auto' | 'manual' | 'disabled' | None. Added in agent
+            # 0.14.56 so the dashboard can offer "Turn LogMeIn on" when
+            # the service is stopped or set to disabled / manual.
+            "startType": _service_start_type("LogMeIn"),
             "guardianServiceState": _service_state("LMIGuardianSvc"),
             "description": desc_value,
             "descriptionSource": desc_source,

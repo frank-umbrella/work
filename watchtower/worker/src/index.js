@@ -136,6 +136,14 @@ export default {
       return withCors(await handleForceUpdate(request, env, ctx), env, request);
     }
 
+    // POST /enable-logmein -- admin asks one endpoint to set its LogMeIn
+    // service to automatic start and start it at the next check-in.
+    // One-shot: delivered once, then cleared. { pcId, cancel: true }
+    // withdraws a request that has not been delivered yet.
+    if (url.pathname === '/enable-logmein' && request.method === 'POST') {
+      return withCors(await handleEnableLogmein(request, env, ctx), env, request);
+    }
+
     // POST /resend-intake -- re-fire the host-onboarded intake email for
     // a specific host on demand. Useful when the recipient was wrong /
     // missing the first time, or to forward to a client contact after
@@ -788,6 +796,227 @@ async function handleForceUpdate(request, env, ctx) {
 }
 
 // ═════════════════════════════════════════════════════════════════════
+// POST /enable-logmein — "Turn LogMeIn on" for one endpoint
+// ═════════════════════════════════════════════════════════════════════
+//
+// The admin clicks Turn LogMeIn on for an endpoint whose LogMeIn service
+// is stopped or disabled. This writes a one-shot boolean to
+// /agents/{pcId}/config/current:
+//   enableLogmein: true, enableLogmeinRequestedAt, enableLogmeinRequestedBy
+// At the next check-in handleCheckin clears the flag first and only then
+// sends `enableLogmein: true` in the response config, so the agent sees
+// it exactly once (see claimLogmeinEnable). The agent (LocalSystem) runs
+// sc.exe with fixed service names; nothing else travels with the flag.
+//
+// Agents older than LOGMEIN_ENABLE_MIN_AGENT_VERSION ignore the flag, so
+// the request is refused with 409 rather than left pending forever.
+//
+// Body: { pcId }                -> queue the request
+//       { pcId, cancel: true }  -> withdraw a pending request
+// Auth: Bearer Firebase ID token, verified + @umbrellaautomation.com.
+async function handleEnableLogmein(request, env, ctx) {
+  const authHeader = request.headers.get('Authorization') || '';
+  const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
+  if (!idToken) return jsonResponse({ error: 'Missing sign-in token' }, 401);
+  let claims;
+  try {
+    claims = await verifyFirebaseIdToken(idToken);
+  } catch (e) {
+    return jsonResponse({ error: 'Invalid or expired sign-in token' }, 401);
+  }
+  const email = (claims.email || '').toLowerCase();
+  if (!claims.email_verified || !email.endsWith('@umbrellaautomation.com')) {
+    return jsonResponse({ error: 'Not authorized — domain mismatch' }, 403);
+  }
+
+  let body;
+  try {
+    body = await request.json();
+  } catch (e) {
+    return jsonResponse({ error: 'Body must be JSON' }, 400);
+  }
+  const { pcId } = body || {};
+  const cancel = body?.cancel === true;
+  if (!pcId || typeof pcId !== 'string') {
+    return jsonResponse({ error: 'pcId required' }, 400);
+  }
+
+  const accessToken = await getServiceAccountToken(env);
+  const agentDoc = await firestoreGetDoc(env, accessToken, `agents/${pcId}`);
+  if (!agentDoc || !agentDoc.fields) {
+    return jsonResponse({ error: 'Agent not found' }, 404);
+  }
+  const resolvedHost = agentDoc.fields.hostname?.stringValue || pcId;
+  const resolvedClient = agentDoc.fields.client?.stringValue || 'unknown';
+  const currentVersion = agentDoc.fields.agentVersion?.stringValue || 'unknown';
+  const nowIso = new Date().toISOString();
+
+  if (cancel) {
+    const configDoc = await firestoreGetDoc(env, accessToken, `agents/${pcId}/config/current`);
+    const wasPending = readConfig(configDoc).enableLogmein === true;
+    await firestoreSetDoc(env, accessToken, `agents/${pcId}/config/current`, {
+      enableLogmein: false,
+      enableLogmeinCancelledAt: nowIso,
+      enableLogmeinCancelledBy: email,
+      updatedAt: nowIso,
+      updatedBy: email,
+    }, /* partial */ true);
+    ctx.waitUntil(logActivity(env, accessToken, {
+      type: 'logmein_enable_cancelled',
+      actor: { type: 'admin', id: email },
+      target: { type: 'host', id: pcId, label: resolvedHost },
+      client: resolvedClient,
+      details: { wasPending, when: nowIso },
+    }));
+    return jsonResponse({ ok: true, pcId, cancelled: true, wasPending }, 200);
+  }
+
+  if (!agentSupportsLogmeinEnable(currentVersion)) {
+    return jsonResponse({
+      error: `This endpoint runs agent ${currentVersion}. Turn LogMeIn on needs agent ${LOGMEIN_ENABLE_MIN_AGENT_VERSION} or newer. Update the agent first.`,
+      code: 'agent_too_old',
+      currentVersion,
+      minVersion: LOGMEIN_ENABLE_MIN_AGENT_VERSION,
+    }, 409);
+  }
+
+  await firestoreSetDoc(env, accessToken, `agents/${pcId}/config/current`, {
+    enableLogmein: true,
+    enableLogmeinRequestedAt: nowIso,
+    enableLogmeinRequestedBy: email,
+    updatedAt: nowIso,
+    updatedBy: email,
+  }, /* partial */ true);
+
+  ctx.waitUntil(logActivity(env, accessToken, {
+    type: 'logmein_enable_requested',
+    actor: { type: 'admin', id: email },
+    target: { type: 'host', id: pcId, label: resolvedHost },
+    client: resolvedClient,
+    details: { currentVersion, when: nowIso },
+  }));
+
+  return jsonResponse({ ok: true, pcId, currentVersion, requestedAt: nowIso }, 200);
+}
+
+// First agent version whose checkin.py acts on config.enableLogmein.
+const LOGMEIN_ENABLE_MIN_AGENT_VERSION = '0.14.56';
+
+// True only for a dotted-number version >= the minimum. 'unknown', empty
+// and non-numeric versions (e.g. '0.15.0-beta') read as unsupported, so
+// a request is never queued for an agent that might ignore it.
+function agentSupportsLogmeinEnable(version) {
+  const cmp = compareAgentVersions(version, LOGMEIN_ENABLE_MIN_AGENT_VERSION);
+  return cmp === 0 || cmp === 1;
+}
+
+// Read a time field written by firestoreSetDoc. ISO strings are stored as
+// timestampValue by jsToFsValue, so reading .stringValue alone returns
+// undefined; accept either.
+function fsTimeString(field) {
+  if (!field || typeof field !== 'object') return null;
+  return field.timestampValue || field.stringValue || null;
+}
+
+// Same instant? Firestore hands timestamps back in its own RFC 3339 form
+// (fractional digits may differ from what was written), so compare the
+// parsed milliseconds, falling back to plain string equality.
+function sameInstant(a, b) {
+  if (!a || !b) return false;
+  const ma = Date.parse(a);
+  const mb = Date.parse(b);
+  if (Number.isFinite(ma) && Number.isFinite(mb)) return ma === mb;
+  return String(a) === String(b);
+}
+
+function _capStr(v, max) {
+  if (v === null || v === undefined) return null;
+  const s = String(v).replace(/\s+/g, ' ').trim();
+  if (!s) return null;
+  return s.length > max ? s.slice(0, max) : s;
+}
+
+// Validate + trim the agent's logmeinEnable report. Returns null when it
+// is missing or has no usable `at` (needed to tell one run from the next).
+// Shape out: { at, ok, before, after, steps, error } where before / after
+// are { state, startType } or null.
+function sanitizeLogmeinEnableResult(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const atRaw = _capStr(raw.at, 40);
+  if (!atRaw) return null;
+  const atMs = Date.parse(atRaw);
+  if (!Number.isFinite(atMs)) return null;
+  const snap = (s) => {
+    if (!s || typeof s !== 'object' || Array.isArray(s)) return null;
+    return { state: _capStr(s.state, 24), startType: _capStr(s.startType, 16) };
+  };
+  const steps = Array.isArray(raw.steps)
+    ? raw.steps.slice(0, 20).map((x) => _capStr(x, 200)).filter(Boolean)
+    : [];
+  return {
+    at: new Date(atMs).toISOString(),
+    ok: raw.ok === true,
+    before: snap(raw.before),
+    after: snap(raw.after),
+    steps,
+    error: _capStr(raw.error, 500),
+  };
+}
+
+// handleCheckin step: deliver a pending Turn LogMeIn on request at most
+// once. Clears the flag FIRST; only a successful clear lets the caller
+// put enableLogmein:true in the response. Too-old agent: neither
+// deliver nor clear (the flag waits for an agent that understands it).
+// Returns true when the caller should deliver. Never throws.
+async function claimLogmeinEnable(env, accessToken, pcId, config, agentVersion, nowIso) {
+  if (!config || config.enableLogmein !== true) return false;
+  if (!agentSupportsLogmeinEnable(agentVersion)) return false;
+  try {
+    await firestoreSetDoc(env, accessToken, `agents/${pcId}/config/current`, {
+      enableLogmein: false,
+      enableLogmeinDeliveredAt: nowIso,
+    }, /* partial */ true);
+    return true;
+  } catch (e) {
+    console.error('enableLogmein clear failed; not delivering this time (non-fatal):', e);
+    return false;
+  }
+}
+
+// handleCheckin step: store + log the agent's Turn LogMeIn on outcome
+// once per run (keyed by `at`). Writes agents/{pcId}.logmeinEnableResult.
+// Returns true when a new result was recorded. Never throws.
+async function recordLogmeinEnableResult(env, accessToken, ctx, opts) {
+  const { pcId, hostname, client, existing, raw, nowIso } = opts;
+  try {
+    const res = sanitizeLogmeinEnableResult(raw);
+    if (!res) return false;
+    const prevAt = fsTimeString(existing?.fields?.logmeinEnableResult?.mapValue?.fields?.at);
+    if (sameInstant(prevAt, res.at)) return false;
+    await firestoreSetDoc(env, accessToken, `agents/${pcId}`, {
+      logmeinEnableResult: { ...res, receivedAt: nowIso },
+    }, /* partial */ true);
+    ctx.waitUntil(logActivity(env, accessToken, {
+      type: res.ok ? 'logmein_enable_applied' : 'logmein_enable_failed',
+      actor: { type: 'agent', id: pcId },
+      target: { type: 'host', id: pcId, label: hostname },
+      client,
+      details: {
+        at: res.at,
+        before: res.before,
+        after: res.after,
+        error: res.error,
+        steps: res.steps,
+      },
+    }));
+    return true;
+  } catch (e) {
+    console.error('logmeinEnable result store failed (non-fatal):', e);
+    return false;
+  }
+}
+
+// ═════════════════════════════════════════════════════════════════════
 // POST /test-webhook — fire a sample payload at the master webhook URL
 // ═════════════════════════════════════════════════════════════════════
 //
@@ -1254,7 +1483,7 @@ function handleOptions(request, env) {
       'Access-Control-Allow-Origin': origin,
       // Was `GET, OPTIONS` -- which silently blocked the dashboard's
       // POST calls to /reassign-client, /decommission, /force-update,
-      // /test-webhook. The browser's preflight check requires the
+      // /enable-logmein, /test-webhook. The browser's preflight check requires the
       // method to be in this list; POST not present -> browser aborts
       // with "Failed to fetch" before the request leaves the page.
       'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
@@ -2295,6 +2524,22 @@ async function handleCheckin(request, env, ctx) {
     }));
   }
 
+  // ----- 6a1. Turn LogMeIn on: outcome reported by the agent -----
+  // Agent 0.14.56+ sends top-level `logmeinEnable` on every check-in
+  // after it has run the action once. Stored on the agent doc as
+  // logmeinEnableResult and logged only when `at` is new. No email, no
+  // webhook. Never breaks the check-in.
+  if (payload && payload.logmeinEnable) {
+    await recordLogmeinEnableResult(env, accessToken, ctx, {
+      pcId,
+      hostname,
+      client: resolvedClient,
+      existing,
+      raw: payload.logmeinEnable,
+      nowIso,
+    });
+  }
+
   // ----- 6a2. Agent version change: activity record + optional chat message -----
   // The update_applied activity entry is always written on a version
   // change (it is a record, no switch). The agent_updated webhook is
@@ -2749,6 +2994,14 @@ async function handleCheckin(request, env, ctx) {
     }
   }
 
+  // ----- 8b. Turn LogMeIn on: deliver a pending request exactly once -----
+  // Clear first, deliver only if the clear stuck. A flag that never
+  // cleared would re-enable LogMeIn on every check-in, even after
+  // someone turned it off on purpose. Too-old agent: leave it pending.
+  const deliverEnableLogmein = await claimLogmeinEnable(
+    env, accessToken, pcId, config, agentVersion, nowIso
+  );
+
   // ----- 9. Return config + uninstall flag to the agent -----
   // Resolve webhookEnabled tristate to the effective boolean the agent
   // would see, so state.json / tray reflect runtime behavior rather
@@ -2767,6 +3020,9 @@ async function handleCheckin(request, env, ctx) {
       // Forwarded to the agent. checkin.py treats this as "run the
       // updater right now even if autoUpdate is off" -- one-shot push.
       forceUpdate: config.forceUpdate,
+      // One-shot "Turn LogMeIn on" (agent 0.14.56+). True on exactly one
+      // response per admin request; see section 8b.
+      enableLogmein: deliverEnableLogmein,
       // Per-client help desk URL resolved at section 4a. Null when
       // the client doesn't have one set. checkin.py writes this into
       // state.json; the tray reads it on menu open.
@@ -2933,6 +3189,7 @@ function readConfig(doc) {
     uninstall: false,
     autoUpdate: true,  // default ON (v0.14.143+) -- treat undefined as enabled, only explicit `false` disables
     forceUpdate: false, // one-shot push, self-clears after success
+    enableLogmein: false, // one-shot "Turn LogMeIn on", cleared when delivered
     clientIdOverride: null,
     // Per-subsystem monitoring flags. Default true so existing hosts
     // keep firing alerts as before. Admin toggles them off from the
@@ -2984,6 +3241,7 @@ function readConfig(doc) {
     uninstall: fieldBool(doc.fields.uninstall, defaults.uninstall),
     autoUpdate: fieldBool(doc.fields.autoUpdate, defaults.autoUpdate),
     forceUpdate: fieldBool(doc.fields.forceUpdate, defaults.forceUpdate),
+    enableLogmein: fieldBool(doc.fields.enableLogmein, defaults.enableLogmein),
     clientIdOverride: doc.fields.clientIdOverride?.stringValue || null,
     monitorWsb: fieldBool(doc.fields.monitorWsb, defaults.monitorWsb),
     monitorOmsa: fieldBool(doc.fields.monitorOmsa, defaults.monitorOmsa),

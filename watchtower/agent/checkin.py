@@ -247,6 +247,10 @@ def run_checkin():
             "offlinePeriods": existing_periods,
             "consecutiveFailures": state.get("consecutiveFailures", 0),
         }
+        # Outcome of the last "Turn LogMeIn on" request. Sent on every
+        # check-in; the worker stores + logs it only when `at` changes.
+        if state.get("lastLogmeinEnable"):
+            payload["logmeinEnable"] = state.get("lastLogmeinEnable")
         _logger.log(f"run_checkin: collected {len(report)} keys, posting to worker")
         resp = client.post_checkin(
             worker_url=config["workerUrl"],
@@ -289,6 +293,35 @@ def run_checkin():
             state.pop("nextCheckinIntervalSec", None)
         cfg_mod.save_state(state)
         _logger.log(f"run_checkin: SUCCESS (worker ok={resp.get('ok')}, uninstall={resp.get('uninstall', False)})")
+
+        # "Turn LogMeIn on" (admin-requested, delivered once by the
+        # worker). Strict `is True`: only a JSON boolean true counts.
+        # Runs AFTER the cadence block above so its 5-minute override is
+        # not popped, and BEFORE the updater below so an update that
+        # restarts the service cannot cut it short. The next check-in
+        # (about 5 min later) carries the result to the dashboard and,
+        # with no override from the worker, drops back to 24h.
+        if cfg_resp.get("enableLogmein") is True:
+            try:
+                import actions
+                _logger.log("run_checkin: worker requested Turn LogMeIn on")
+                lmi_result = actions.enable_logmein()
+                _logger.log(
+                    f"run_checkin: Turn LogMeIn on ok={lmi_result.get('ok')} "
+                    f"before={lmi_result.get('before')} after={lmi_result.get('after')} "
+                    f"error={lmi_result.get('error')!r} steps={lmi_result.get('steps')}"
+                )
+            except Exception as e:
+                lmi_result = {
+                    "at": _now_iso(), "ok": False, "before": None, "after": None,
+                    "steps": [], "error": f"enable_logmein could not run: {e}",
+                }
+                _logger.log(f"run_checkin: Turn LogMeIn on FAILED -- {e}")
+            state["lastLogmeinEnable"] = lmi_result
+            cur = state.get("nextCheckinIntervalSec")
+            if not (isinstance(cur, (int, float)) and 0 < cur < 300):
+                state["nextCheckinIntervalSec"] = 300
+            cfg_mod.save_state(state)
 
         # Honor per-PC autoUpdate flag OR the one-shot forceUpdate flag
         # — if EITHER is set, ping the worker's /latest-version and apply

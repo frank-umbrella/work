@@ -341,6 +341,46 @@ Owner asked for tidier drawer buttons and a typed check on Decommission.
   has no "cancel decommission". Worth a worker change if an undo is
   wanted.
 
+## Turn LogMeIn on (agent 0.14.56, worker 0.3.0)
+
+For an endpoint whose LogMeIn service someone stopped or disabled, so
+we can get remote access back without a site visit.
+
+- **Request.** `POST /enable-logmein` `{ pcId }` (admin Firebase token,
+  same as `/force-update`) writes `enableLogmein: true`,
+  `enableLogmeinRequestedAt`, `enableLogmeinRequestedBy` to
+  `agents/{pcId}/config/current` and logs `logmein_enable_requested`.
+  `{ pcId, cancel: true }` sets it back to false and logs
+  `logmein_enable_cancelled`.
+- **Minimum agent version.** `LOGMEIN_ENABLE_MIN_AGENT_VERSION` =
+  0.14.56. Older (or `unknown`, or non-numeric) stored `agentVersion`
+  gets a 409 `agent_too_old`, so a request never sits ignored.
+- **Exactly once.** At check-in, when the flag is true and the agent is
+  new enough, the worker first clears it (`enableLogmein: false`,
+  `enableLogmeinDeliveredAt`) and only if that write succeeds returns
+  `config.enableLogmein: true`. Clear fails: no delivery, retried next
+  check-in. Agent too old: neither delivered nor cleared. A flag that
+  never cleared would turn LogMeIn back on every day, even after
+  someone switched it off on purpose.
+- **Agent.** On `enableLogmein is True` the service (LocalSystem) runs
+  `actions.enable_logmein()`: `sc.exe config LogMeIn start= auto`,
+  `sc.exe start LogMeIn`, polls up to 30 s for RUNNING; if
+  `LMIGuardianSvc` is registered and disabled it gets the same. It
+  saves the outcome as `lastLogmeinEnable` in state and sets the next
+  check-in to 5 minutes so the result shows quickly. The LogMeIn probe
+  also reports `startType` (auto / manual / disabled).
+- **Result.** Every later check-in carries `logmeinEnable { at, ok,
+  before, after, steps, error }`. The worker trims it, stores it on
+  `agents/{pcId}.logmeinEnableResult` (plus `receivedAt`) and logs
+  `logmein_enable_applied` or `logmein_enable_failed` only when `at` is
+  new. No email, no webhook.
+- **Security stance.** The server sends one boolean, nothing else. The
+  agent uses fixed service names and fixed sc.exe arguments; nothing
+  from the response reaches a command line. sc.exe only, so it works
+  on Server 2012 R2 without PowerShell 5.
+- **Not verified:** no test against a real LogMeIn install; tests mock
+  sc.exe (agent) and Firestore (worker).
+
 ## Open questions (deferred)
 
 - Should the agent also report Hyper-V VM list? (Belarc does — easy add)
