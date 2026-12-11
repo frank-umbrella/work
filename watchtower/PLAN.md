@@ -341,6 +341,44 @@ Owner asked for tidier drawer buttons and a typed check on Decommission.
   has no "cancel decommission". Worth a worker change if an undo is
   wanted.
 
+## Endpoints filter panel (v0.14.179)
+
+Owner ask: a collapsible left panel like Darkroom's to drill the table
+down. Interaction taken from Darkroom (fold to a rail, collapsible
+groups with counts, removable chips, sheet under 900px); colours are
+Watchtower's own tokens.
+
+- **One system.** The Client / Status / Filter by selects are gone; the
+  panel is the only filter UI besides the search box. State is
+  `state.filter = { search, sel: { group: Set }, viewId }`. Every old
+  Status option maps to a group value (Needs attention, Agent version,
+  Lifecycle); every FLEET_PROP_FILTERS property is a group
+  (`_propGroup`). No filter state was persisted before, so there was
+  nothing to migrate.
+- **Groups** are `FILTER_GROUPS` (short key, `of(agent)` -> value keys).
+  OR within a group, AND across groups. `_applyEndpointFilters` makes
+  one pass: rows, faceted counts (an endpoint failing exactly one group
+  counts toward that group's values) and the value lists. The panel DOM
+  is rebuilt only when its shape changes; otherwise counts and ticks
+  update in place. Search is debounced 150 ms.
+- **Lifecycle default** is Active + Retired (the old "All active"). It
+  is not shown as a chip and not written to the URL unless changed.
+- **URL**: `#st=stale,dead&cl=<clientId>&av=upd`. Clients by id (a
+  name without an id becomes a short hash); search text never in the
+  URL. The ?pc= deep-link cleanup keeps the hash; the TV wall ignores it.
+- **Storage**: `wt.filters.collapsed` (unset = folded under 1280px),
+  `wt.filters.open`, `wt.filters.views` (`[{id, name, sel}]`, filters
+  only). Built-in views live in `FILTER_VIEWS_BUILTIN`.
+- **Exports** read `_endpointsVisible` (filtered, sorted). Before, they
+  read the table DOM and an empty result exported every endpoint.
+- **Fit ladder**: unchanged; it measures `#endpointsWrap`, so the
+  ResizeObserver re-fits when the panel opens or folds (also called
+  directly on toggle).
+- **Skipped facets**: Dell warranty (fetched per endpoint in the drawer,
+  not in the fleet list). Veeam last result (only WSB has a health
+  rollup; Backup result is WSB only). Monitoring off only counts
+  endpoints whose drawer loaded `config` this session, same as before.
+
 ## Open questions (deferred)
 
 - Should the agent also report Hyper-V VM list? (Belarc does — easy add)

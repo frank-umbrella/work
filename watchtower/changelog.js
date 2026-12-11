@@ -9,6 +9,13 @@
 // fixes). Patch-level no-op bumps don't need entries -- only stuff a
 // human reader would want to know about.
 export const CHANGELOG = [
+  { version: "0.14.179", date: "2026-12-11", changes: [
+    "A filter panel beside the Endpoints table so you can cut the fleet down by status, client, agent version, backup and more in a couple of clicks, and save the views you use. Tick values in a group to see those endpoints; ticks in one group add up, and ticks in different groups narrow each other. The number beside each value says how many endpoints you would see if you ticked it.",
+    "The panel replaces the Client, Status and Filter by menus, and keeps everything they could do: the old Status choices are under Status, Needs attention, Agent version and Lifecycle, and the Filter by properties are groups of their own. Decommissioned endpoints stay hidden until you tick them under Lifecycle.",
+    "Ready-made views (Needs attention, Out of date agents, Backup problems, Not seen in 7 days) sit at the top of the panel, and Save current filters as a view keeps your own in this browser. Filters that are on show as chips above the table, each with a cross to remove it, plus Clear all.",
+    "The filters are part of the page address, so a filtered table can be bookmarked or sent to a colleague. Clients appear in it by id, never by name, and the search text is left out.",
+    "The panel folds to a narrow strip when you want the room for the table, and on phones it opens from a Filters button. CSV and Excel now always hold exactly the rows in the table; before, a search that matched nothing exported every endpoint.",
+  ]},
   { version: "0.14.178", date: "2026-12-11", changes: [
     "Decommissioning an endpoint is hard to undo, so it now asks you to type the hostname first. The red button stays off until the text matches, capital letters do not matter, and the window says exactly what will happen: the endpoint leaves the active list, the agent uninstalls itself at its next check-in, and its history stays. If the change cannot be saved, the window stays open and says why.",
     "The same typed check now guards Delete row (it removes an endpoint and its history for good) and revoking an install token while the client still has active endpoints that could be using it. Lighter actions keep the plain confirmation.",
