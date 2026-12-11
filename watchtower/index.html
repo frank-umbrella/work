@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- The version in this title is also set from APP_VERSION at boot; bump both. -->
-<title>Watchtower v0.14.178 &middot; Umbrella Automation</title>
+<title>Watchtower v0.14.179 &middot; Umbrella Automation</title>
 <meta name="description" content="Internal monitoring dashboard for Umbrella Automation client endpoints.">
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -1800,6 +1800,29 @@
   html[data-theme="dark"] .pill-idrac     { background: #1a2240; border-color: #4338ca; color: #a5b4fc; }
   html[data-theme="dark"] .pill-s1        { background: #3b0724; border-color: #be185d; color: #fecdd3; }
 
+  /* LogMeIn heartbeat (v0.14.179). The LMI pill tells the service state
+     from lmiHealthOf(): running keeps the full purple plus a heart-pulse
+     icon; stopped fades to a muted purple with a dashed edge; disabled
+     fades and adds diagonal stripes (the owner asked for stripes so a
+     disabled service stands out from a merely stopped one); unknown goes
+     neutral grey. The pill's tooltip and aria-label always say the state
+     in words, so color and pattern are never the only signal. Colors are
+     explicit, not opacity, so contrast is predictable. Text contrast
+     (checked with contrast-check.py), light: running 9.35, stopped 7.18,
+     disabled 6.97 on the darker stripe, unknown 7.03. Dark: running 9.09,
+     stopped 9.21, disabled 6.97 on the lighter stripe, unknown 6.48.
+     Stripe pairs are close in lightness so the letters pass on both. */
+  .pill-lmi { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; vertical-align: middle; }
+  .pill-lmi .ico { flex: 0 0 auto; }
+  .pill-lmi.lmi-stopped  { background: #f5f2f7; border-color: #8d75a3; border-style: dashed; color: #5b4a6b; }
+  .pill-lmi.lmi-disabled { background: repeating-linear-gradient(135deg, #f3eef6 0 3px, #ddd0e6 3px 6px); border-color: #8d75a3; color: #4a3a5a; }
+  .pill-lmi.lmi-unknown  { background: #f4f4f5; border-color: #71717a; color: #52525b; }
+  html[data-theme="dark"] .pill-lmi.lmi-stopped  { background: #1f1a24; border-color: #8a74a0; color: #c9b8d9; }
+  html[data-theme="dark"] .pill-lmi.lmi-disabled { background: repeating-linear-gradient(135deg, #1f1a24 0 3px, #382d44 3px 6px); border-color: #8a74a0; color: #c9b8d9; }
+  html[data-theme="dark"] .pill-lmi.lmi-unknown  { background: #1e1e22; border-color: #71717a; color: #a1a1aa; }
+  /* Drawer Service badge: the heart sits beside the word. */
+  .badge .ico { flex: 0 0 auto; }
+
   @media (max-width: 760px) {
     #drawer { width: 100vw; }
   }
@@ -2369,6 +2392,7 @@
             <option value="critical-updates">Critical Windows updates pending</option>
             <option value="reboot-pending">Reboot pending</option>
             <option value="disk-low">C: drive low</option>
+            <option value="lmi-down">LogMeIn down</option>
             <option value="decommissioned">Decommissioned only</option>
             <option value="all-with-decom">All, including decommissioned</option>
           </select>
@@ -2955,7 +2979,7 @@ const firebaseConfig = {
 // Release chore: also bump the version chip in docs.html (hard-coded
 // there) and the <title> literal at the top of this file, and add the
 // release's entry at the top of changelog.js.
-const APP_VERSION = "0.14.178";
+const APP_VERSION = "0.14.179";
 const ALLOWED_DOMAIN = "umbrellaautomation.com";
 const WORKER_URL = "https://watchtower-worker.umbrelladev.workers.dev";
 
@@ -3020,6 +3044,8 @@ const ICONS = {
   "network": '<rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/>',
   "layout-grid": '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',
   "heart-pulse": '<path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"/><path d="M3.22 13H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27"/>',
+  // heart-off: added v0.14.179 (LogMeIn service stopped or disabled), checked against main.
+  "heart-off": '<path d="M10.5 4.893a5.5 5.5 0 0 1 1.091.931.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 1.872-1.002 3.356-2.187 4.655"/><path d="m16.967 16.967-3.459 3.346a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5a5.5 5.5 0 0 1 2.747-4.761"/><path d="m2 2 20 20"/>',
   "wrench": '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z"/>',
   "server": '<rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/>',
   // monitor: added v0.14.176 (TV wall button), checked against main.
@@ -4177,6 +4203,52 @@ function omsaHealthOf(agent) {
   return { kind: "warn", label: `OMSA warn${suffix}` };
 }
 
+// LogMeIn heartbeat (v0.14.179). One reading of report.logmein that
+// the pill, the LogMeIn column, the filters, the drawer, Stats, the TV
+// wall and the exports all share, so they can never disagree.
+//   state: "running" | "stopped" | "disabled" | "unknown" | "none"
+//   word:  short label for columns and exports
+//   kind:  badge class for the drawer (ok / warn / bad / muted)
+//   icon:  Lucide name drawn inside the pill and the drawer badge
+//   title: plain-English sentence for the tooltip and aria-label
+//   down:  installed, but a technician probably cannot connect
+// The state is whatever the agent saw at its last check-in. "running"
+// means the Windows service is up, not that LogMeIn Central can reach
+// the endpoint right now.
+const LMI_STATE_ORDER = { disabled: 0, stopped: 1, unknown: 2, running: 3, none: 4 };
+const LMI_DOWN_BUCKET = "Down: stopped, disabled or unknown";
+function lmiHealthOf(agent) {
+  const l = agent && agent.report && agent.report.logmein;
+  if (!l || !l.installed) {
+    return { state: "none", word: "Not installed", kind: "muted", icon: null, down: false,
+      title: "LogMeIn is not installed on this endpoint." };
+  }
+  const s = typeof l.serviceState === "string" ? l.serviceState.trim().toLowerCase() : null;
+  const asOf = " As of the last check-in.";
+  if (s === "running") {
+    return { state: "running", word: "Running", kind: "ok", icon: "heart-pulse", down: false,
+      title: "LogMeIn: service running at the last check-in. That means the service is up, not a guarantee that LogMeIn Central can reach the endpoint." };
+  }
+  if (s === "stopped") {
+    return { state: "stopped", word: "Stopped", kind: "warn", icon: "heart-off", down: true,
+      title: "LogMeIn: service stopped. A technician cannot connect until it is started again." + asOf };
+  }
+  if (s === "disabled") {
+    return { state: "disabled", word: "Disabled", kind: "bad", icon: "heart-off", down: true,
+      title: "LogMeIn: service disabled. A technician cannot connect until it is turned back on." + asOf };
+  }
+  return { state: "unknown", word: "State unknown", kind: "muted", icon: "circle-help", down: true,
+    title: "LogMeIn: installed, but its service state could not be read." + asOf };
+}
+// The LMI pill for the Remote column. role="img" so screen readers
+// read the sentence instead of the bare letters.
+function lmiPillHtml(agent) {
+  const h = lmiHealthOf(agent);
+  if (h.state === "none") return "";
+  const t = esc(h.title);
+  return `<span class="pill pill-lmi lmi-${h.state}" role="img" aria-label="${t}" title="${t}">${h.icon ? icon(h.icon, { size: 12 }) : ""}LMI</span>`;
+}
+
 function backupHealthOf(agent) {
   // Returns null when WSB isn't installed on this host (skip column).
   // Returns { kind: "ok" | "warn" | "bad", label } otherwise.
@@ -4693,6 +4765,14 @@ const FLEET_COLUMNS = [
       const when = sp.tested_at ? ` (${fmtAge(sp.tested_at)})` : "";
       return `<span title="Last tested${esc(when)}">${d}/${u} Mbps${lat}</span>`;
     } },
+  // LogMeIn service state in words (v0.14.179), for scanning or sorting
+  // by it. Sorts disabled, stopped, unknown, running, not installed, so
+  // ascending puts the endpoints a technician cannot reach first.
+  { key: "logmein",    priority: 7, label: "LogMeIn",      default: false, sortKey: "lmiState",      thClass: "",             tdClass: "meta",
+    render: (a) => {
+      const h = lmiHealthOf(a);
+      return `<span title="${esc(h.title)}">${esc(h.word)}</span>`;
+    } },
 ];
 
 // The saved column choice is the ticked keys in order (wt.endpointColumns)
@@ -4808,7 +4888,7 @@ const FLEET_COL_TIPS = {
   externalIp: "The public internet address the office connects from, e.g. 203.0.113.7. A change can mean an internet provider failover.",
   os: "The Windows edition and version the endpoint reports, e.g. Windows Server 2019.",
   backup: "Backup software found on the endpoint: Veeam, WSB (Windows Server Backup), Carb (Carbonite) or IBack (iBackup). A failing backup shows in Status.",
-  remote: "Remote access found on the endpoint: LMI (LogMeIn) or iDRAC (Dell's server management card).",
+  remote: "Remote access found on the endpoint: LMI (LogMeIn) or iDRAC (Dell's server management card). The LMI pill shows the LogMeIn service at the last check-in: a pulse when it is running, a crossed-out heart and a faded pill when it is stopped (dashed edge) or disabled (stripes). Hover it for the state in words.",
   security: "Endpoint protection beyond Windows Defender. S1 means SentinelOne, the managed antivirus (EDR), is installed.",
   diskFree: "Free space on the C: drive, in GB and percent. Under 10% or 10 GB free raises a low-capacity alert.",
   serviceTag: "Dell's serial number for the endpoint, used for warranty lookups and support calls. Virtual machines show VM.",
@@ -4821,6 +4901,7 @@ const FLEET_COL_TIPS = {
   uptime: "Time since the endpoint last restarted, e.g. 12d. Very long uptimes often mean updates are waiting for a reboot.",
   vmHost: "For a virtual machine, the physical host it runs on.",
   speed: "Internet speed from the weekly test: download and upload in Mbps, then latency, e.g. 300/20 Mbps and 12ms.",
+  logmein: "The LogMeIn service at the last check-in: Running, Stopped, Disabled, State unknown or Not installed. Running means the service is up, not that LogMeIn Central can reach the endpoint. Sorting puts Disabled and Stopped first.",
 };
 
 function renderEndpointsHead() {
@@ -5058,6 +5139,7 @@ function renderEndpoints() {
       const isLow = (pct != null && pct < 10) || (gb != null && gb < 10);
       if (!isLow) return false;
     }
+    if (sf === "lmi-down" && !lmiHealthOf(a).down) return false;
     // Property filter: only applied when BOTH a property and value are
     // selected. Spec is in FLEET_PROP_FILTERS; the extractor returns
     // either a single string or an array (for multi-bucket properties
@@ -5107,6 +5189,7 @@ function renderEndpoints() {
         const lb = os && parseCimDate(os.lastBoot);
         return lb ? Date.now() - lb.getTime() : null;
       }
+      case "lmiState":     return LMI_STATE_ORDER[lmiHealthOf(a).state];
       case "status":       {
         // Order by severity: bad -> warn -> muted -> disabled -> ok so an
         // ascending sort surfaces the broken hosts first.
@@ -5319,7 +5402,8 @@ function renderEndpoints() {
     if (r.ibackup && r.ibackup.installed) backupPills.push(`<span class="pill pill-ibackup" title="iBackup (Pro Softnet) cloud backup is installed on this endpoint.">IBack</span>`);
     const backupCell = backupPills.length ? backupPills.join(" ") : `<span class="meta">${NO_VALUE}</span>`;
     const remotePills = [];
-    if (r.logmein && r.logmein.installed) remotePills.push(`<span class="pill pill-lmi" title="LMI: LogMeIn remote access is installed, so a technician can connect to this endpoint.">LMI</span>`);
+    const lmiPill = lmiPillHtml(a);
+    if (lmiPill) remotePills.push(lmiPill);
     if (r.idrac && r.idrac.installed) remotePills.push(`<span class="pill pill-idrac" title="iDRAC: the Dell iDRAC Service Module is installed, linking Windows to the server's built-in management card for remote power and console.">iDRAC</span>`);
     const remoteCell = remotePills.length ? remotePills.join(" ") : `<span class="meta">${NO_VALUE}</span>`;
     // Security pills -- SentinelOne surfaces here so the Endpoints
@@ -5582,8 +5666,18 @@ const FLEET_PROP_FILTERS = {
   },
   logmein: {
     label: "LogMeIn",
-    value: (a) => (a.report && a.report.logmein && a.report.logmein.installed) ? "Installed" : "Not installed",
-    options: ["Installed", "Not installed"],
+    // Multi-bucket like "backup": a stopped endpoint is in both
+    // "Service stopped" and "LogMeIn down", so the down bucket lists
+    // every endpoint a technician probably cannot reach in one pick.
+    value: (a) => {
+      const h = lmiHealthOf(a);
+      const words = { running: "Service running", stopped: "Service stopped", disabled: "Service disabled", unknown: "Service state unknown", none: "Not installed" };
+      const out = [words[h.state]];
+      if (h.down) out.push(LMI_DOWN_BUCKET);
+      if (h.state !== "none") out.push("Installed");
+      return out;
+    },
+    options: ["Installed", "Service running", "Service stopped", "Service disabled", "Service state unknown", LMI_DOWN_BUCKET, "Not installed"],
   },
   sentinelone: {
     label: "SentinelOne",
@@ -7255,8 +7349,19 @@ function renderStats() {
   const remoteRows = Array.from(remoteByLabel.entries())
     .map(([label, list]) => ({ label, count: list.length }))
     .sort((a, b) => b.count - a.count);
+  // LogMeIn down (v0.14.179): installed, but the service was stopped,
+  // disabled or unreadable at the last check-in. Its own row after the
+  // install counts (not sorted in with them, since it is a subset of the
+  // LogMeIn row), clickable like its siblings. Shown at zero too, so a
+  // clean fleet reads as zero rather than as a missing row.
+  const lmiDown = active.filter(a => lmiHealthOf(a).down);
+  remoteByLabel.set("LogMeIn down", lmiDown);
+  remoteRows.push({ label: "LogMeIn down", count: lmiDown.length });
   sections.tooling.push(_statCard("Remote access tooling",
-    _statBars(remoteRows, active.length, 4, { statKey: "remote", byLabel: remoteByLabel }), null));
+    _statBars(remoteRows, active.length, 4, { statKey: "remote", byLabel: remoteByLabel }),
+    lmiDown.length
+      ? `<b style="color:#b91c1c;">${lmiDown.length}</b> endpoint${lmiDown.length === 1 ? " has" : "s have"} LogMeIn installed but its service stopped, disabled or unreadable at the last check-in. Click LogMeIn down to list them.`
+      : (remoteByLabel.get("LogMeIn").length ? "Every endpoint with LogMeIn had its service running at the last check-in." : null)));
 
   // ---- Defender real-time status ----
   const defByLabel = _bucketByLabel(active, a => {
@@ -10415,7 +10520,7 @@ function buildReportDom(a, logoPngDataUrl) {
               ? `<b>"${esc(desc)}"</b> <span style="color:#16a34a;">&middot; matches hostname</span>`
               : `<b>"${esc(desc)}"</b> <span style="background:#fef3c7;color:#78350f;padding:1px 6px;border-radius:3px;font-size:11px;font-weight:700;">DIFFERS from hostname "${esc(host)}"</span>`)
           : `<i style="color:#737373;">no description set</i>`;
-        return `<div style="font-size:12px;margin-bottom:4px;"><b>LogMeIn</b> v${esc(lmi.version || "?")} &middot; service ${esc(lmi.serviceState || "?")}</div>
+        return `<div style="font-size:12px;margin-bottom:4px;"><b>LogMeIn</b> v${esc(lmi.version || "?")} &middot; service ${esc(lmiHealthOf(a).word.toLowerCase())} (as of the last check-in)</div>
           <div style="font-size:12px;margin-bottom:6px;color:#475063;">&nbsp;&nbsp;&nbsp;&nbsp;Description: ${descCell}</div>`;
       })() : ""}
       ${idrac && idrac.installed ? `<div style="font-size:12px;margin-bottom:4px;"><b>iDRAC Service Module</b> v${esc(idrac.version || "?")} &middot; service ${esc(idrac.serviceState || "?")}</div>` : ""}
@@ -10837,7 +10942,7 @@ function buildHostSections(a) {
       headers: ["Field", "Value"],
       rows: [
         ["Version", lmi.version || ""],
-        ["Service", lmi.serviceState || ""],
+        ["Service", lmiHealthOf(a).word],
         ["Guardian service", lmi.guardianServiceState || ""],
         ["Description", lmi.description || ""],
         ["Hostname", a.hostname || ""],
@@ -10968,7 +11073,7 @@ function buildEndpointRows() {
     "WSB primary drive name", "WSB primary capacity", "WSB primary capacity (bytes)",
     "WSB primary free", "WSB primary free (bytes)", "WSB primary format date",
     "WSB schedule", "WSB sources",
-    "LogMeIn description", "Defender real-time protection",
+    "LogMeIn description", "LogMeIn service", "Defender real-time protection",
     "Endpoint ID",
   ];
   const rows = agents.map(a => {
@@ -11046,6 +11151,7 @@ function buildEndpointRows() {
         ? wsb.sources.map(s => `${s.category}:${s.label}`).join("; ")
         : "",
       (lmi && lmi.installed) ? (lmi.description || "") : "",
+      lmiHealthOf(a).word,
       def ? (def.realtimeOn ? "on" : "off") : "",
       a.id,
     ];
@@ -12346,13 +12452,23 @@ function renderDrawer(pcId) {
             ? `<span${sourceAttr}>${esc(desc)}</span> <span class="badge ok" style="margin-left:6px;">Matches hostname</span>`
             : `<span${sourceAttr}>${esc(desc)}</span> <span class="badge warn" style="margin-left:6px;" title="The LogMeIn description and the Windows hostname don't match. This is often on purpose (a friendly label like 'Reception PC'), but worth confirming.">Differs from hostname</span>`)
         : `<span class="meta" title="Agent scanned ${lmi.descriptionSource ? 'the registry up to' : '5 explicit registry candidates plus a recursive tree-walk of HKLM\\SOFTWARE\\LogMeIn and the WOW6432Node mirror, plus walked all subkeys for any value name containing &quot;Description&quot;'}. None had a value. The description is not set locally, is stored in a registry path not seen yet, or is kept only in LogMeIn's cloud. Run the diagnostic PowerShell on the endpoint to list the actual registry layout.">No description found in the LogMeIn registry</span>`;
+      // Service row (v0.14.179): the lmiHealthOf() state as a badge with
+      // the heart icon, so the drawer reads the same as the table pill.
+      const lh = lmiHealthOf(a);
+      const svcBadge = lh.state === "none"
+        ? `<span class="meta">${NO_VALUE}</span>`
+        : `<span class="badge ${lh.kind}" title="${esc(lh.title)}">${lh.icon ? icon(lh.icon, { size: 14 }) : ""}${esc(lh.word)}</span>`;
       return `<div class="section"><h3>LogMeIn</h3>${kv([
-        ["Installed", "yes"],
+        ["Installed", lmi.installed ? "yes" : "no"],
         ["Version", esc(lmi.version)],
-        ["Service", esc(lmi.serviceState)],
+        ["Service", svcBadge],
         ["Guardian svc", esc(lmi.guardianServiceState)],
         ["Description", descRow],
-      ])}</div>`;
+      ])}
+      <!-- LMI action insertion point: a later release adds the LogMeIn
+           service action button here, below the facts, using the drawer's
+           Actions-block row pattern. Nothing is rendered here yet. -->
+      </div>`;
     })() : ""}
 
     ${(() => {
@@ -14733,7 +14849,8 @@ function _wallSpan(ms) {
 // The problem behind one endpoint's alert, in a few plain words, using
 // the same tests computeEndpointAlerts() applies to put it in the alert
 // list. rank orders the Needs attention list: 0 Dead, 1 critical,
-// 2 backup, 3 Stale, 4 warning, 5 Old report (set in wallModel).
+// 2 backup, 3 Stale, 4 warning, 5 Old report, 6 LogMeIn down (both
+// set in wallModel).
 function _wallProblem(a, st, kind) {
   const wsbMuted = a.monitorWsb === false, omsaMuted = a.monitorOmsa === false, diskMuted = a.monitorDisk === false;
   const bh = wsbMuted ? null : backupHealthOf(a);
@@ -14804,6 +14921,13 @@ function wallModel() {
       // checks in but whose checks stopped returning new data.
       const old = computeEndpointHealth(a).issues.find(i => i.label === "Old report");
       if (old) p = { rank: 5, word: "Old report", problem: "Old report", since: toMs(a.reportCollectedAt), kind: "warn" };
+      // LogMeIn down (v0.14.179): same shape as Old report, ranked after
+      // it. Only when nothing worse already lists this endpoint, since the
+      // list keeps one row per endpoint.
+      if (!p) {
+        const lh = lmiHealthOf(a);
+        if (lh.down) p = { rank: 6, word: "LogMeIn down", problem: lh.state === "unknown" ? "LogMeIn state unknown" : `LogMeIn ${lh.state}`, since: null, kind: "warn" };
+      }
     }
     if (!p) continue;
     const row = { ...p, id: a.id, host: a.hostname || a.id, client: a.client || "Unassigned" };

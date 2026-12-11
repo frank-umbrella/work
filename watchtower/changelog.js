@@ -9,6 +9,12 @@
 // fixes). Patch-level no-op bumps don't need entries -- only stuff a
 // human reader would want to know about.
 export const CHANGELOG = [
+  { version: "0.14.179", date: "2026-12-11", changes: [
+    "The purple LMI pill used to show whenever LogMeIn was installed, even if its Windows service was off. A technician would only find out when the connection failed. The pill now shows the service as the agent saw it at the last check-in.",
+    "Running keeps the purple pill with a small pulse. Stopped fades the pill and gives it a dashed edge. Disabled fades it and adds stripes, because a disabled service will not start again on its own. If the agent could not read the service, the pill turns grey. Point at the pill to read the state in words. Running means the service is up; it does not promise that LogMeIn Central can reach the endpoint.",
+    "To find the endpoints you cannot reach, pick LogMeIn down in the Status filter. The LogMeIn choice under Filter by now splits into running, stopped, disabled and unknown. There is also an optional LogMeIn column (Columns button) that sorts disabled and stopped first.",
+    "The endpoint panel shows the LogMeIn service as a colored badge. The Stats tab's Remote access card counts LogMeIn down, and a click lists those endpoints. The TV wall adds them at the bottom of Needs attention, after Old report. The CSV and Excel exports gain a LogMeIn service column.",
+  ]},
   { version: "0.14.178", date: "2026-12-11", changes: [
     "Decommissioning an endpoint is hard to undo, so it now asks you to type the hostname first. The red button stays off until the text matches, capital letters do not matter, and the window says exactly what will happen: the endpoint leaves the active list, the agent uninstalls itself at its next check-in, and its history stays. If the change cannot be saved, the window stays open and says why.",
     "The same typed check now guards Delete row (it removes an endpoint and its history for good) and revoking an install token while the client still has active endpoints that could be using it. Lighter actions keep the plain confirmation.",

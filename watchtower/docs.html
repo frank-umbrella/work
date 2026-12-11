@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- Keep the version in the title in step with the version chip below. -->
-<title>Watchtower Operator's Guide v0.14.178</title>
+<title>Watchtower Operator's Guide v0.14.179</title>
 <meta name="description" content="Operator guide for Watchtower: install, customize, uninstall, troubleshoot.">
 <meta name="robots" content="noindex">
 <!-- See index.html for rationale -- same no-cache policy. -->
@@ -219,7 +219,7 @@
       </svg>
       <div>
         <div class="meta">Umbrella Automation</div>
-        <h1>Watchtower &middot; Docs <!-- Keep in step with APP_VERSION in index.html --><span class="version-chip">v0.14.178</span></h1>
+        <h1>Watchtower &middot; Docs <!-- Keep in step with APP_VERSION in index.html --><span class="version-chip">v0.14.179</span></h1>
       </div>
     </a>
     <a class="btn brand-link" href="index.html">&larr; Back to dashboard</a>
@@ -264,7 +264,7 @@
   <li><b>IBackup</b>: cloud backup from Pro Softnet Corp. Detects every IBackup SKU (IBackup for Windows, IBackup for Servers, IBackup Professional, legacy IBackup Online) through the Uninstall registry keys and service candidates. Reports each product's version, last-backup time and last-backup result (Success, Failed or Warning) when IBackup writes recognizable values to the registry; otherwise "Unknown", with a tooltip naming the missing field.</li>
   <li><b>Windows Server Backup (WSB)</b>: <code>Get-WBSummary</code> on Server SKUs. Last backup time, last successful backup, retained versions, next scheduled backup, current operation.</li>
   <li><b>Carbonite</b>: presence, version and service state for the Server Backup, Endpoint Backup and Safe variants.</li>
-  <li><b>LogMeIn</b>: install state, service and guardian state, LogMeIn Central computer description.</li>
+  <li><b>LogMeIn</b>: install state, service and guardian state, LogMeIn Central computer description. The service state drives the LMI pill (see <a href="#endpoints-lmi">LogMeIn pill</a>).</li>
   <li><b>SentinelOne</b>: SentinelOne agent version and service state.</li>
   <li><b>Dell OMSA</b> (Dell OpenManage Server Administrator): on endpoints with OMSA installed, reads controllers, virtual disks (RAID arrays) and physical disks through <code>omreport</code>. A worst-case rollup means a single failed drive shows as a red badge on the dashboard.</li>
   <li><b>iDRAC Service Module</b>: on Dell servers with iSM installed, reports version and service state. (BMC firmware version is planned.)</li>
@@ -804,13 +804,23 @@ Remove-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" 
 <p>Untick any column to hide it, default columns included. Drag a row by its handle to change the order. Your choice is saved in this browser, so each operator can run a different layout without affecting anyone else.</p>
 <p>On a narrow window the chooser may mark a ticked column <i>(hidden at this width)</i>. The table dropped it to fit; it comes back when the window is wide enough.</p>
 <p>Click <b>Reset to defaults</b> in the chooser to restore the original set. The Hostname column can't be hidden; the table would be useless without it.</p>
-<p>Sortable optional columns: Agent version, Service tag, Model, RAM, C: free, Uptime.</p>
+<p>Sortable optional columns: Agent version, Service tag, Model, RAM, C: free, Uptime, LogMeIn. The LogMeIn column sorts Disabled, Stopped, State unknown, Running, then Not installed.</p>
 
 <h3 id="endpoints-sorting">Sorting</h3>
 <p>Click a column header to sort. The first click sorts ascending, the second descending, and the third goes back to the default order. The header's tooltip says what the next click does. From the keyboard, Tab to a header and press Enter or Space. The Clients table works the same way.</p>
 
 <h3 id="endpoints-tooltips">What a button does</h3>
 <p>Point at a button, column heading or short label such as WSB, OMSA, iDRAC or S1 to see what it does and what happens next. With the keyboard, Tab to it. On a phone, press and hold a button; tap a label.</p>
+
+<h3 id="endpoints-lmi">LogMeIn pill</h3>
+<p>The LMI pill in the Remote column shows the LogMeIn Windows service as the agent saw it at its last check-in. It is not a live reading, so a service someone started an hour ago still shows Stopped until the next check-in.</p>
+<ul>
+  <li><b>Running</b>: the purple pill with a small pulse. The service is up. That does not promise LogMeIn Central can reach the endpoint right now; the endpoint can still be offline or blocked by a firewall.</li>
+  <li><b>Stopped</b>: a faded pill with a dashed edge and a crossed-out heart. A technician cannot connect until the service is started again.</li>
+  <li><b>Disabled</b>: a faded pill with diagonal stripes and a crossed-out heart. The service will not start on its own; someone has to turn it back on.</li>
+  <li><b>State unknown</b>: a grey pill. LogMeIn is installed, but the agent could not read its service state.</li>
+</ul>
+<p>Point at the pill, or tap it on a phone, to read the state in words; screen readers read the same sentence, and the endpoint panel's Service row says it too. To list the endpoints a technician probably cannot reach, pick <b>LogMeIn down</b> in the Status filter (stopped, disabled or unknown). Under <b>Filter by</b>, <b>LogMeIn</b> narrows to one state. The Stats tab's Remote access card counts LogMeIn down; click the row to list those endpoints.</p>
 
 <h3 id="endpoints-cards">Narrow windows and phones</h3>
 <p>The dashboard never scrolls sideways. When the Endpoints table is wider than the window, it adjusts in steps. First it tightens the cell spacing and lets Client and OS wrap onto two lines. If that is not enough, it hides the least important of your chosen columns one at a time (hardware details such as CPU, RAM, uptime, internal IP and agent version go first; Hostname, Client, Status, Backup, Security, Last check and External IP go last; Hostname, Client, Status and the column you sorted by are never hidden). A note next to <b>Columns</b> says how many are hidden; click it to open the chooser, where they are marked &ldquo;hidden at this width&rdquo;. Your saved column choice does not change, and widening the window brings them back. When the table area is under 900px wide (phones and small tablets), or too little would be left, the rows turn into cards. Under 640px it is always cards. The Clients table turns into cards on phones.</p>
@@ -1015,7 +1025,7 @@ Remove-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" 
 </ul>
 
 <h3>All endpoints (from the Endpoints tab)</h3>
-<p>The <b>CSV</b> and <b>Excel</b> buttons in the Endpoints filter bar export <b>exactly what you see</b>: the search, client filter and status filter all apply. Each row has hostname, client, IPs, OS, manufacturer and model, Service Tag, agent version, last check-in, status, OMSA rollup, WSB last result, last success, <b>destinations</b>, <b>schedule</b> and <b>sources</b>, LogMeIn description, Defender real-time status, decommission state, and pcId.</p>
+<p>The <b>CSV</b> and <b>Excel</b> buttons in the Endpoints filter bar export <b>exactly what you see</b>: the search, client filter and status filter all apply. Each row has hostname, client, IPs, OS, manufacturer and model, Service Tag, agent version, last check-in, status, OMSA rollup, WSB last result, last success, <b>destinations</b>, <b>schedule</b> and <b>sources</b>, LogMeIn description, LogMeIn service (Running, Stopped, Disabled, State unknown or Not installed, as of the last check-in), Defender real-time status, decommission state, and pcId.</p>
 <ul>
   <li><b>Sending a status report?</b> Filter to <b>All active</b> and click Excel. You get every active endpoint with the header row frozen, ready to email.</li>
   <li><b>Auditing decommissioned endpoints?</b> Filter to <b>Decommissioned only</b> and click CSV. You get the cleanup list with reasons.</li>
@@ -1039,7 +1049,7 @@ Remove-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" 
   <li><b>Top strip</b>: the Watchtower name, the time, and <b>Live, updated 2:41 PM</b>, which is when the last change arrived.</li>
   <li><b>The big number</b>: how many endpoints need attention, in red when any of them is critical and amber when they are all warnings. With nothing wrong it says <b>All endpoints healthy</b>. Before the first endpoint checks in it says <b>No endpoints are reporting yet</b>.</li>
   <li><b>Counts</b>: Endpoints (every endpoint that is not decommissioned), Healthy, Stale and Dead (by last check-in), Backup problems (the Stats tab's backup status: failing, no recent backup, or none on record), Critical alerts and Warnings (the same numbers as the alert chip next to the tabs), and Monitoring off. A zero is greyed out.</li>
-  <li><b>Needs attention</b>: one row per endpoint, worst first: Dead, then critical alerts, then backup problems, then Stale, then warnings, then Old report. Each row gives the hostname, the client, the problem and how long it has lasted. When the list is longer than the screen, it shows <b>Page 2 of 4</b> and turns the page on its own. Snoozed endpoints and endpoints with monitoring off are left out and counted on the line underneath.</li>
+  <li><b>Needs attention</b>: one row per endpoint, worst first: Dead, then critical alerts, then backup problems, then Stale, then warnings, then Old report, then LogMeIn down (LogMeIn installed but its service stopped, disabled or unreadable, listed only when nothing worse applies). Each row gives the hostname, the client, the problem and how long it has lasted. When the list is longer than the screen, it shows <b>Page 2 of 4</b> and turns the page on its own. Snoozed endpoints and endpoints with monitoring off are left out and counted on the line underneath.</li>
   <li><b>Clients</b>: one tile per client with its endpoint count and its worst status. Clients with problems come first. Many clients page the same way as the list.</li>
   <li><b>Recent activity</b>: the latest events, newest first.</li>
 </ul>

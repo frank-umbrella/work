@@ -774,7 +774,9 @@ function buildFixtures(now) {
 
   // ----- probe builders -----
   const idrac = (state = "running") => ({ installed: true, version: "5.3.0.0", serviceName: "dcismeng", serviceState: state });
-  const lmi = (desc, o = {}) => ({ installed: true, version: "4.1.99999", serviceState: o.state || "running", guardianServiceState: "running", description: desc, descriptionSource: desc ? "HKLM\\SOFTWARE\\LogMeIn\\V5\\Gui (sample)" : null });
+  // o.state: "running" (default), "stopped", "disabled", or null for a
+  // service the agent could not read (the dashboard shows State unknown).
+  const lmi = (desc, o = {}) => ({ installed: true, version: "4.1.99999", serviceState: "state" in o ? o.state : "running", guardianServiceState: o.guardian || "running", description: desc, descriptionSource: desc ? "HKLM\\SOFTWARE\\LogMeIn\\V5\\Gui (sample)" : null });
   const s1 = (state = "running", version = "24.1.2.6") => ({ installed: true, version, serviceState: state, helperServiceState: state });
   const omsaOk = () => ({
     installed: true, version: "11.0.0.0", healthRollup: "ok",
@@ -800,7 +802,7 @@ function buildFixtures(now) {
   endpoint({
     host: "NWD-FRONT-02", client: "nwd", tag: "SAMPLE2", int: "10.20.0.22", ext: "203.0.113.10", isp: 0,
     uptime: 74 * D,
-    probes: { logmein: lmi("Reception PC"), sentinelone: s1("stopped") },
+    probes: { logmein: lmi("Reception PC", { state: "stopped" }), sentinelone: s1("stopped") },
     wu: wuPending({ Important: 2, Moderate: 1 }),
   });
   endpoint({
@@ -814,7 +816,7 @@ function buildFixtures(now) {
     volumes: [vol("C:", 446, 302), vol("D:", 1862, 1203, { label: "Shares" })],
     drives: [drive("PERC H330 Adapter Virtual Disk", 446.63), drive("Example USB Backup Drive 4TB", 3726, { iface: "USB", vendorId: "VID_1234", productId: "PID_5678", mfr: "Example Storage" })],
     probes: {
-      omsa: omsaOk(), idrac: idrac(), sentinelone: s1("running"),
+      omsa: omsaOk(), idrac: idrac(), sentinelone: s1("running"), logmein: lmi("NWD-SRV-01", { state: null }),
       wsb: {
         installed: true, version: "10.0.20348", hasPolicy: true,
         lastBackupTime: iso(9 * H), lastBackupResult: "Success", lastSuccessfulBackup: iso(9 * H), nextBackupTime: ahead(15 * H),
@@ -1144,7 +1146,7 @@ function buildFixtures(now) {
     ],
     usb: Array.from({ length: 9 }, (_, i) => ({ product: `Example_USB_Device_${i + 1}`, serial: `SAMPLE-USB-02${String(i).padStart(2, "0")}`, friendlyName: `Example USB Device number ${i + 1} with a longer friendly name USB Device` })),
     admins: { members: manyAdmins, builtinAdministratorEnabled: true, usedAdsiFallback: false },
-    probes: { logmein: lmi(""), sentinelone: s1("running") },
+    probes: { logmein: lmi("", { state: "disabled", guardian: "stopped" }), sentinelone: s1("running") },
     defender: "passive",
     wu: wuPending({ Important: 3, Moderate: 2, Low: 1, Unspecified: 2 }),
   });
