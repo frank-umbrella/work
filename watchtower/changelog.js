@@ -9,6 +9,11 @@
 // fixes). Patch-level no-op bumps don't need entries -- only stuff a
 // human reader would want to know about.
 export const CHANGELOG = [
+  { version: "0.14.177", date: "2026-12-10", changes: [
+    "So you can see which endpoints actually take a new agent version, especially after pressing Force update now. Every agent version change is now written to Activity as Agent updated (or Agent downgraded), with the old and new version, and marked forced when it came from Force update now. Activity's Type filter can show just these.",
+    "Optional chat message for the same thing. Turn on Send a chat message when an agent updates in Settings, under the webhook URL. It is off by default, needs a saved webhook URL, and sends no email. Each endpoint posts once per version change, so a release to the whole fleet posts one message per endpoint.",
+    "Force update now says honestly how long it takes: the endpoint updates at its next check-in, which can be up to 24 hours away.",
+  ]},
   { version: "0.14.176", date: "2026-12-10", changes: [
     "A wall display for the office so the team can see fleet health at a glance without opening the dashboard. Open it with the TV wall button on the Stats tab, or bookmark the dashboard address with ?wall=1 on the TV. It shows how many endpoints need attention, the main counts, a worst-first list, every client's status and recent activity, all large enough to read from across the room.",
     "The wall is read only and never pretends things are fine: while data loads it says Loading, and if the connection drops it says Not live, shows Status unknown and reconnects by itself every 30 seconds.",

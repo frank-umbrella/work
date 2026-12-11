@@ -1221,7 +1221,8 @@ function buildFixtures(now) {
   act(30 * H, "monitoring_disabled", host("BVP-LAB-PC"), "bvp", { kind: "disk", monitorField: "monitorDisk" }, adminActor(TECH));
   act(30 * H + 5 * MIN, "marked_false_positive", host("BVP-LAB-PC"), "bvp", { kind: "wsb", monitorField: "monitorWsb", reason: "Lab endpoint uses Carbonite, not WSB (sample)" }, adminActor(TECH));
   act(2 * D, "force_update_requested", host("LRV-OLD-WIN10"), "lrv", { currentVersion: "0.14.24" }, adminActor());
-  act(2 * D + 1 * H, "update_applied", host("LRV-SURGERY-01"), "lrv", { from: "0.14.54", to: LATEST_AGENT }, agentActor("LRV-SURGERY-01"));
+  act(2 * D + 1 * H, "update_applied", host("LRV-SURGERY-01"), "lrv", { from: "0.14.54", to: LATEST_AGENT, direction: "upgrade" }, agentActor("LRV-SURGERY-01"));
+  act(14 * D - 1 * MIN, "update_applied", host("NWD-FRONT-02"), "nwd", { from: "0.14.50", to: LATEST_AGENT, direction: "upgrade", forced: true }, agentActor("NWD-FRONT-02"));
   act(3 * D, "backup_disk_aged", host("BVP-SRV-01"), "bvp", { target: "BVP-SRV-01 2023_10_18 DISK_01", ageDays: 1147, thresholdDays: 913, newestBackup: iso(6 * D) }, agentActor("BVP-SRV-01"));
   act(4 * D, "omsa_warning", host("HSL-HYP-01"), "hsl", { rollup: "warn", issues: ["1 disk flagged by SMART"] }, agentActor("HSL-HYP-01"));
   act(5 * D, "monitoring_enabled", host("NWD-FRONT-02"), "nwd", { kind: "omsa", monitorField: "monitorOmsa" }, adminActor());

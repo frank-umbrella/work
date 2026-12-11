@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- The version in this title is also set from APP_VERSION at boot; bump both. -->
-<title>Watchtower v0.14.176 &middot; Umbrella Automation</title>
+<title>Watchtower v0.14.177 &middot; Umbrella Automation</title>
 <meta name="description" content="Internal monitoring dashboard for Umbrella Automation client endpoints.">
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -2482,6 +2482,9 @@
               <option value="agent_decommissioned">Endpoint decommissioned</option>
               <option value="agent_uninstalled">Agent uninstalled on the endpoint</option>
               <option value="agent_reactivated">Endpoint reactivated</option>
+              <option value="update_applied">Agent updated</option>
+              <option value="force_update_requested">Force update queued</option>
+              <option value="force_update_applied">Force update completed</option>
             </select>
             <span class="spacer"></span>
             <span class="count" id="activityCount"></span>
@@ -2575,6 +2578,17 @@
             <span class="meta" id="masterWebhookStatus" style="margin-left:6px;"></span>
           </div>
           <div id="testWebhookResult" class="meta" style="margin-top:8px;font-family:var(--mono);font-size:11.5px;word-break:break-all;"></div>
+          <!-- Agent update chat message (0.14.177). Stored as
+               settings/notifications.webhookAgentUpdated, default OFF
+               when missing (unlike the email keys, which default on). -->
+          <div style="display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:14px;max-width:560px;margin-top:16px;">
+            <div style="min-width:0;overflow-wrap:anywhere;">
+              <label for="webhookAgentUpdatedToggle" style="font-size:13.5px;font-weight:600;cursor:pointer;" data-tip="One message per endpoint each time it reports a different agent version, so a release to the whole fleet posts one message per endpoint. Turning this on sends nothing by itself.">Send a chat message when an agent updates</label>
+              <div class="meta" id="webhookAgentUpdatedHint" style="font-size:12.5px;">Posts to the webhook when an endpoint reports a new agent version. Off by default. No email is sent.</div>
+            </div>
+            <label class="switch" data-tip="One message per endpoint each time it reports a different agent version, so a release to the whole fleet posts one message per endpoint. Turning this on sends nothing by itself."><input type="checkbox" id="webhookAgentUpdatedToggle" role="switch"><span class="slider"></span></label>
+          </div>
+          <div class="meta" id="webhookAgentUpdatedStatus" style="margin-top:4px;min-height:1em;"></div>
           <div class="callout" style="background:var(--info-soft);border:1px solid #bae6fd;color:#075985;padding:10px 12px;border-radius:8px;margin-top:14px;font-size:12.5px;">
             An endpoint's drawer can set a different URL for that endpoint only. The master URL above is the default for every endpoint. <b>Reset all endpoints to master URL</b> removes every per-endpoint URL at once, which helps after moving from several URLs to one.
           </div>
@@ -2922,7 +2936,7 @@ const firebaseConfig = {
 // Release chore: also bump the version chip in docs.html (hard-coded
 // there) and the <title> literal at the top of this file, and add the
 // release's entry at the top of changelog.js.
-const APP_VERSION = "0.14.176";
+const APP_VERSION = "0.14.177";
 const ALLOWED_DOMAIN = "umbrellaautomation.com";
 const WORKER_URL = "https://watchtower-worker.umbrelladev.workers.dev";
 
@@ -5914,7 +5928,52 @@ function _paintNotifPrefs(snap) {
     // an explicit false unchecks the box.
     cb.checked = data[key] !== false;
   }
+  // webhookAgentUpdated is the one key that defaults OFF: only an
+  // explicit true turns it on (matches the worker's
+  // agentUpdatedPrefFromDoc).
+  state.webhookAgentUpdated = data.webhookAgentUpdated === true;
+  paintAgentUpdatedToggle();
 }
+
+// Settings switch "Send a chat message when an agent updates". Disabled
+// until a master webhook URL is saved; re-painted from both the
+// notifications listener and the settings/webhook listener.
+const AGENT_UPDATED_HINT = "Posts to the webhook when an endpoint reports a new agent version. Off by default. No email is sent.";
+function paintAgentUpdatedToggle() {
+  const cb = document.getElementById("webhookAgentUpdatedToggle");
+  const hint = document.getElementById("webhookAgentUpdatedHint");
+  if (!cb) return;
+  if (cb.dataset.busy === "1") return;
+  const hasUrl = Boolean(state.globalWebhookUrl);
+  cb.checked = state.webhookAgentUpdated === true;
+  cb.disabled = !hasUrl;
+  if (hint) hint.textContent = hasUrl ? AGENT_UPDATED_HINT : `${AGENT_UPDATED_HINT} Save a webhook URL first.`;
+}
+
+document.getElementById("webhookAgentUpdatedToggle").addEventListener("change", async (ev) => {
+  const cb = ev.currentTarget;
+  const on = cb.checked;
+  const status = document.getElementById("webhookAgentUpdatedStatus");
+  if (status) status.textContent = "Saving";
+  await withBusy(cb, "Saving", async () => {
+    try {
+      // merge: only this field (plus the audit stamp) changes; the email
+      // switches in the same document stay as they are.
+      await setDoc(doc(db, "settings", "notifications"), {
+        webhookAgentUpdated: on,
+        updatedBy: state.profile && state.profile.email || "unknown",
+        updatedAt: new Date().toISOString(),
+      }, { merge: true });
+      state.webhookAgentUpdated = on;
+      toast(on ? "Agent update messages turned on" : "Agent update messages turned off");
+    } catch (e) {
+      cb.checked = !on;
+      toast(`Could not change agent update messages. ${failReason(e)}`, true);
+    }
+  });
+  if (status) status.textContent = "";
+  paintAgentUpdatedToggle();
+});
 
 document.getElementById("saveNotifPrefs").addEventListener("click", async () => {
   const status = document.getElementById("notifPrefsStatus");
@@ -5928,7 +5987,9 @@ document.getElementById("saveNotifPrefs").addEventListener("click", async () => 
   }
   await withBusy(document.getElementById("saveNotifPrefs"), "Saving", async () => {
     try {
-      await setDoc(doc(db, "settings", "notifications"), payload);
+      // merge (0.14.177): every email key is written anyway; merging keeps
+      // webhookAgentUpdated, which this form does not own.
+      await setDoc(doc(db, "settings", "notifications"), payload, { merge: true });
       if (status) status.textContent = `Saved.`;
       setTimeout(() => { if (status) status.textContent = ""; }, 3000);
     } catch (e) {
@@ -6606,6 +6667,7 @@ function subscribeSettings() {
     if (input && document.activeElement !== input) {
       input.value = state.globalWebhookUrl;
     }
+    paintAgentUpdatedToggle();
     // If the drawer's open for some host, re-render so the "current master
     // URL" hint reflects whatever just changed.
     if (state.openPcId) renderDrawer(state.openPcId);
@@ -7998,9 +8060,13 @@ function renderActivityRow(e) {
     case "agent_reactivated":
       summary = `${hostLink}${clientLabel} reactivated &middot; <span class="meta">checked in again after being decommissioned</span>`;
       break;
-    case "update_applied":
-      summary = `Agent updated on ${hostLink}${clientLabel}: v${esc(e.details?.from || "?")} to v${esc(e.details?.to || "?")}`;
+    case "update_applied": {
+      // details: { from, to, direction: upgrade|downgrade|changed, forced? }
+      // written by the worker on every agent version change (0.14.177+).
+      const verb = e.details?.direction === "downgrade" ? "Agent downgraded" : "Agent updated";
+      summary = `${verb} on ${hostLink}${clientLabel}: ${esc(e.details?.from || "?")} to ${esc(e.details?.to || "?")}${e.details?.forced ? ` <span class="meta">(forced)</span>` : ""}`;
       break;
+    }
     case "force_update_requested":
       summary = `Force update queued for ${hostLink}${clientLabel}${e.details?.currentVersion ? ` (currently v${esc(e.details.currentVersion)})` : ""}`;
       break;
@@ -11851,9 +11917,9 @@ function renderDrawer(pcId) {
         <label class="switch"><input type="checkbox" data-cfg="autoUpdate" ${cfg.autoUpdate !== false ? "checked" : ""}><span class="slider"></span></label>
       </div>
       <div class="config-actions" style="margin-top:8px;align-items:center;">
-        <button class="btn btn-sm" id="dForceUpdate" data-tip="Installs the latest agent on this endpoint at its next daily check-in, once. Asks first.">Force update now</button>
+        <button class="btn btn-sm" id="dForceUpdate" data-tip="Installs the latest agent on this endpoint once. The endpoint updates at its next check-in, which can take up to 24 hours. You will see 'Agent updated' in Activity when it lands. Asks first.">Force update now</button>
         ${cfg.forceUpdate === true
-          ? `<span class="meta" style="color:#b45309;">Update queued &middot; will apply on next check-in</span>`
+          ? `<span class="meta" style="color:#b45309;">Update queued &middot; applies at the next check-in (up to 24 hours)</span>`
           : `<span class="meta">${updateAvailableFor(a) ? `v${esc(state.latestAgent.version)} available` : "Agent is up to date"}</span>`}
       </div>
       <div class="config-actions" style="margin-top:14px;">
@@ -14218,7 +14284,7 @@ async function forceUpdate(pcId, hostname) {
   const name = hostname || pcId;
   const ok = await askConfirm({
     title: `Update ${name} to v${latest || "?"}?`,
-    message: `${name} installs agent v${latest || "?"} on its next daily check-in, within 24 hours.`,
+    message: `${name} updates at its next check-in, which can take up to 24 hours. You will see "Agent updated" in Activity when it lands.`,
     details: [
       "For right away, right-click the Watchtower tray icon on the endpoint and choose Check for updates.",
       "One time only: the Auto-install updates switch stays as it is.",
@@ -14240,7 +14306,7 @@ async function forceUpdate(pcId, hostname) {
     },
   });
   if (!ok) return;
-  toast(`Update queued for ${name}. It installs at the next check-in.`);
+  toast(`Update queued for ${name}. It installs at the next check-in, up to 24 hours away.`);
   // Activity entry is written by the worker -- no client-side
   // logActivity call here, otherwise we'd get a duplicate event.
 }
@@ -14655,6 +14721,7 @@ const WALL_ACTIVITY_WORDS = {
   force_update_applied: "Agent update finished",
 };
 function _wallActivityWords(e) {
+  if (e.type === "update_applied" && e.details?.direction === "downgrade") return "Agent downgraded";
   const w = WALL_ACTIVITY_WORDS[e.type];
   if (w) return w;
   const t = String(e.type || "Event").replace(/_/g, " ");

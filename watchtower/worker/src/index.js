@@ -2295,6 +2295,62 @@ async function handleCheckin(request, env, ctx) {
     }));
   }
 
+  // ----- 6a2. Agent version change: activity record + optional chat message -----
+  // The update_applied activity entry is always written on a version
+  // change (it is a record, no switch). The agent_updated webhook is
+  // opt-in via settings/notifications.webhookAgentUpdated (default off)
+  // and follows the same per-endpoint gates as the health alerts.
+  // config.forceUpdate is still true on the check-in where a forced
+  // update lands (section 8 clears it below), so it marks the change
+  // as forced. Never allowed to break the check-in.
+  try {
+    const prevVer = existing?.fields?.agentVersion?.stringValue || null;
+    const decision = decideAgentUpdate({
+      firstSeen,
+      prevVer,
+      newVer: agentVersion,
+      forced: config.forceUpdate === true,
+      prefOn: notifPrefs.webhookAgentUpdated === true,
+      webhookUrl: effectiveWebhookUrl,
+      config,
+      retired: isRetired,
+      snoozed: isAlertsSnoozed(config),
+    });
+    if (decision.logActivity) {
+      const ch = decision.change;
+      ctx.waitUntil(logActivity(env, accessToken, {
+        type: 'update_applied',
+        actor: { type: 'agent', id: pcId },
+        target: { type: 'host', id: pcId, label: hostname },
+        client: resolvedClient,
+        details: {
+          from: ch.from,
+          to: ch.to,
+          direction: ch.direction,
+          ...(ch.forced ? { forced: true } : {}),
+        },
+      }));
+    }
+    if (decision.sendWebhook) {
+      const ch = decision.change;
+      ctx.waitUntil(
+        postWebhook(effectiveWebhookUrl, {
+          event: 'agent_updated',
+          pcId,
+          hostname,
+          client: resolvedClient,
+          from: ch.from,
+          to: ch.to,
+          direction: ch.direction,
+          forced: ch.forced === true,
+          when: nowIso,
+        }).catch((e) => console.error('Agent-updated webhook failed:', e))
+      );
+    }
+  } catch (e) {
+    console.error('Agent version change handling failed (non-fatal):', e);
+  }
+
   // ----- 6b. First-time intake email + webhook -----
   // When this is the host's first check-in (no previous /agents/{pcId}
   // doc), notify the admin via whichever channels are configured. The
@@ -3704,6 +3760,108 @@ async function sendUninstallEmail(env, { pcId, hostname, client, source, reason,
 }
 
 // ─────────────────────────────────────────────────────────────────────
+// Agent version change detection (agent_updated / update_applied)
+// ─────────────────────────────────────────────────────────────────────
+//
+// Pure helpers so worker/test/agent-updated.test.mjs can exercise them
+// without Firestore or a network. handleCheckin calls
+// decideAgentUpdate() once per check-in.
+
+// Compare two dotted numeric versions ("0.14.9" vs "0.14.50") part by
+// part as integers. A leading "v" is ignored. Returns -1, 0 or 1, or
+// null when either side has a non-numeric part (e.g. "0.15.0-beta"), so
+// the caller can fall back to a plain "changed" label.
+function compareAgentVersions(a, b) {
+  const parse = (v) => {
+    const s = String(v == null ? '' : v).trim().replace(/^v/i, '');
+    if (!s) return null;
+    const parts = s.split('.');
+    const out = [];
+    for (const p of parts) {
+      if (!/^\d+$/.test(p)) return null;
+      out.push(parseInt(p, 10));
+    }
+    return out;
+  };
+  const pa = parse(a);
+  const pb = parse(b);
+  if (!pa || !pb) return null;
+  const n = Math.max(pa.length, pb.length);
+  for (let i = 0; i < n; i++) {
+    const x = pa[i] || 0;
+    const y = pb[i] || 0;
+    if (x < y) return -1;
+    if (x > y) return 1;
+  }
+  return 0;
+}
+
+// A usable reported version: non-empty string that is not the
+// placeholder "unknown" the check-in writes when the agent sends none.
+function _isKnownAgentVersion(v) {
+  if (typeof v !== 'string') return false;
+  const s = v.trim();
+  return s !== '' && s.toLowerCase() !== 'unknown';
+}
+
+// Returns null when there is no version change worth recording, else
+// { from, to, direction } with direction "upgrade" | "downgrade" |
+// "changed" (the last when the versions are not plain dotted numbers).
+// First check-in never counts: there is no previous version to compare.
+function agentVersionChange(firstSeen, prevVer, newVer) {
+  if (firstSeen) return null;
+  if (!_isKnownAgentVersion(prevVer) || !_isKnownAgentVersion(newVer)) return null;
+  const from = prevVer.trim();
+  const to = newVer.trim();
+  if (from === to) return null;
+  const cmp = compareAgentVersions(from, to);
+  const direction = cmp === -1 ? 'upgrade' : cmp === 1 ? 'downgrade' : 'changed';
+  return { from, to, direction };
+}
+
+// settings/notifications.webhookAgentUpdated. Unlike the email keys in
+// NOTIF_KEYS (default true), this one defaults to FALSE: only an
+// explicit boolean true turns the chat message on.
+function agentUpdatedPrefFromDoc(doc) {
+  return doc?.fields?.webhookAgentUpdated?.booleanValue === true;
+}
+
+// One decision per check-in. The activity record is unconditional on a
+// version change; the webhook needs the switch on, a resolved URL, the
+// per-endpoint webhook gate, and the same monitoring/snooze/lifecycle
+// gates the health alerts use (config.enabled, not retired, no
+// endpoint-wide snooze).
+//   input: { firstSeen, prevVer, newVer, forced, prefOn, webhookUrl,
+//            config, retired, snoozed }
+//   returns { change, logActivity, sendWebhook }
+function decideAgentUpdate(input) {
+  const i = input || {};
+  const change = agentVersionChange(i.firstSeen, i.prevVer, i.newVer);
+  if (!change) return { change: null, logActivity: false, sendWebhook: false };
+  if (i.forced) change.forced = true;
+  const cfg = i.config || {};
+  const sendWebhook = i.prefOn === true
+    && Boolean(i.webhookUrl)
+    && cfg.webhookEnabled !== false
+    && cfg.enabled !== false
+    && !i.retired
+    && !i.snoozed;
+  return { change, logActivity: true, sendWebhook };
+}
+
+// Shared fact list for the agent_updated webhook card. Every format
+// branch (Google Chat, Discord, Teams, Slack, generic text) renders
+// these rows instead of keeping its own copy of the field list.
+function agentUpdatedFacts(p) {
+  const facts = [];
+  facts.push({ label: 'Endpoint', value: p.hostname || '?', icon: 'DESCRIPTION' });
+  facts.push({ label: 'Client', value: p.client || 'Unassigned', icon: 'PERSON' });
+  facts.push({ label: 'Version', value: `${p.from || '?'} to ${p.to || '?'}`, icon: 'BOOKMARK' });
+  if (p.forced) facts.push({ label: 'Triggered', value: 'Forced from the dashboard', icon: 'STAR' });
+  return facts;
+}
+
+// ─────────────────────────────────────────────────────────────────────
 // Webhook POST — optional per-PC custom endpoint for IP changes
 // ─────────────────────────────────────────────────────────────────────
 //
@@ -3781,6 +3939,12 @@ function eventMeta(p) {
     case 'agent_uninstalled':
     case 'agent_decommissioned':
       return { headline: 'Agent Decommissioned', severity: 'neutral', context: p.source === 'agent-uninstall' ? 'uninstalled at host' : (p.source ? `source: ${p.source}` : null) };
+    case 'agent_updated':
+      return {
+        headline: p.direction === 'downgrade' ? 'Agent downgraded' : 'Agent updated',
+        severity: 'info',
+        context: `${p.from || '?'} to ${p.to || '?'}${p.forced ? ' (forced)' : ''}`,
+      };
     default:
       return { headline: p.event || 'Event', severity: 'info', context: null };
   }
@@ -3917,6 +4081,9 @@ function _slackFacts(p) {
         add('Service tag', `\`${p.serviceTag}\``);
       }
       break;
+    case 'agent_updated':
+      for (const f of agentUpdatedFacts(p)) add(f.label, f.value);
+      break;
   }
   if (p.when) add('When', fmtWhen(p.when));
   // Slack caps `fields` at 10; truncate if we got carried away.
@@ -3938,7 +4105,8 @@ function buildTeamsMessageCard(p, summary, meta) {
 
   // Per-event fact list -- runs after the activity title/subtitle.
   const facts = [];
-  if (hostname) facts.push({ name: 'Host', value: hostname });
+  // agent_updated carries its own Endpoint row in agentUpdatedFacts().
+  if (hostname && p.event !== 'agent_updated') facts.push({ name: 'Host', value: hostname });
   if (p.when) facts.push({ name: 'When', value: fmtWhen(p.when) });
   switch (p.event) {
     case 'external_ip_changed':
@@ -3977,6 +4145,9 @@ function buildTeamsMessageCard(p, summary, meta) {
       } else if (p.serviceTag) {
         facts.push({ name: 'Service tag', value: p.serviceTag });
       }
+      break;
+    case 'agent_updated':
+      for (const f of agentUpdatedFacts(p)) facts.push({ name: f.label, value: f.value });
       break;
   }
 
@@ -4055,6 +4226,9 @@ function buildDiscordEmbed(p, summary, meta) {
         fields.push({ name: 'Service tag', value: `\`${p.serviceTag}\``, inline: true });
       }
       break;
+    case 'agent_updated':
+      for (const f of agentUpdatedFacts(p)) fields.push({ name: f.label, value: f.value, inline: true });
+      break;
   }
   if (p.when) fields.push({ name: 'When', value: fmtWhen(p.when), inline: true });
 
@@ -4115,7 +4289,8 @@ function buildGoogleChatCard(p, summary, meta) {
   });
 
   // Identity row: hostname (client is already in the card header subtitle).
-  widgets.push(_gchatFact('Host', host, 'DESCRIPTION'));
+  // agent_updated carries its own Endpoint row in agentUpdatedFacts().
+  if (p.event !== 'agent_updated') widgets.push(_gchatFact('Host', host, 'DESCRIPTION'));
 
   // Event-specific facts.
   switch (p.event) {
@@ -4189,6 +4364,9 @@ function buildGoogleChatCard(p, summary, meta) {
     case 'agent_decommissioned':
       if (p.reason) widgets.push(_gchatFact('Reason', p.reason, 'DESCRIPTION'));
       if (p.by) widgets.push(_gchatFact('By', p.by, 'PERSON'));
+      break;
+    case 'agent_updated':
+      for (const f of agentUpdatedFacts(p)) widgets.push(_gchatFact(f.label, f.value, f.icon));
       break;
   }
 
@@ -4278,6 +4456,8 @@ function humanSummary(p) {
       return `${prefix} · Agent uninstalled on ${host}`;
     case 'agent_decommissioned':
       return `${prefix} · ${host} decommissioned by admin`;
+    case 'agent_updated':
+      return `${prefix} · ${p.direction === 'downgrade' ? 'Agent downgraded' : 'Agent updated'} on ${host}: ${p.from || '?'} to ${p.to || '?'}${p.forced ? ' (forced from the dashboard)' : ''}`;
     default:
       return `${prefix} · ${p.event || 'event'} on ${host}`;
   }
@@ -4353,6 +4533,10 @@ async function readNotificationPrefs(env, accessToken) {
   // when the settings doc has never been written.
   const out = {};
   for (const k of NOTIF_KEYS) out[k] = true;
+  // webhookAgentUpdated is the one key that defaults OFF (chat message
+  // when an endpoint reports a new agent version). Kept out of
+  // NOTIF_KEYS on purpose so the default-true loop never touches it.
+  out.webhookAgentUpdated = false;
   try {
     const doc = await firestoreGetDoc(env, accessToken, 'settings/notifications');
     if (!doc || !doc.fields) return out;
@@ -4360,6 +4544,7 @@ async function readNotificationPrefs(env, accessToken) {
       const v = doc.fields[k]?.booleanValue;
       if (typeof v === 'boolean') out[k] = v;
     }
+    out.webhookAgentUpdated = agentUpdatedPrefFromDoc(doc);
   } catch (e) {
     // Read failure is non-fatal -- fall back to defaults rather than
     // suppressing notifications because Firestore had a hiccup.

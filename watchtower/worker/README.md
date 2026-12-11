@@ -40,6 +40,25 @@ wrangler deploy
 
 Worker URL: `https://watchtower-worker.umbrelladev.workers.dev`
 
+## Tests
+
+```powershell
+node test/agent-updated.test.mjs
+```
+
+No install needed. Covers the agent version change logic and the
+`agent_updated` webhook bodies. Nothing in it calls the network.
+
+## Changes
+
+- **0.2.0** (dashboard 0.14.177): on every agent version change the
+  check-in writes an `update_applied` activity entry (`from`, `to`,
+  `direction`, and `forced` when Force update now was pending). If
+  `settings/notifications.webhookAgentUpdated` is `true` (missing means
+  off), it also posts an `agent_updated` webhook, subject to the usual
+  per-endpoint webhook switch, monitoring switch, retired state and
+  endpoint-wide snooze. No email.
+
 ## Install tokens
 
 Per-client tokens are generated in the dashboard's Clients tab and

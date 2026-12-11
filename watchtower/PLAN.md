@@ -290,6 +290,33 @@ works with `?demo=`). Design decisions:
   which then says "Signed out. Sign in again to resume." Signing in
   brings the wall back.
 
+## Agent update record and message (v0.14.177, worker 0.2.0)
+
+So the owner can press Force update now and see which endpoints take it.
+
+- **Record, always.** On a check-in where the stored `agentVersion`
+  differs from the reported one (not the first check-in, neither side
+  empty or `unknown`), the worker writes an `update_applied` activity
+  entry: `details { from, to, direction, forced? }`. `direction` is
+  `upgrade` / `downgrade` by dotted-number comparison (0.14.9 < 0.14.50),
+  `changed` when a part is not numeric. `forced` = the endpoint's
+  `config.forceUpdate` was still set on that check-in.
+- **Message, opt-in.** `settings/notifications.webhookAgentUpdated`
+  (boolean, missing = OFF, handled apart from the default-true email
+  keys) sends an `agent_updated` webhook through the usual
+  `postWebhook` adapters. Same gates as the health alerts: resolved
+  webhook URL, `webhookEnabled !== false`, monitoring on, not retired,
+  no endpoint-wide snooze. No per-event snooze kind, no email.
+- **Pure helpers** (`compareAgentVersions`, `agentVersionChange`,
+  `agentUpdatedPrefFromDoc`, `decideAgentUpdate`, `agentUpdatedFacts`)
+  are tested by `worker/test/agent-updated.test.mjs` (plain node, no
+  install; it evaluates `src/index.js` in a vm with `jose` stubbed).
+- **Dashboard.** Settings switch under the master webhook URL, disabled
+  until a URL is saved; the email form now saves with `merge` so it no
+  longer wipes this key. Force update now copy says up to 24 hours.
+- **Not done on purpose:** batching or digest of fleet-wide releases,
+  per-client webhook URLs, bulk force update.
+
 ## Open questions (deferred)
 
 - Should the agent also report Hyper-V VM list? (Belarc does — easy add)

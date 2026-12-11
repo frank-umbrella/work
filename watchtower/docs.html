@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- Keep the version in the title in step with the version chip below. -->
-<title>Watchtower Operator's Guide v0.14.176</title>
+<title>Watchtower Operator's Guide v0.14.177</title>
 <meta name="description" content="Operator guide for Watchtower: install, customize, uninstall, troubleshoot.">
 <meta name="robots" content="noindex">
 <!-- See index.html for rationale -- same no-cache policy. -->
@@ -219,7 +219,7 @@
       </svg>
       <div>
         <div class="meta">Umbrella Automation</div>
-        <h1>Watchtower &middot; Docs <!-- Keep in step with APP_VERSION in index.html --><span class="version-chip">v0.14.176</span></h1>
+        <h1>Watchtower &middot; Docs <!-- Keep in step with APP_VERSION in index.html --><span class="version-chip">v0.14.177</span></h1>
       </div>
     </a>
     <a class="btn brand-link" href="index.html">&larr; Back to dashboard</a>
@@ -767,7 +767,7 @@ Remove-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" 
 <ul>
   <li>If the URL is empty, no webhook events are sent for any endpoint, whatever the per-endpoint switches say.</li>
   <li>If an endpoint has a legacy per-endpoint <code>webhookUrl</code> (from before v0.8.0), it wins over the master URL for that endpoint, and the drawer shows the override. To clear it, toggle <code>webhookEnabled</code> off then on, or edit <code>/agents/&lt;pcId&gt;/config/current</code> directly in the Firebase console.</li>
-  <li>Events fired: <code>external_ip_changed</code>, <code>omsa_warning</code>, <code>wsb_backup_failed</code>, <code>backup_disk_aged</code>, <code>disk_low</code>, <code>host_onboarded</code>, <code>agent_uninstalled</code>, and <code>test</code> (from the Test webhook button).</li>
+  <li>Events fired: <code>external_ip_changed</code>, <code>omsa_warning</code>, <code>wsb_backup_failed</code>, <code>backup_disk_aged</code>, <code>disk_low</code>, <code>host_onboarded</code>, <code>agent_uninstalled</code>, <code>agent_updated</code> (only when <b>Send a chat message when an agent updates</b> is on, see <a href="#updates-messages">Agent update messages</a>), and <code>test</code> (from the Test webhook button).</li>
 </ul>
 
 <h4>Payload format per receiver (auto-detected)</h4>
@@ -913,6 +913,25 @@ Remove-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" 
   <li>Otherwise: balloon notification "Up to date (vX.Y.Z)"</li>
 </ul>
 <p>Useful when someone is already at the endpoint: they can pull a fix without you signing in and pushing it.</p>
+
+<h3 id="updates-force">Force update now</h3>
+<p>The <b>Force update now</b> button in an endpoint's drawer (Config section) queues the latest agent for that endpoint once, even if Auto-install updates is off. It does not reach the endpoint straight away: the agent only picks up the request at its <b>next check-in, which can take up to 24 hours</b>. When the request arrives, the agent installs the update and checks in again about a minute later with the new version. That check-in writes <b>Agent updated</b> to Activity, marked <i>(forced)</i>, and clears the request. For an update right now, someone at the endpoint can use the tray's <b>Check for updates</b>.</p>
+
+<h3 id="updates-messages">Agent update messages</h3>
+<p>Every time an endpoint checks in with a different agent version from its last check-in, Activity gets an <b>Agent updated</b> entry (or <b>Agent downgraded</b>) with the old and new version, for example <i>Agent updated on NWD-FRONT-01: 0.14.50 to 0.14.55 (forced)</i>. This entry is always written; there is no switch for it. Activity's Type filter has an <b>Agent updated</b> option to see only these.</p>
+<p>You can also have each update posted to the chat room behind the master webhook URL:</p>
+<ol class="steps">
+  <li>Save a webhook URL under <a href="#settings-webhook">Master webhook URL</a> in Settings. The switch stays greyed out until one is saved.</li>
+  <li>Turn on <b>Send a chat message when an agent updates</b>, just below the URL. It is off by default.</li>
+  <li>Press <b>Force update now</b> on the endpoints that are behind, or wait for auto-update, and watch the room.</li>
+</ol>
+<p>In Google Chat the message is a card headed Watchtower with the client name, then <b>Agent updated</b> &middot; 0.14.50 to 0.14.55, then Endpoint, Client, Version and, for forced updates, <i>Forced from the dashboard</i>, with a button to open the endpoint in the dashboard. Slack, Teams, Discord and other receivers get the same facts in their own format.</p>
+<ul>
+  <li><b>Once per change.</b> One message per endpoint per version change. A release that reaches the whole fleet posts one message per endpoint, spread over the day as each one checks in.</li>
+  <li><b>No email.</b> This message only goes to the webhook.</li>
+  <li><b>Same per-endpoint rules as other alerts.</b> No message is sent for an endpoint whose webhook switch is off, whose monitoring is off, that is retired, or that has <b>Snooze all alerts for this endpoint</b> active. The Activity entry is still written.</li>
+  <li><b>First check-in does not count.</b> A new install has no earlier version, so it shows as a first check-in, not an update. An agent that reports no version is skipped too.</li>
+</ul>
 
 <h2 id="storage-monitoring">Storage health (Dell OMSA)</h2>
 <p>On Dell endpoints with OMSA installed, the agent works out the worst-case health across controllers, virtual disks (RAID arrays) and physical disks on every check-in. When that rollup is not OK, the dashboard shows it in the Endpoints table, so you don't have to open every Dell endpoint to find the one with a degraded array.</p>
