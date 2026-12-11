@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- The version in this title is also set from APP_VERSION at boot; bump both. -->
-<title>Watchtower v0.14.179 &middot; Umbrella Automation</title>
+<title>Watchtower v0.14.180 &middot; Umbrella Automation</title>
 <meta name="description" content="Internal monitoring dashboard for Umbrella Automation client endpoints.">
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -1517,6 +1517,18 @@
   #drawer .act-danger { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
   #drawer .act-danger h3 { color: var(--danger); }
   #drawer .act-row .btn[aria-disabled="true"] { color: var(--ink-soft); background: var(--surface-3); cursor: not-allowed; }
+  /* Turn LogMeIn on (v0.14.180): the same row as the Actions block,
+     under the LogMeIn facts, then one result line. The icon carries the
+     color; the text stays in the body ink so it reads in both themes. */
+  #drawer .lmi-action { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+  #drawer .lmi-result { margin: 6px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--ink); overflow-wrap: anywhere; }
+  #drawer .lmi-result > p, #drawer p.lmi-result { display: flex; align-items: flex-start; gap: 6px; margin: 0; }
+  #drawer .lmi-result .ico { flex: 0 0 auto; margin-top: 2px; }
+  #drawer .lmi-result.is-ok .ico { color: var(--ok); }
+  #drawer .lmi-result.is-bad .ico { color: var(--danger); }
+  #drawer .lmi-steps { margin: 4px 0 0 20px; font-size: 12px; color: var(--ink-soft); }
+  #drawer .lmi-steps summary { cursor: pointer; width: fit-content; max-width: 100%; }
+  #drawer .lmi-steps ol { margin: 4px 0 0; padding-left: 18px; }
   @media (max-width: 640px) {
     #drawer .act-row { grid-template-columns: minmax(0, 1fr); padding: 6px 0; }
   }
@@ -1767,6 +1779,10 @@
   .activity-icon.t-update_applied   { background: #c48604; }
   .activity-icon.t-force_update_requested { background: #2563eb; }
   .activity-icon.t-force_update_applied   { background: #16a34a; }
+  .activity-icon.t-logmein_enable_requested { background: #2563eb; }
+  .activity-icon.t-logmein_enable_cancelled { background: #6b7280; }
+  .activity-icon.t-logmein_enable_applied   { background: #16a34a; }
+  .activity-icon.t-logmein_enable_failed    { background: #d04646; }
   .activity-body { flex: 1; min-width: 0; }
   .activity-summary { color: var(--ink); }
   .activity-summary code { font-size: 0.92em; }
@@ -2528,6 +2544,10 @@
               <option value="update_applied">Agent updated</option>
               <option value="force_update_requested">Force update queued</option>
               <option value="force_update_applied">Force update completed</option>
+              <option value="logmein_enable_requested">Turn LogMeIn on requested</option>
+              <option value="logmein_enable_cancelled">Turn LogMeIn on cancelled</option>
+              <option value="logmein_enable_applied">LogMeIn turned on</option>
+              <option value="logmein_enable_failed">Turn LogMeIn on failed</option>
             </select>
             <span class="spacer"></span>
             <span class="count" id="activityCount"></span>
@@ -2979,7 +2999,7 @@ const firebaseConfig = {
 // Release chore: also bump the version chip in docs.html (hard-coded
 // there) and the <title> literal at the top of this file, and add the
 // release's entry at the top of changelog.js.
-const APP_VERSION = "0.14.179";
+const APP_VERSION = "0.14.180";
 const ALLOWED_DOMAIN = "umbrellaautomation.com";
 const WORKER_URL = "https://watchtower-worker.umbrelladev.workers.dev";
 
@@ -3741,6 +3761,9 @@ async function withBusy(btn, busyLabel, fn) {
 
 // Plain-words reason for a failed write or read, for toasts.
 function failReason(err) {
+  // A sentence the worker wrote for people (e.g. the 409 "agent too old"
+  // answer) is shown as it is.
+  if (err && err.userMessage) return err.userMessage;
   const code = String((err && err.code) || "").replace(/^(firestore|auth)\//, "");
   if (code === "permission-denied" || code === "unauthenticated") return "This account does not have access. Sign in with your @umbrellaautomation.com account.";
   if (code === "unavailable" || code === "deadline-exceeded" || (typeof navigator !== "undefined" && navigator.onLine === false)
@@ -4247,6 +4270,185 @@ function lmiPillHtml(agent) {
   if (h.state === "none") return "";
   const t = esc(h.title);
   return `<span class="pill pill-lmi lmi-${h.state}" role="img" aria-label="${t}" title="${t}">${h.icon ? icon(h.icon, { size: 12 }) : ""}LMI</span>`;
+}
+
+// Turn LogMeIn on (v0.14.180). A one-time command: the worker sets
+// config.enableLogmein, the agent (0.14.56+) picks it up at its next
+// check-in, sets the LogMeIn service to automatic start, starts it and
+// reports agents/{pcId}.logmeinEnableResult about 5 minutes later.
+const LMI_ENABLE_MIN_AGENT = "0.14.56";
+// How long after delivery the drawer says "result on its way" before it
+// stops waiting (a lost result must not lock the button forever).
+const LMI_ENABLE_AWAIT_MS = 60 * 60 * 1000;
+// A result stays in the drawer this long once LogMeIn is running again.
+const LMI_ENABLE_RESULT_SHOW_MS = 7 * 24 * 60 * 60 * 1000;
+// report.logmein.startType (agent 0.14.56+) in words.
+const LMI_START_WORDS = { auto: "Automatically", manual: "Manually", disabled: "Disabled" };
+// One { state, startType } snapshot from a result as a short word:
+// disabled wins (it cannot start on its own), then the service state.
+function lmiSnapWord(s) {
+  if (!s || typeof s !== "object") return "";
+  if (s.startType === "disabled" || s.state === "disabled") return "disabled";
+  if (s.state === "running") return "running";
+  if (s.state === "stopped") return "stopped";
+  return "";
+}
+function lmiEnableSupported(agent) {
+  return !!(agent && agent.agentVersion) && compareAgentVersions(agent.agentVersion, LMI_ENABLE_MIN_AGENT) >= 0;
+}
+// Everything the drawer needs to draw the Turn LogMeIn on row, from the
+// config doc and the agent doc. phase:
+//   "pending"  request queued, endpoint has not picked it up
+//   "awaiting" endpoint picked it up, result not back yet (up to 1 h)
+//   "ready"    nothing in flight
+// result: the last result, only when it answers the latest request.
+function lmiEnableStateOf(a) {
+  const cfg = (a && a.config) || {};
+  const reqMs = toMs(cfg.enableLogmeinRequestedAt);
+  const delMs = toMs(cfg.enableLogmeinDeliveredAt);
+  const res = a && a.logmeinEnableResult && typeof a.logmeinEnableResult === "object" ? a.logmeinEnableResult : null;
+  // receivedAt is the worker's clock, like requestedAt; the agent's own
+  // `at` can be skewed, so it is only the fallback.
+  const resMs = res ? (toMs(res.receivedAt) ?? toMs(res.at)) : null;
+  const pending = cfg.enableLogmein === true;
+  const resultFresh = res && resMs !== null && (reqMs === null || resMs >= reqMs);
+  let phase = "ready";
+  if (pending) phase = "pending";
+  else if (delMs !== null && (reqMs === null || delMs >= reqMs) && !(resultFresh && resMs >= delMs)
+           && Date.now() - delMs < LMI_ENABLE_AWAIT_MS) phase = "awaiting";
+  return {
+    phase,
+    requestedMs: reqMs,
+    requestedBy: cfg.enableLogmeinRequestedBy || "",
+    deliveredMs: delMs,
+    result: (!pending && resultFresh) ? res : null,
+    resultMs: resultFresh ? resMs : null,
+  };
+}
+function _lmiWho(email) {
+  return email ? String(email).split("@")[0] : "someone";
+}
+// The result line under the row. Success names the before state; a
+// failure gives the agent's error and its steps in a details block.
+function lmiEnableResultHtml(st) {
+  const r = st.result;
+  if (!r) return "";
+  const when = fmtAge(st.resultMs);
+  const whenTitle = esc(tsToStr(st.resultMs));
+  if (r.ok === true) {
+    const was = lmiSnapWord(r.before);
+    const tail = was && was !== "running" ? `: was ${esc(was)}, now running` : ": now running";
+    return `<p class="lmi-result is-ok">${icon("circle-check", { size: 14 })}<span>Turned on <span title="${whenTitle}">${esc(when)}</span>${tail}.</span></p>`;
+  }
+  const steps = Array.isArray(r.steps) ? r.steps.filter(Boolean) : [];
+  const reason = String(r.error || "no reason given").trim().replace(/[.\s]+$/, "");
+  return `<div class="lmi-result is-bad">
+      <p>${icon("circle-x", { size: 14 })}<span>Turn LogMeIn on failed <span title="${whenTitle}">${esc(when)}</span>: ${esc(reason)}.</span></p>
+      ${steps.length ? `<details class="lmi-steps"><summary>What the endpoint tried (${steps.length} ${steps.length === 1 ? "step" : "steps"})</summary><ol>${steps.map(s => `<li>${esc(s)}</li>`).join("")}</ol></details>` : ""}
+    </div>`;
+}
+// The whole block for the drawer's LogMeIn section, or "" when there is
+// nothing to show (LogMeIn running or not installed, nothing in flight,
+// no recent result).
+function lmiEnableBlockHtml(a) {
+  const h = lmiHealthOf(a);
+  if (h.state === "none") return "";
+  const st = lmiEnableStateOf(a);
+  const recentResult = st.result && st.resultMs !== null && Date.now() - st.resultMs < LMI_ENABLE_RESULT_SHOW_MS;
+  if (!h.down && st.phase === "ready" && !recentResult) return "";
+  let row = "";
+  if (st.phase === "pending") {
+    const when = st.requestedMs !== null ? fmtAge(st.requestedMs) : "";
+    row = `<div class="act-row">
+        <button type="button" class="btn btn-sm" id="dLmiEnableCancel" aria-describedby="dLmiEnableDesc" data-tip="Withdraws the Turn LogMeIn on request, so the endpoint does nothing at its next check-in. Works only until the endpoint picks the request up.">Cancel request</button>
+        <p class="act-desc is-queued" id="dLmiEnableDesc" aria-live="polite">${icon("hourglass", { size: 14 })}<span>Requested${when ? ` <span title="${esc(tsToStr(st.requestedMs))}">${esc(when)}</span>` : ""} by ${esc(_lmiWho(st.requestedBy))}. Runs at the next check-in.</span></p>
+      </div>`;
+  } else if (st.phase === "awaiting") {
+    row = `<div class="act-row">
+        <button type="button" class="btn btn-sm" id="dLmiEnable" aria-disabled="true" aria-describedby="dLmiEnableDesc" data-tip="The endpoint has the request and is working on it. Its result shows here about 5 minutes after the check-in.">Turn LogMeIn on</button>
+        <p class="act-desc is-queued" id="dLmiEnableDesc" aria-live="polite">${icon("hourglass", { size: 14 })}<span>Picked up <span title="${esc(tsToStr(st.deliveredMs))}">${esc(fmtAge(st.deliveredMs))}</span>. The result arrives about 5 minutes after that.</span></p>
+      </div>`;
+  } else if (h.down && !lmiEnableSupported(a)) {
+    row = `<div class="act-row">
+        <button type="button" class="btn btn-sm" id="dLmiEnable" aria-disabled="true" aria-describedby="dLmiEnableDesc" data-tip="Needs agent ${LMI_ENABLE_MIN_AGENT} or newer, because older agents ignore the request. Update the agent first, for example with Force update now.">Turn LogMeIn on</button>
+        <p class="act-desc" id="dLmiEnableDesc">Needs agent ${LMI_ENABLE_MIN_AGENT} or newer. Update the agent first.</p>
+      </div>`;
+  } else if (h.down) {
+    row = `<div class="act-row">
+        <button type="button" class="btn btn-sm" id="dLmiEnable" aria-describedby="dLmiEnableDesc" data-tip="Sets the LogMeIn service on this endpoint to start automatically and starts it, once, at its next check-in (up to 24 hours). Asks first.">Turn LogMeIn on</button>
+        <p class="act-desc" id="dLmiEnableDesc">Starts LogMeIn once and sets it to start with Windows, at the next check-in (up to 24 hours).</p>
+      </div>`;
+  }
+  const result = (st.phase === "ready" && (h.down || recentResult)) ? lmiEnableResultHtml(st) : "";
+  if (!row && !result) return "";
+  return `<div class="lmi-action" id="dLmiAction">${row}${result}</div>`;
+}
+
+async function enableLogmein(pcId, hostname) {
+  const name = hostname || pcId;
+  const ok = await askConfirm({
+    title: `Turn LogMeIn on for ${name}?`,
+    message: `At its next check-in, ${name} sets its LogMeIn service to start automatically and starts it. That can take up to 24 hours. Someone at the endpoint can make it sooner: right-click the Watchtower tray icon and choose Check now.`,
+    details: [
+      "It runs once. If LogMeIn is switched off again later, Watchtower does not turn it back on by itself.",
+      "The result shows here and in Activity about 5 minutes after the check-in.",
+      "Until the endpoint picks it up, you can withdraw it with Cancel request.",
+    ],
+    confirmLabel: "Turn on at next check-in", busyLabel: "Requesting", danger: false,
+    failText: "Could not request Turn LogMeIn on.",
+    action: async () => {
+      const idToken = await state.user.getIdToken();
+      const resp = await fetch(`${WORKER_URL}/enable-logmein`, {
+        method: "POST",
+        headers: { "Authorization": `Bearer ${idToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ pcId }),
+      });
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => ({ error: `HTTP ${resp.status}` }));
+        const e = new Error(err.error || `HTTP ${resp.status}`);
+        // 409 agent_too_old: the worker's sentence says what to do.
+        if (resp.status === 409 && err.error) e.userMessage = err.error;
+        throw e;
+      }
+    },
+  });
+  if (!ok) return;
+  toast(`Turn LogMeIn on requested for ${name}. It runs at the next check-in, up to 24 hours away.`);
+  _refocusLmiAction();
+  // Activity entry is written by the worker.
+}
+
+async function cancelEnableLogmein(pcId, hostname, btn) {
+  const name = hostname || pcId;
+  await withBusy(btn, "Cancelling", async () => {
+    try {
+      const idToken = await state.user.getIdToken();
+      const resp = await fetch(`${WORKER_URL}/enable-logmein`, {
+        method: "POST",
+        headers: { "Authorization": `Bearer ${idToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ pcId, cancel: true }),
+      });
+      const body = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(body.error || `HTTP ${resp.status}`);
+      toast(body.wasPending === false
+        ? `Nothing to cancel for ${name}: the endpoint had already picked the request up.`
+        : `Request cancelled. ${name} will not change LogMeIn at its next check-in.`);
+      _refocusLmiAction();
+    } catch (e) {
+      toast(`Could not cancel the request for ${name}. ${failReason(e)}`, true);
+    }
+  });
+}
+
+// The config listener re-renders the drawer after a request or a cancel,
+// which drops focus to the page: put it back on the row's button.
+function _refocusLmiAction() {
+  setTimeout(() => {
+    const ae = document.activeElement;
+    if (ae && ae !== document.body && ae.isConnected) return;
+    const t = document.getElementById("dLmiEnableCancel") || document.getElementById("dLmiEnable") || document.getElementById("closeDrawer");
+    if (t && $("#drawer").classList.contains("open")) t.focus({ preventScroll: true });
+  }, 400);
 }
 
 function backupHealthOf(agent) {
@@ -7027,22 +7229,26 @@ async function checkLatestAgentDrift() {
   }
 }
 
+// Agent version compare for the update badge and for actions that need
+// a minimum agent (v0.14.180 lifted it out of updateAvailableFor).
+// Negative when a is older than b, 0 when equal, positive when newer.
+function compareAgentVersions(a, b) {
+  const pa = String(a).replace(/^v/i, "").split(".").map(p => parseInt(p, 10) || 0);
+  const pb = String(b).replace(/^v/i, "").split(".").map(p => parseInt(p, 10) || 0);
+  while (pa.length < 3) pa.push(0);
+  while (pb.length < 3) pb.push(0);
+  for (let i = 0; i < 3; i++) {
+    if (pa[i] !== pb[i]) return pa[i] - pb[i];
+  }
+  return 0;
+}
+
 function updateAvailableFor(agent) {
   // Returns true if the host's agentVersion is strictly older than
   // state.latestAgent.version. Defensive: missing fields = no badge.
   if (!state.latestAgent || !state.latestAgent.version) return false;
   if (!agent.agentVersion) return false;
-  const cmp = (a, b) => {
-    const pa = String(a).replace(/^v/i, "").split(".").map(p => parseInt(p, 10) || 0);
-    const pb = String(b).replace(/^v/i, "").split(".").map(p => parseInt(p, 10) || 0);
-    while (pa.length < 3) pa.push(0);
-    while (pb.length < 3) pb.push(0);
-    for (let i = 0; i < 3; i++) {
-      if (pa[i] !== pb[i]) return pa[i] - pb[i];
-    }
-    return 0;
-  };
-  return cmp(agent.agentVersion, state.latestAgent.version) < 0;
+  return compareAgentVersions(agent.agentVersion, state.latestAgent.version) < 0;
 }
 
 // ============== /activity live subscription ==============
@@ -8110,6 +8316,12 @@ function renderActivityRow(e) {
     update_applied: "arrow-big-up",
     force_update_requested: "fast-forward",
     force_update_applied: "check-check",
+    // Turn LogMeIn on (v0.14.180): power for the request, ban for a
+    // withdrawn one, and the LMI pill's own hearts for the outcome.
+    logmein_enable_requested: "power",
+    logmein_enable_cancelled: "ban",
+    logmein_enable_applied: "heart-pulse",
+    logmein_enable_failed: "heart-off",
   })[e.type];
   const iconLetter = iconName ? icon(iconName, { size: 16 }) : "·";
 
@@ -8196,6 +8408,20 @@ function renderActivityRow(e) {
       break;
     case "force_update_applied":
       summary = `Force update completed on ${hostLink}${clientLabel}: v${esc(e.details?.version || "?")}`;
+      break;
+    case "logmein_enable_requested":
+      summary = `Turn LogMeIn on requested for ${hostLink}${clientLabel}`;
+      break;
+    case "logmein_enable_cancelled":
+      summary = `Turn LogMeIn on request cancelled for ${hostLink}${clientLabel}${e.details?.wasPending === false ? ` &middot; <span class="meta">nothing was waiting</span>` : ""}`;
+      break;
+    case "logmein_enable_applied": {
+      const was = lmiSnapWord(e.details?.before);
+      summary = `LogMeIn turned on at ${hostLink}${clientLabel}${was && was !== "running" ? ` &middot; <span class="meta">was ${esc(was)}</span>` : ""}`;
+      break;
+    }
+    case "logmein_enable_failed":
+      summary = `Turn LogMeIn on failed at ${hostLink}${clientLabel}: ${esc(e.details?.error || "no reason given")}`;
       break;
     default:
       summary = `${esc(e.type)} &middot; ${hostLink}${clientLabel}`;
@@ -12462,12 +12688,13 @@ function renderDrawer(pcId) {
         ["Installed", lmi.installed ? "yes" : "no"],
         ["Version", esc(lmi.version)],
         ["Service", svcBadge],
+        // Starts (v0.14.180): the service's start type, from agent
+        // 0.14.56+. Left out when the agent did not report it.
+        LMI_START_WORDS[lmi.startType] ? ["Starts", esc(LMI_START_WORDS[lmi.startType])] : null,
         ["Guardian svc", esc(lmi.guardianServiceState)],
         ["Description", descRow],
       ])}
-      <!-- LMI action insertion point: a later release adds the LogMeIn
-           service action button here, below the facts, using the drawer's
-           Actions-block row pattern. Nothing is rendered here yet. -->
+      ${lmiEnableBlockHtml(a)}
       </div>`;
     })() : ""}
 
@@ -12744,6 +12971,15 @@ function renderDrawer(pcId) {
   });
   const resendIntakeBtn = $("#dResendIntake");
   if (resendIntakeBtn) resendIntakeBtn.addEventListener("click", () => resendIntakeEmail(pcId, a.hostname));
+  // Turn LogMeIn on (v0.14.180). aria-disabled like Force update, so the
+  // button keeps focus and its tooltip when it cannot be used.
+  const lmiEnableBtn = document.getElementById("dLmiEnable");
+  if (lmiEnableBtn) lmiEnableBtn.addEventListener("click", () => {
+    if (lmiEnableBtn.getAttribute("aria-disabled") === "true") return;
+    enableLogmein(pcId, a.hostname);
+  });
+  const lmiCancelBtn = document.getElementById("dLmiEnableCancel");
+  if (lmiCancelBtn) lmiCancelBtn.addEventListener("click", () => cancelEnableLogmein(pcId, a.hostname, lmiCancelBtn));
 
   // Notes / Events tab handlers. Per-event cards each have their own
   // submit button (data-event-add-submit) + Clear-snooze button
@@ -14992,6 +15228,10 @@ const WALL_ACTIVITY_WORDS = {
   update_applied: "Agent updated",
   force_update_requested: "Agent update requested",
   force_update_applied: "Agent update finished",
+  logmein_enable_requested: "Turn LogMeIn on requested",
+  logmein_enable_cancelled: "Turn LogMeIn on cancelled",
+  logmein_enable_applied: "LogMeIn turned on",
+  logmein_enable_failed: "Turn LogMeIn on failed",
 };
 function _wallActivityWords(e) {
   if (e.type === "update_applied" && e.details?.direction === "downgrade") return "Agent downgraded";

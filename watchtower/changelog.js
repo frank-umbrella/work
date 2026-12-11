@@ -9,6 +9,12 @@
 // fixes). Patch-level no-op bumps don't need entries -- only stuff a
 // human reader would want to know about.
 export const CHANGELOG = [
+  { version: "0.14.180", date: "2026-12-11", changes: [
+    "When LogMeIn is stopped or disabled, a technician cannot get in to fix it. The endpoint panel now has a Turn LogMeIn on button in its LogMeIn section. After you confirm, the endpoint sets the LogMeIn service to start automatically and starts it at its next check-in. That can take up to 24 hours, or less if someone at the endpoint chooses Check now on the Watchtower tray icon.",
+    "It runs once. While it waits, the panel says who asked and when, and Cancel request withdraws it. About 5 minutes after the endpoint acts, a line says whether it worked. If it failed, you get the reason and the steps the endpoint tried. Activity, the Feed and the TV wall list the request, any cancel and the outcome.",
+    "It needs agent 0.14.56 or newer. On an older agent the button is greyed out and says to update the agent first. The LogMeIn section also gains a Starts row (Automatically, Manually or Disabled) on agents that report it.",
+    "Not yet tested against the switch in LogMeIn Central that turns a host off. The button changes the Windows service only.",
+  ]},
   { version: "0.14.179", date: "2026-12-11", changes: [
     "The purple LMI pill used to show whenever LogMeIn was installed, even if its Windows service was off. A technician would only find out when the connection failed. The pill now shows the service as the agent saw it at the last check-in.",
     "Running keeps the purple pill with a small pulse. Stopped fades the pill and gives it a dashed edge. Disabled fades it and adds stripes, because a disabled service will not start again on its own. If the agent could not read the service, the pill turns grey. Point at the pill to read the state in words. Running means the service is up; it does not promise that LogMeIn Central can reach the endpoint.",

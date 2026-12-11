@@ -96,7 +96,7 @@ export function workerShape(v) {
 }
 // Activity types the worker logs for admin actions it carries out
 // (the rest of the admin entries are written by the dashboard).
-const WORKER_LOGGED_ADMIN_TYPES = new Set(["agent_decommissioned", "host_reassigned", "client_renamed", "force_update_requested"]);
+const WORKER_LOGGED_ADMIN_TYPES = new Set(["agent_decommissioned", "host_reassigned", "client_renamed", "force_update_requested", "logmein_enable_requested", "logmein_enable_cancelled"]);
 function writtenByWorker(path, data) {
   if (/^agents\/[^/]+$/.test(path) || /^agents\/[^/]+\/history\/[^/]+$/.test(path)) return true;
   if (/^activity\/[^/]+$/.test(path)) {
@@ -504,7 +504,9 @@ function createAuth() {
 // ---------------------------------------------------------------------------
 // Fixtures
 // ---------------------------------------------------------------------------
-const LATEST_AGENT = "0.14.55";
+const LATEST_AGENT = "0.14.56";
+// First agent version that acts on Turn LogMeIn on (worker constant).
+const LMI_ENABLE_MIN_AGENT = "0.14.56";
 
 function buildFixtures(now) {
   const iso = (ago) => new Date(now - ago).toISOString();
@@ -776,7 +778,14 @@ function buildFixtures(now) {
   const idrac = (state = "running") => ({ installed: true, version: "5.3.0.0", serviceName: "dcismeng", serviceState: state });
   // o.state: "running" (default), "stopped", "disabled", or null for a
   // service the agent could not read (the dashboard shows State unknown).
-  const lmi = (desc, o = {}) => ({ installed: true, version: "4.1.99999", serviceState: "state" in o ? o.state : "running", guardianServiceState: o.guardian || "running", description: desc, descriptionSource: desc ? "HKLM\\SOFTWARE\\LogMeIn\\V5\\Gui (sample)" : null });
+  // startType (agent 0.14.56+) follows the state unless o.startType says
+  // otherwise; o.startType: null leaves it out, like an older agent.
+  const LMI_START = { running: "auto", stopped: "manual", disabled: "disabled" };
+  const lmi = (desc, o = {}) => {
+    const st = "state" in o ? o.state : "running";
+    const startType = "startType" in o ? o.startType : (LMI_START[st] || null);
+    return { installed: true, version: "4.1.99999", serviceState: st, ...(startType === null ? {} : { startType }), guardianServiceState: o.guardian || "running", description: desc, descriptionSource: desc ? "HKLM\\SOFTWARE\\LogMeIn\\V5\\Gui (sample)" : null };
+  };
   const s1 = (state = "running", version = "24.1.2.6") => ({ installed: true, version, serviceState: state, helperServiceState: state });
   const omsaOk = () => ({
     installed: true, version: "11.0.0.0", healthRollup: "ok",
@@ -795,6 +804,13 @@ function buildFixtures(now) {
   endpoint({
     host: "NWD-FRONT-01", client: "nwd", tag: "SAMPLE1", int: "10.20.0.21", ext: "203.0.113.10", isp: 0,
     probes: { logmein: lmi("NWD-FRONT-01"), sentinelone: s1("running") },
+    // Turn LogMeIn on worked two days ago (the drawer shows the result line).
+    config: { enableLogmein: false, enableLogmeinRequestedAt: ts(2 * D + 2 * H), enableLogmeinRequestedBy: ADMIN, enableLogmeinDeliveredAt: ts(2 * D + 10 * MIN) },
+    top: { logmeinEnableResult: {
+      at: iso(2 * D + 5 * MIN), ok: true, receivedAt: iso(2 * D),
+      before: { state: "stopped", startType: "disabled" }, after: { state: "running", startType: "auto" },
+      steps: ["Set LogMeIn to start automatically", "Started LogMeIn", "LogMeIn is running"], error: null,
+    } },
     defender: "passive",
     outages: [outage(6 * D, 12 * MIN, "internet_down")],
     usb: [{ product: "Example_USB_Flash_Drive", serial: "SAMPLE-USB-0001", friendlyName: "Example USB Flash Drive USB Device" }],
@@ -816,7 +832,7 @@ function buildFixtures(now) {
     volumes: [vol("C:", 446, 302), vol("D:", 1862, 1203, { label: "Shares" })],
     drives: [drive("PERC H330 Adapter Virtual Disk", 446.63), drive("Example USB Backup Drive 4TB", 3726, { iface: "USB", vendorId: "VID_1234", productId: "PID_5678", mfr: "Example Storage" })],
     probes: {
-      omsa: omsaOk(), idrac: idrac(), sentinelone: s1("running"), logmein: lmi("NWD-SRV-01", { state: null }),
+      omsa: omsaOk(), idrac: idrac(), sentinelone: s1("running"), logmein: lmi("NWD-SRV-01", { state: null, startType: null }),
       wsb: {
         installed: true, version: "10.0.20348", hasPolicy: true,
         lastBackupTime: iso(9 * H), lastBackupResult: "Success", lastSuccessfulBackup: iso(9 * H), nextBackupTime: ahead(15 * H),
@@ -842,7 +858,8 @@ function buildFixtures(now) {
     },
     defender: "passive",
     outages: [outage(14 * D, 2 * H + 10 * MIN, "worker_down"), outage(3 * D, 6 * MIN, "internet_down")],
-    config: {},
+    // LogMeIn state unknown, Turn LogMeIn on queued 3 hours ago (pending).
+    config: { enableLogmein: true, enableLogmeinRequestedAt: ts(3 * H), enableLogmeinRequestedBy: TECH },
   });
   endpoint({
     host: "NWD-OLDPC-07", client: "nwd", tag: "SAMPLE5", int: "10.20.0.47", ext: "203.0.113.10", isp: 0, os: "w10",
@@ -1147,6 +1164,14 @@ function buildFixtures(now) {
     usb: Array.from({ length: 9 }, (_, i) => ({ product: `Example_USB_Device_${i + 1}`, serial: `SAMPLE-USB-02${String(i).padStart(2, "0")}`, friendlyName: `Example USB Device number ${i + 1} with a longer friendly name USB Device` })),
     admins: { members: manyAdmins, builtinAdministratorEnabled: true, usedAdsiFallback: false },
     probes: { logmein: lmi("", { state: "disabled", guardian: "stopped" }), sentinelone: s1("running") },
+    // Turn LogMeIn on ran yesterday and failed (sample error and steps).
+    config: { enableLogmein: false, enableLogmeinRequestedAt: ts(26 * H), enableLogmeinRequestedBy: ADMIN, enableLogmeinDeliveredAt: ts(20 * H + 10 * MIN) },
+    top: { logmeinEnableResult: {
+      at: iso(20 * H + 5 * MIN), ok: false, receivedAt: iso(20 * H),
+      before: { state: "disabled", startType: "disabled" }, after: { state: "disabled", startType: "disabled" },
+      steps: ["Could not set LogMeIn to automatic (sc exit 5): [SC] ChangeServiceConfig FAILED 5: Access is denied. (sample)"],
+      error: "Could not set LogMeIn to start automatically",
+    } },
     defender: "passive",
     wu: wuPending({ Important: 3, Moderate: 2, Low: 1, Unspecified: 2 }),
   });
@@ -1183,6 +1208,9 @@ function buildFixtures(now) {
   const oldId = endpoint({
     host: "LRV-OLD-WIN10", client: "lrv", os: "w10", int: "10.60.10.140", ext: "192.0.2.140", isp: 1,
     agentVersion: "0.14.24", noOfflineHistory: true, admins: null, speed: null,
+    // LogMeIn stopped on an agent too old for Turn LogMeIn on (and too
+    // old to report how the service starts).
+    probes: { logmein: lmi("", { state: "stopped", startType: null }) },
     config: { autoUpdate: false, forceUpdate: true, webhookEnabled: false, webhookUrl: "https://hooks.example.com/per-host-override", emailEnabled: false },
   });
   const oldDoc = docs.get(`agents/${oldId}`);
@@ -1223,6 +1251,13 @@ function buildFixtures(now) {
   act(30 * H, "monitoring_disabled", host("BVP-LAB-PC"), "bvp", { kind: "disk", monitorField: "monitorDisk" }, adminActor(TECH));
   act(30 * H + 5 * MIN, "marked_false_positive", host("BVP-LAB-PC"), "bvp", { kind: "wsb", monitorField: "monitorWsb", reason: "Lab endpoint uses Carbonite, not WSB (sample)" }, adminActor(TECH));
   act(2 * D, "force_update_requested", host("LRV-OLD-WIN10"), "lrv", { currentVersion: "0.14.24" }, adminActor());
+  act(3 * H, "logmein_enable_requested", host("NWD-SRV-01"), "nwd", { currentVersion: LATEST_AGENT, when: iso(3 * H) }, adminActor(TECH));
+  act(20 * H, "logmein_enable_failed", host(longHost), "lrv", { at: iso(20 * H + 5 * MIN), before: { state: "disabled", startType: "disabled" }, after: { state: "disabled", startType: "disabled" }, error: "Could not set LogMeIn to start automatically", steps: ["Could not set LogMeIn to automatic (sc exit 5): [SC] ChangeServiceConfig FAILED 5: Access is denied. (sample)"] }, agentActor(longHost));
+  act(26 * H, "logmein_enable_requested", host(longHost), "lrv", { currentVersion: LATEST_AGENT, when: iso(26 * H) }, adminActor());
+  act(2 * D, "logmein_enable_applied", host("NWD-FRONT-01"), "nwd", { at: iso(2 * D + 5 * MIN), before: { state: "stopped", startType: "disabled" }, after: { state: "running", startType: "auto" }, error: null, steps: ["Set LogMeIn to start automatically", "Started LogMeIn", "LogMeIn is running"] }, agentActor("NWD-FRONT-01"));
+  act(2 * D + 2 * H, "logmein_enable_requested", host("NWD-FRONT-01"), "nwd", { currentVersion: LATEST_AGENT, when: iso(2 * D + 2 * H) }, adminActor());
+  act(4 * D, "logmein_enable_cancelled", host("NWD-FRONT-02"), "nwd", { wasPending: true, when: iso(4 * D) }, adminActor(TECH));
+  act(4 * D + 30 * MIN, "logmein_enable_requested", host("NWD-FRONT-02"), "nwd", { currentVersion: LATEST_AGENT, when: iso(4 * D + 30 * MIN) }, adminActor(TECH));
   act(2 * D + 1 * H, "update_applied", host("LRV-SURGERY-01"), "lrv", { from: "0.14.54", to: LATEST_AGENT, direction: "upgrade" }, agentActor("LRV-SURGERY-01"));
   act(14 * D - 1 * MIN, "update_applied", host("NWD-FRONT-02"), "nwd", { from: "0.14.50", to: LATEST_AGENT, direction: "upgrade", forced: true }, agentActor("NWD-FRONT-02"));
   act(3 * D, "backup_disk_aged", host("BVP-SRV-01"), "bvp", { target: "BVP-SRV-01 2023_10_18 DISK_01", ageDays: 1147, thresholdDays: 913, newestBackup: iso(6 * D) }, agentActor("BVP-SRV-01"));
@@ -1302,6 +1337,31 @@ function createFetch({ store, fs, workerUrl, user }) {
         await logAct("force_update_requested", { type: "host", id: body.pcId, label: a.hostname }, a.client, { currentVersion: a.agentVersion });
         return json({ ok: true });
       }
+      case "/enable-logmein": {
+        // Same answers as the worker's handleEnableLogmein, kept in memory.
+        const a = store.get(`agents/${body.pcId}`);
+        if (!body.pcId) return json({ error: "pcId required" }, 400);
+        if (!a) return json({ error: "Agent not found" }, 404);
+        const nowIso = new Date().toISOString();
+        const target = { type: "host", id: body.pcId, label: a.hostname };
+        if (body.cancel === true) {
+          const cfg = store.get(`agents/${body.pcId}/config/current`);
+          const wasPending = !!(cfg && cfg.enableLogmein === true);
+          await fs.setDoc(ensureConfig(body.pcId), workerShape({ enableLogmein: false, enableLogmeinCancelledAt: nowIso, enableLogmeinCancelledBy: user.email }), { merge: true });
+          await logAct("logmein_enable_cancelled", target, a.client, { wasPending, when: nowIso });
+          return json({ ok: true, pcId: body.pcId, cancelled: true, wasPending });
+        }
+        const v = a.agentVersion || "unknown";
+        const p = (x) => String(x).split(".").map(n => parseInt(n, 10) || 0);
+        const [x1, x2, x3] = p(v), [m1, m2, m3] = p(LMI_ENABLE_MIN_AGENT);
+        const tooOld = !/^\d+\.\d+\.\d+$/.test(v) || (x1 - m1 || x2 - m2 || x3 - m3) < 0;
+        if (tooOld) {
+          return json({ error: `This endpoint runs agent ${v}. Turn LogMeIn on needs agent ${LMI_ENABLE_MIN_AGENT} or newer. Update the agent first.`, code: "agent_too_old", currentVersion: v, minVersion: LMI_ENABLE_MIN_AGENT }, 409);
+        }
+        await fs.setDoc(ensureConfig(body.pcId), workerShape({ enableLogmein: true, enableLogmeinRequestedAt: nowIso, enableLogmeinRequestedBy: user.email }), { merge: true });
+        await logAct("logmein_enable_requested", target, a.client, { currentVersion: v, when: nowIso });
+        return json({ ok: true, pcId: body.pcId, currentVersion: v, requestedAt: nowIso });
+      }
       case "/reassign-client": {
         const a = store.get(`agents/${body.pcId}`);
         if (!a) return json({ ok: false, error: "Endpoint not found" }, 404);
@@ -1347,7 +1407,7 @@ function createFetch({ store, fs, workerUrl, user }) {
     if (url.hostname === "api.github.com") {
       console.info("[sample] GitHub releases call answered locally");
       return json([
-        { tag_name: "watchtower-v0.14.56", draft: false, name: "Sample newer release (canned)" },
+        { tag_name: "watchtower-v0.14.57", draft: false, name: "Sample newer release (canned)" },
         { tag_name: `watchtower-v${LATEST_AGENT}`, draft: false, name: "Sample release (canned)" },
       ]);
     }

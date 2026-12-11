@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- Keep the version in the title in step with the version chip below. -->
-<title>Watchtower Operator's Guide v0.14.179</title>
+<title>Watchtower Operator's Guide v0.14.180</title>
 <meta name="description" content="Operator guide for Watchtower: install, customize, uninstall, troubleshoot.">
 <meta name="robots" content="noindex">
 <!-- See index.html for rationale -- same no-cache policy. -->
@@ -219,7 +219,7 @@
       </svg>
       <div>
         <div class="meta">Umbrella Automation</div>
-        <h1>Watchtower &middot; Docs <!-- Keep in step with APP_VERSION in index.html --><span class="version-chip">v0.14.179</span></h1>
+        <h1>Watchtower &middot; Docs <!-- Keep in step with APP_VERSION in index.html --><span class="version-chip">v0.14.180</span></h1>
       </div>
     </a>
     <a class="btn brand-link" href="index.html">&larr; Back to dashboard</a>
@@ -597,7 +597,7 @@ Remove-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" 
   <tr><td><code>veeam</code></td><td>Per Veeam product (B&amp;R, Agent for Windows, or both): edition, version, last session result with start and end times (Agent), or the 5 most recent sessions across all jobs (B&amp;R, through the Veeam.Backup.PowerShell module).</td></tr>
   <tr><td><code>wsb</code></td><td>Windows Server Backup (server SKUs only): last backup time, last <i>successful</i> backup time (these diverge on failure), next scheduled, retained versions, current operation, last result mapped from HRESULT, plus a <code>recentJobs</code> array with the last 10 backup attempts (<code>Get-WBJob -Previous 10</code>) and each job's result and error description.</td></tr>
   <tr><td><code>carbonite</code></td><td>Product variant, version and publisher (Server Backup, Endpoint or Safe), service state.</td></tr>
-  <tr><td><code>logmein</code></td><td>Install state, LogMeIn version, service state, guardian-service state, LogMeIn Central computer description.</td></tr>
+  <tr><td><code>logmein</code></td><td>Install state, LogMeIn version, service state, how the service starts (agent 0.14.56+), guardian-service state, LogMeIn Central computer description.</td></tr>
   <tr><td><code>sentinelone</code></td><td>SentinelOne agent version, service state.</td></tr>
   <tr><td><code>omsa</code></td><td>Dell OpenManage: per-controller info (model, firmware, driver, status), virtual disks (RAID arrays with layout, size and state), physical disks (vendor, product, capacity, status, SMART predictive-failure flag). Worst-case rollup so a single bad disk shows red.</td></tr>
   <tr><td><code>idrac</code></td><td>Dell iDRAC Service Module: version, service state.</td></tr>
@@ -821,6 +821,18 @@ Remove-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" 
   <li><b>State unknown</b>: a grey pill. LogMeIn is installed, but the agent could not read its service state.</li>
 </ul>
 <p>Point at the pill, or tap it on a phone, to read the state in words; screen readers read the same sentence, and the endpoint panel's Service row says it too. To list the endpoints a technician probably cannot reach, pick <b>LogMeIn down</b> in the Status filter (stopped, disabled or unknown). Under <b>Filter by</b>, <b>LogMeIn</b> narrows to one state. The Stats tab's Remote access card counts LogMeIn down; click the row to list those endpoints.</p>
+<p>On agent 0.14.56 and newer, the endpoint panel's LogMeIn section also has a <b>Starts</b> row: how Windows starts the service (Automatically, Manually or Disabled). Older agents do not report it, so the row is left out.</p>
+
+<h3 id="endpoints-lmi-enable">Turn LogMeIn on</h3>
+<p>When LogMeIn is stopped, disabled or in an unknown state, the LogMeIn section of the endpoint panel shows a <b>Turn LogMeIn on</b> button under the facts. It asks first, then queues a one-time request. At its next check-in the endpoint sets the LogMeIn service to start automatically and starts it. If the LogMeIn Guardian service is disabled, the endpoint turns that on too. The button does not show when LogMeIn is running or not installed.</p>
+<ul>
+  <li><b>When it runs.</b> The endpoint picks the request up at its next check-in, which can take up to 24 hours. Someone at the endpoint can make it sooner: right-click the Watchtower tray icon and choose <b>Check now</b>. The result comes back about 5 minutes after the endpoint picks the request up.</li>
+  <li><b>It runs once.</b> If LogMeIn is switched off again later, Watchtower does not turn it back on by itself. Press the button again if you need it.</li>
+  <li><b>While it waits.</b> The row says who asked and when, with a <b>Cancel request</b> button. Cancel works until the endpoint picks the request up. After that the row says the result is on its way.</li>
+  <li><b>The result.</b> A line under the button says whether it worked, for example <i>Turned on 2h ago: was disabled, now running</i>. If it failed, the line gives the reason, and <b>What the endpoint tried</b> opens the steps it took. Activity records the request, any cancel and the outcome.</li>
+  <li><b>Agent version.</b> It needs agent 0.14.56 or newer. On an older agent the button is shown but greyed out, with <i>Needs agent 0.14.56 or newer. Update the agent first.</i> Use <a href="#updates-force">Force update now</a>, then try again after the update lands.</li>
+</ul>
+<div class="callout warn"><b>Not yet tested against LogMeIn's own switch.</b> LogMeIn Central can turn a host off from its side. Turn LogMeIn on only changes the Windows service, and it has not been proven that it brings back a host that was turned off in Central. If the service shows Running and you still cannot connect, check the host in LogMeIn Central.</div>
 
 <h3 id="endpoints-cards">Narrow windows and phones</h3>
 <p>The dashboard never scrolls sideways. When the Endpoints table is wider than the window, it adjusts in steps. First it tightens the cell spacing and lets Client and OS wrap onto two lines. If that is not enough, it hides the least important of your chosen columns one at a time (hardware details such as CPU, RAM, uptime, internal IP and agent version go first; Hostname, Client, Status, Backup, Security, Last check and External IP go last; Hostname, Client, Status and the column you sorted by are never hidden). A note next to <b>Columns</b> says how many are hidden; click it to open the chooser, where they are marked &ldquo;hidden at this width&rdquo;. Your saved column choice does not change, and widening the window brings them back. When the table area is under 900px wide (phones and small tablets), or too little would be left, the rows turn into cards. Under 640px it is always cards. The Clients table turns into cards on phones.</p>
