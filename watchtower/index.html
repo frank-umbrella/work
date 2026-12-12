@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- The version in this title is also set from APP_VERSION at boot; bump both. -->
-<title>Watchtower v0.14.179 &middot; Umbrella Automation</title>
+<title>Watchtower v0.14.183 &middot; Umbrella Automation</title>
 <meta name="description" content="Internal monitoring dashboard for Umbrella Automation client endpoints.">
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -1293,6 +1293,40 @@
   .drawer-tab-pane { display: none; }
   .drawer-tab-pane.active { display: block; }
 
+  /* Endpoint Activity tab (v0.14.181): one timeline per endpoint.
+     Chips filter by area, day headings break the list up, and each
+     row is icon + sentence + time. The sentence always says what
+     happened; the badge color only repeats it. */
+  .ep-act-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 12px; }
+  .ep-act-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .ep-act-chips .btn[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+  .ep-act-net { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; cursor: pointer; }
+  .ep-act-net input { margin: 0; width: 16px; height: 16px; }
+  .ep-act-note { font-size: 12.5px; color: var(--ink-soft); background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 11px; margin: 0 0 12px; overflow-wrap: anywhere; }
+  .ep-act-day { font-size: 12px; font-weight: 700; color: var(--ink-soft); margin: 14px 0 2px; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+  .ep-act-day:first-child { margin-top: 0; }
+  .ep-act-list ol { list-style: none; margin: 0; padding: 0; }
+  .ep-act-row { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  .ep-act-row:last-child { border-bottom: 0; }
+  .ep-act-row .activity-icon { flex: 0 0 26px; height: 26px; }
+  .ep-act-body { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .ep-act-text { font-size: 13.5px; color: var(--ink); }
+  .ep-act-meta { font-size: 12px; color: var(--ink-faint); margin-top: 2px; }
+  .ep-act-meta time { white-space: nowrap; }
+  .ep-act-extra { font-size: 12px; color: var(--ink-soft); margin-top: 2px; }
+  .ep-act-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; font-size: 12.5px; color: var(--ink-faint); }
+  .ep-act-empty { font-size: 13px; color: var(--ink-soft); padding: 10px 0; }
+  .ep-act-empty p { margin: 0 0 4px; }
+  /* Event badges: red = something went down, green = back up, amber =
+     an outage that already recovered, blue = planned power change,
+     gray = routine. */
+  .activity-icon.t-ev-bad  { background: #d04646; }
+  .activity-icon.t-ev-ok   { background: #16a34a; }
+  .activity-icon.t-ev-warn { background: #b45309; }
+  .activity-icon.t-ev-plan { background: #2563eb; }
+  .activity-icon.t-ev-info { background: #6b7280; }
+  @media (pointer: coarse) { .ep-act-net { min-height: 44px; } }
+
   /* ============================================================
      Per-event card (used inside the Events tab). One card per
      active/historical event kind for this host. Card body holds
@@ -1611,6 +1645,18 @@
   #drawer .act-danger { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
   #drawer .act-danger h3 { color: var(--danger); }
   #drawer .act-row .btn[aria-disabled="true"] { color: var(--ink-soft); background: var(--surface-3); cursor: not-allowed; }
+  /* Turn LogMeIn on (v0.14.180): the same row as the Actions block,
+     under the LogMeIn facts, then one result line. The icon carries the
+     color; the text stays in the body ink so it reads in both themes. */
+  #drawer .lmi-action { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+  #drawer .lmi-result { margin: 6px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--ink); overflow-wrap: anywhere; }
+  #drawer .lmi-result > p, #drawer p.lmi-result { display: flex; align-items: flex-start; gap: 6px; margin: 0; }
+  #drawer .lmi-result .ico { flex: 0 0 auto; margin-top: 2px; }
+  #drawer .lmi-result.is-ok .ico { color: var(--ok); }
+  #drawer .lmi-result.is-bad .ico { color: var(--danger); }
+  #drawer .lmi-steps { margin: 4px 0 0 20px; font-size: 12px; color: var(--ink-soft); }
+  #drawer .lmi-steps summary { cursor: pointer; width: fit-content; max-width: 100%; }
+  #drawer .lmi-steps ol { margin: 4px 0 0; padding-left: 18px; }
   @media (max-width: 640px) {
     #drawer .act-row { grid-template-columns: minmax(0, 1fr); padding: 6px 0; }
   }
@@ -1861,6 +1907,13 @@
   .activity-icon.t-update_applied   { background: #c48604; }
   .activity-icon.t-force_update_requested { background: #2563eb; }
   .activity-icon.t-force_update_applied   { background: #16a34a; }
+  .activity-icon.t-logmein_enable_requested { background: #2563eb; }
+  .activity-icon.t-logmein_enable_cancelled { background: #6b7280; }
+  .activity-icon.t-logmein_enable_applied   { background: #16a34a; }
+  .activity-icon.t-logmein_enable_failed    { background: #d04646; }
+  /* Endpoint events mirrored into the fleet log (v0.14.181). */
+  .activity-icon.t-logmein_down, .activity-icon.t-endpoint_unexpected_shutdown, .activity-icon.t-endpoint_crash { background: #d04646; }
+  .activity-icon.t-logmein_up { background: #16a34a; }
   .activity-body { flex: 1; min-width: 0; }
   .activity-summary { color: var(--ink); }
   .activity-summary code { font-size: 0.92em; }
@@ -1893,6 +1946,29 @@
   html[data-theme="dark"] .pill-lmi       { background: #2a1a3a; border-color: #7c3aed; color: #d8b4fe; }
   html[data-theme="dark"] .pill-idrac     { background: #1a2240; border-color: #4338ca; color: #a5b4fc; }
   html[data-theme="dark"] .pill-s1        { background: #3b0724; border-color: #be185d; color: #fecdd3; }
+
+  /* LogMeIn heartbeat (v0.14.179). The LMI pill tells the service state
+     from lmiHealthOf(): running keeps the full purple plus a heart-pulse
+     icon; stopped fades to a muted purple with a dashed edge; disabled
+     fades and adds diagonal stripes (the owner asked for stripes so a
+     disabled service stands out from a merely stopped one); unknown goes
+     neutral grey. The pill's tooltip and aria-label always say the state
+     in words, so color and pattern are never the only signal. Colors are
+     explicit, not opacity, so contrast is predictable. Text contrast
+     (checked with contrast-check.py), light: running 9.35, stopped 7.18,
+     disabled 6.97 on the darker stripe, unknown 7.03. Dark: running 9.09,
+     stopped 9.21, disabled 6.97 on the lighter stripe, unknown 6.48.
+     Stripe pairs are close in lightness so the letters pass on both. */
+  .pill-lmi { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; vertical-align: middle; }
+  .pill-lmi .ico { flex: 0 0 auto; }
+  .pill-lmi.lmi-stopped  { background: #f5f2f7; border-color: #8d75a3; border-style: dashed; color: #5b4a6b; }
+  .pill-lmi.lmi-disabled { background: repeating-linear-gradient(135deg, #f3eef6 0 3px, #ddd0e6 3px 6px); border-color: #8d75a3; color: #4a3a5a; }
+  .pill-lmi.lmi-unknown  { background: #f4f4f5; border-color: #71717a; color: #52525b; }
+  html[data-theme="dark"] .pill-lmi.lmi-stopped  { background: #1f1a24; border-color: #8a74a0; color: #c9b8d9; }
+  html[data-theme="dark"] .pill-lmi.lmi-disabled { background: repeating-linear-gradient(135deg, #1f1a24 0 3px, #382d44 3px 6px); border-color: #8a74a0; color: #c9b8d9; }
+  html[data-theme="dark"] .pill-lmi.lmi-unknown  { background: #1e1e22; border-color: #71717a; color: #a1a1aa; }
+  /* Drawer Service badge: the heart sits beside the word. */
+  .badge .ico { flex: 0 0 auto; }
 
   @media (max-width: 760px) {
     #drawer { width: 100vw; }
@@ -2723,6 +2799,14 @@
               <option value="update_applied">Agent updated</option>
               <option value="force_update_requested">Force update queued</option>
               <option value="force_update_applied">Force update completed</option>
+              <option value="logmein_enable_requested">Turn LogMeIn on requested</option>
+              <option value="logmein_enable_cancelled">Turn LogMeIn on cancelled</option>
+              <option value="logmein_enable_applied">LogMeIn turned on</option>
+              <option value="logmein_enable_failed">Turn LogMeIn on failed</option>
+              <option value="logmein_down">LogMeIn stopped</option>
+              <option value="logmein_up">LogMeIn started</option>
+              <option value="endpoint_unexpected_shutdown">Went down unexpectedly</option>
+              <option value="endpoint_crash">Blue screen</option>
             </select>
             <span class="spacer"></span>
             <span class="count" id="activityCount"></span>
@@ -2830,6 +2914,26 @@
           <div class="callout" style="background:var(--info-soft);border:1px solid #bae6fd;color:#075985;padding:10px 12px;border-radius:8px;margin-top:14px;font-size:12.5px;">
             An endpoint's drawer can set a different URL for that endpoint only. The master URL above is the default for every endpoint. <b>Reset all endpoints to master URL</b> removes every per-endpoint URL at once, which helps after moving from several URLs to one.
           </div>
+
+          <!-- Endpoint event alerts (0.14.181). Stored as
+               settings/notifications.webhookEndpointEvents and
+               .emailEndpointEvents; both OFF unless exactly true, like
+               webhookAgentUpdated. The worker reads them (0.4.0+). -->
+          <h3 style="margin:28px 0 4px;font-size:14px;">LogMeIn down and unexpected shutdowns</h3>
+          <p style="margin:0 0 10px;color:var(--ink-soft);font-size:13px;max-width:680px;">Every endpoint's Activity tab always records these. Turn a switch on to also be told when one happens. Both are off by default.</p>
+          <div style="display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px 14px;max-width:560px;">
+            <div style="min-width:0;overflow-wrap:anywhere;">
+              <label for="webhookEndpointEventsToggle" style="font-size:13.5px;font-weight:600;cursor:pointer;" data-tip="Sends a message when LogMeIn stops or is disabled on an endpoint, or when an endpoint loses power, is forced off or blue-screens. Not for planned restarts or shutdowns, sleep, network blips, or anything that happened more than 6 hours before Watchtower heard about it. The endpoint's own Config switches and snoozes still apply.">Google Chat message</label>
+              <div class="meta" id="webhookEndpointEventsHint" style="font-size:12.5px;">Posts to the webhook. One message per event, at most three per endpoint at a time.</div>
+            </div>
+            <label class="switch" data-tip="Sends a message when LogMeIn stops or is disabled on an endpoint, or when an endpoint loses power, is forced off or blue-screens. Not for planned restarts or shutdowns, sleep, network blips, or anything that happened more than 6 hours before Watchtower heard about it."><input type="checkbox" id="webhookEndpointEventsToggle" role="switch"><span class="slider"></span></label>
+            <div style="min-width:0;overflow-wrap:anywhere;">
+              <label for="emailEndpointEventsToggle" style="font-size:13.5px;font-weight:600;cursor:pointer;" data-tip="Sends an email when LogMeIn stops or is disabled on an endpoint, or when an endpoint loses power, is forced off or blue-screens. Not for planned restarts or shutdowns, sleep, network blips, or anything that happened more than 6 hours before Watchtower heard about it. The endpoint's own Config switches and snoozes still apply.">Email</label>
+              <div class="meta" style="font-size:12.5px;">Sent to the same address as the other alert emails.</div>
+            </div>
+            <label class="switch" data-tip="Sends an email when LogMeIn stops or is disabled on an endpoint, or when an endpoint loses power, is forced off or blue-screens. Not for planned restarts or shutdowns, sleep, network blips, or anything that happened more than 6 hours before Watchtower heard about it."><input type="checkbox" id="emailEndpointEventsToggle" role="switch"><span class="slider"></span></label>
+          </div>
+          <div class="meta" id="endpointEventsStatus" style="margin-top:4px;min-height:1em;"></div>
 
           <!-- Alert snooze -->
           <h3 style="margin:28px 0 4px;font-size:14px;">Snooze tab icon alerts</h3>
@@ -3174,7 +3278,7 @@ const firebaseConfig = {
 // Release chore: also bump the version chip in docs.html (hard-coded
 // there) and the <title> literal at the top of this file, and add the
 // release's entry at the top of changelog.js.
-const APP_VERSION = "0.14.180";
+const APP_VERSION = "0.14.183";
 const ALLOWED_DOMAIN = "umbrellaautomation.com";
 const WORKER_URL = "https://watchtower-worker.umbrelladev.workers.dev";
 
@@ -3239,6 +3343,8 @@ const ICONS = {
   "network": '<rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/>',
   "layout-grid": '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',
   "heart-pulse": '<path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"/><path d="M3.22 13H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27"/>',
+  // heart-off: added v0.14.179 (LogMeIn service stopped or disabled), checked against main.
+  "heart-off": '<path d="M10.5 4.893a5.5 5.5 0 0 1 1.091.931.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 1.872-1.002 3.356-2.187 4.655"/><path d="m16.967 16.967-3.459 3.346a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5a5.5 5.5 0 0 1 2.747-4.761"/><path d="m2 2 20 20"/>',
   "wrench": '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z"/>',
   "server": '<rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/>',
   // monitor: added v0.14.176 (TV wall button), checked against main.
@@ -3254,6 +3360,15 @@ const ICONS = {
   "star": '<path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z"/>',
   "printer": '<path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6"/><rect x="6" y="14" width="12" height="8" rx="1"/>',
   "hard-drive": '<path d="M10 16h.01"/><path d="M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><path d="M21.946 12.013H2.054"/><path d="M6 16h.01"/>',
+  // Added v0.14.181 for the endpoint Activity list, checked against
+  // lucide-icons/lucide main (icons/*.svg).
+  "power-off": '<path d="M18.36 6.64A9 9 0 0 1 20.77 15"/><path d="M6.16 6.16a9 9 0 1 0 12.68 12.68"/><path d="M12 2v4"/><path d="m2 2 20 20"/>',
+  "zap-off": '<path d="M10.768 5.111 13.44 2.44a1.5 1.5 0 0 1 2.474 1.561l-1.633 4.625"/><path d="m18.889 13.232.672-.672A1.5 1.5 0 0 0 18.5 10h-2.844"/><path d="m2 2 20 20"/><path d="m7.94 7.94-3.5 3.499A1.5 1.5 0 0 0 5.5 14h4.002a.5.5 0 0 1 .471.666L8.086 20a1.5 1.5 0 0 0 2.475 1.56l5.5-5.5"/>',
+  "monitor-x": '<path d="m14.5 12.5-5-5"/><path d="m9.5 12.5 5-5"/><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M12 17v4"/><path d="M8 21h8"/>',
+  "wifi": '<path d="M12 20h.01"/><path d="M2 8.82a15 15 0 0 1 20 0"/><path d="M5 12.859a10 10 0 0 1 14 0"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/>',
+  "wifi-off": '<path d="M12 20h.01"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/><path d="M5 12.859a10 10 0 0 1 5.17-2.69"/><path d="M19 12.859a10 10 0 0 0-2.007-1.523"/><path d="M2 8.82a15 15 0 0 1 4.177-2.643"/><path d="M22 8.82a15 15 0 0 0-11.288-3.764"/><path d="m2 2 20 20"/>',
+  "cloud": '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9"/>',
+  "cloud-off": '<path d="M10.94 5.274A7 7 0 0 1 15.71 10h1.79a4.5 4.5 0 0 1 4.222 6.057"/><path d="M18.796 18.81A4.5 4.5 0 0 1 17.5 19H9A7 7 0 0 1 5.79 5.78"/><path d="m2 2 20 20"/>',
 };
 // Sizes: 14 in badges, pills and dense cells; 16 in buttons and menus;
 // 18-20 for section headers and panels. Decorative by default
@@ -3645,7 +3760,7 @@ const state = {
   // Tracked so onSnapshot ticks from writeConfig() don't collapse the
   // panel right after the operator toggles something inside it.
   configPanelOpen: false,
-  unsub: { agents: null, clients: null, tokens: null, settings: null, latestAgent: null, activity: null, config: null, notes: null }
+  unsub: { agents: null, clients: null, tokens: null, settings: null, latestAgent: null, activity: null, config: null, notes: null, events: null }
 };
 
 const $ = sel => document.querySelector(sel);
@@ -3947,6 +4062,9 @@ async function withBusy(btn, busyLabel, fn) {
 
 // Plain-words reason for a failed write or read, for toasts.
 function failReason(err) {
+  // A sentence the worker wrote for people (e.g. the 409 "agent too old"
+  // answer) is shown as it is.
+  if (err && err.userMessage) return err.userMessage;
   const code = String((err && err.code) || "").replace(/^(firestore|auth)\//, "");
   if (code === "permission-denied" || code === "unauthenticated") return "This account does not have access. Sign in with your @umbrellaautomation.com account.";
   if (code === "unavailable" || code === "deadline-exceeded" || (typeof navigator !== "undefined" && navigator.onLine === false)
@@ -4199,6 +4317,21 @@ function dateToIso(v) {
   return "";
 }
 
+// Date cell for a key/value row: local date and time plus its age, from
+// any shape toMs() reads. A string that is not a date is shown as is
+// (older agents sent some times in their own text format).
+function tsCellHtml(v) {
+  if (v === null || v === undefined || v === "") return NO_VALUE;
+  if (toMs(v) === null) return typeof v === "string" ? esc(v) : NO_VALUE;
+  return `${esc(tsToStr(v))} <span class="meta">(${esc(fmtAge(v))})</span>`;
+}
+// Plain-text version for exports: local date and time, or the string.
+function tsCellText(v) {
+  if (v === null || v === undefined || v === "") return "";
+  if (toMs(v) === null) return typeof v === "string" ? v : "";
+  return tsToStr(v);
+}
+
 function tsToStr(v) {
   const d = tsToDate(v);
   if (!d) return NO_VALUE_TEXT;
@@ -4407,6 +4540,231 @@ function omsaHealthOf(agent) {
 
   if (rollup === "bad") return { kind: "bad", label: `OMSA critical${suffix}` };
   return { kind: "warn", label: `OMSA warn${suffix}` };
+}
+
+// LogMeIn heartbeat (v0.14.179). One reading of report.logmein that
+// the pill, the LogMeIn column, the filters, the drawer, Stats, the TV
+// wall and the exports all share, so they can never disagree.
+//   state: "running" | "stopped" | "disabled" | "unknown" | "none"
+//   word:  short label for columns and exports
+//   kind:  badge class for the drawer (ok / warn / bad / muted)
+//   icon:  Lucide name drawn inside the pill and the drawer badge
+//   title: plain-English sentence for the tooltip and aria-label
+//   down:  installed, but a technician probably cannot connect
+// The state is whatever the agent saw at its last check-in. "running"
+// means the Windows service is up, not that LogMeIn Central can reach
+// the endpoint right now.
+const LMI_STATE_ORDER = { disabled: 0, stopped: 1, unknown: 2, running: 3, none: 4 };
+const LMI_DOWN_BUCKET = "Down: stopped, disabled or unknown";
+function lmiHealthOf(agent) {
+  const l = agent && agent.report && agent.report.logmein;
+  if (!l || !l.installed) {
+    return { state: "none", word: "Not installed", kind: "muted", icon: null, down: false,
+      title: "LogMeIn is not installed on this endpoint." };
+  }
+  const s = typeof l.serviceState === "string" ? l.serviceState.trim().toLowerCase() : null;
+  const asOf = " As of the last check-in.";
+  if (s === "running") {
+    return { state: "running", word: "Running", kind: "ok", icon: "heart-pulse", down: false,
+      title: "LogMeIn: service running at the last check-in. That means the service is up, not a guarantee that LogMeIn Central can reach the endpoint." };
+  }
+  if (s === "stopped") {
+    return { state: "stopped", word: "Stopped", kind: "warn", icon: "heart-off", down: true,
+      title: "LogMeIn: service stopped. A technician cannot connect until it is started again." + asOf };
+  }
+  if (s === "disabled") {
+    return { state: "disabled", word: "Disabled", kind: "bad", icon: "heart-off", down: true,
+      title: "LogMeIn: service disabled. A technician cannot connect until it is turned back on." + asOf };
+  }
+  return { state: "unknown", word: "State unknown", kind: "muted", icon: "circle-help", down: true,
+    title: "LogMeIn: installed, but its service state could not be read." + asOf };
+}
+// The LMI pill for the Remote column. role="img" so screen readers
+// read the sentence instead of the bare letters.
+function lmiPillHtml(agent) {
+  const h = lmiHealthOf(agent);
+  if (h.state === "none") return "";
+  const t = esc(h.title);
+  return `<span class="pill pill-lmi lmi-${h.state}" role="img" aria-label="${t}" title="${t}">${h.icon ? icon(h.icon, { size: 12 }) : ""}LMI</span>`;
+}
+
+// Turn LogMeIn on (v0.14.180). A one-time command: the worker sets
+// config.enableLogmein, the agent (0.14.56+) picks it up at its next
+// check-in, sets the LogMeIn service to automatic start, starts it and
+// reports agents/{pcId}.logmeinEnableResult about 5 minutes later.
+const LMI_ENABLE_MIN_AGENT = "0.14.56";
+// How long after delivery the drawer says "result on its way" before it
+// stops waiting (a lost result must not lock the button forever).
+const LMI_ENABLE_AWAIT_MS = 60 * 60 * 1000;
+// A result stays in the drawer this long once LogMeIn is running again.
+const LMI_ENABLE_RESULT_SHOW_MS = 7 * 24 * 60 * 60 * 1000;
+// report.logmein.startType (agent 0.14.56+) in words.
+const LMI_START_WORDS = { auto: "Automatically", manual: "Manually", disabled: "Disabled" };
+// One { state, startType } snapshot from a result as a short word:
+// disabled wins (it cannot start on its own), then the service state.
+function lmiSnapWord(s) {
+  if (!s || typeof s !== "object") return "";
+  if (s.startType === "disabled" || s.state === "disabled") return "disabled";
+  if (s.state === "running") return "running";
+  if (s.state === "stopped") return "stopped";
+  return "";
+}
+function lmiEnableSupported(agent) {
+  return !!(agent && agent.agentVersion) && compareAgentVersions(agent.agentVersion, LMI_ENABLE_MIN_AGENT) >= 0;
+}
+// Everything the drawer needs to draw the Turn LogMeIn on row, from the
+// config doc and the agent doc. phase:
+//   "pending"  request queued, endpoint has not picked it up
+//   "awaiting" endpoint picked it up, result not back yet (up to 1 h)
+//   "ready"    nothing in flight
+// result: the last result, only when it answers the latest request.
+function lmiEnableStateOf(a) {
+  const cfg = (a && a.config) || {};
+  const reqMs = toMs(cfg.enableLogmeinRequestedAt);
+  const delMs = toMs(cfg.enableLogmeinDeliveredAt);
+  const res = a && a.logmeinEnableResult && typeof a.logmeinEnableResult === "object" ? a.logmeinEnableResult : null;
+  // receivedAt is the worker's clock, like requestedAt; the agent's own
+  // `at` can be skewed, so it is only the fallback.
+  const resMs = res ? (toMs(res.receivedAt) ?? toMs(res.at)) : null;
+  const pending = cfg.enableLogmein === true;
+  const resultFresh = res && resMs !== null && (reqMs === null || resMs >= reqMs);
+  let phase = "ready";
+  if (pending) phase = "pending";
+  else if (delMs !== null && (reqMs === null || delMs >= reqMs) && !(resultFresh && resMs >= delMs)
+           && Date.now() - delMs < LMI_ENABLE_AWAIT_MS) phase = "awaiting";
+  return {
+    phase,
+    requestedMs: reqMs,
+    requestedBy: cfg.enableLogmeinRequestedBy || "",
+    deliveredMs: delMs,
+    result: (!pending && resultFresh) ? res : null,
+    resultMs: resultFresh ? resMs : null,
+  };
+}
+function _lmiWho(email) {
+  return email ? String(email).split("@")[0] : "someone";
+}
+// The result line under the row. Success names the before state; a
+// failure gives the agent's error and its steps in a details block.
+function lmiEnableResultHtml(st) {
+  const r = st.result;
+  if (!r) return "";
+  const when = fmtAge(st.resultMs);
+  const whenTitle = esc(tsToStr(st.resultMs));
+  if (r.ok === true) {
+    const was = lmiSnapWord(r.before);
+    const tail = was && was !== "running" ? `: was ${esc(was)}, now running` : ": now running";
+    return `<p class="lmi-result is-ok">${icon("circle-check", { size: 14 })}<span>Turned on <span title="${whenTitle}">${esc(when)}</span>${tail}.</span></p>`;
+  }
+  const steps = Array.isArray(r.steps) ? r.steps.filter(Boolean) : [];
+  const reason = String(r.error || "no reason given").trim().replace(/[.\s]+$/, "");
+  return `<div class="lmi-result is-bad">
+      <p>${icon("circle-x", { size: 14 })}<span>Turn LogMeIn on failed <span title="${whenTitle}">${esc(when)}</span>: ${esc(reason)}.</span></p>
+      ${steps.length ? `<details class="lmi-steps"><summary>What the endpoint tried (${steps.length} ${steps.length === 1 ? "step" : "steps"})</summary><ol>${steps.map(s => `<li>${esc(s)}</li>`).join("")}</ol></details>` : ""}
+    </div>`;
+}
+// The whole block for the drawer's LogMeIn section, or "" when there is
+// nothing to show (LogMeIn running or not installed, nothing in flight,
+// no recent result).
+function lmiEnableBlockHtml(a) {
+  const h = lmiHealthOf(a);
+  if (h.state === "none") return "";
+  const st = lmiEnableStateOf(a);
+  const recentResult = st.result && st.resultMs !== null && Date.now() - st.resultMs < LMI_ENABLE_RESULT_SHOW_MS;
+  if (!h.down && st.phase === "ready" && !recentResult) return "";
+  let row = "";
+  if (st.phase === "pending") {
+    const when = st.requestedMs !== null ? fmtAge(st.requestedMs) : "";
+    row = `<div class="act-row">
+        <button type="button" class="btn btn-sm" id="dLmiEnableCancel" aria-describedby="dLmiEnableDesc" data-tip="Withdraws the Turn LogMeIn on request, so the endpoint does nothing at its next check-in. Works only until the endpoint picks the request up.">Cancel request</button>
+        <p class="act-desc is-queued" id="dLmiEnableDesc" aria-live="polite">${icon("hourglass", { size: 14 })}<span>Requested${when ? ` <span title="${esc(tsToStr(st.requestedMs))}">${esc(when)}</span>` : ""} by ${esc(_lmiWho(st.requestedBy))}. Runs at the next check-in.</span></p>
+      </div>`;
+  } else if (st.phase === "awaiting") {
+    row = `<div class="act-row">
+        <button type="button" class="btn btn-sm" id="dLmiEnable" aria-disabled="true" aria-describedby="dLmiEnableDesc" data-tip="The endpoint has the request and is working on it. Its result shows here about 5 minutes after the check-in.">Turn LogMeIn on</button>
+        <p class="act-desc is-queued" id="dLmiEnableDesc" aria-live="polite">${icon("hourglass", { size: 14 })}<span>Picked up <span title="${esc(tsToStr(st.deliveredMs))}">${esc(fmtAge(st.deliveredMs))}</span>. The result arrives about 5 minutes after that.</span></p>
+      </div>`;
+  } else if (h.down && !lmiEnableSupported(a)) {
+    row = `<div class="act-row">
+        <button type="button" class="btn btn-sm" id="dLmiEnable" aria-disabled="true" aria-describedby="dLmiEnableDesc" data-tip="Needs agent ${LMI_ENABLE_MIN_AGENT} or newer, because older agents ignore the request. Update the agent first, for example with Force update now.">Turn LogMeIn on</button>
+        <p class="act-desc" id="dLmiEnableDesc">Needs agent ${LMI_ENABLE_MIN_AGENT} or newer. Update the agent first.</p>
+      </div>`;
+  } else if (h.down) {
+    row = `<div class="act-row">
+        <button type="button" class="btn btn-sm" id="dLmiEnable" aria-describedby="dLmiEnableDesc" data-tip="Sets the LogMeIn service on this endpoint to start automatically and starts it, once, at its next check-in (up to 24 hours). Asks first.">Turn LogMeIn on</button>
+        <p class="act-desc" id="dLmiEnableDesc">Starts LogMeIn once and sets it to start with Windows, at the next check-in (up to 24 hours).</p>
+      </div>`;
+  }
+  const result = (st.phase === "ready" && (h.down || recentResult)) ? lmiEnableResultHtml(st) : "";
+  if (!row && !result) return "";
+  return `<div class="lmi-action" id="dLmiAction">${row}${result}</div>`;
+}
+
+async function enableLogmein(pcId, hostname) {
+  const name = hostname || pcId;
+  const ok = await askConfirm({
+    title: `Turn LogMeIn on for ${name}?`,
+    message: `At its next check-in, ${name} sets its LogMeIn service to start automatically and starts it. That can take up to 24 hours. Someone at the endpoint can make it sooner: right-click the Watchtower tray icon and choose Check now.`,
+    details: [
+      "It runs once. If LogMeIn is switched off again later, Watchtower does not turn it back on by itself.",
+      "The result shows here and in Activity about 5 minutes after the check-in.",
+      "Until the endpoint picks it up, you can withdraw it with Cancel request.",
+    ],
+    confirmLabel: "Turn on at next check-in", busyLabel: "Requesting", danger: false,
+    failText: "Could not request Turn LogMeIn on.",
+    action: async () => {
+      const idToken = await state.user.getIdToken();
+      const resp = await fetch(`${WORKER_URL}/enable-logmein`, {
+        method: "POST",
+        headers: { "Authorization": `Bearer ${idToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ pcId }),
+      });
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => ({ error: `HTTP ${resp.status}` }));
+        const e = new Error(err.error || `HTTP ${resp.status}`);
+        // 409 agent_too_old: the worker's sentence says what to do.
+        if (resp.status === 409 && err.error) e.userMessage = err.error;
+        throw e;
+      }
+    },
+  });
+  if (!ok) return;
+  toast(`Turn LogMeIn on requested for ${name}. It runs at the next check-in, up to 24 hours away.`);
+  _refocusLmiAction();
+  // Activity entry is written by the worker.
+}
+
+async function cancelEnableLogmein(pcId, hostname, btn) {
+  const name = hostname || pcId;
+  await withBusy(btn, "Cancelling", async () => {
+    try {
+      const idToken = await state.user.getIdToken();
+      const resp = await fetch(`${WORKER_URL}/enable-logmein`, {
+        method: "POST",
+        headers: { "Authorization": `Bearer ${idToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ pcId, cancel: true }),
+      });
+      const body = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(body.error || `HTTP ${resp.status}`);
+      toast(body.wasPending === false
+        ? `Nothing to cancel for ${name}: the endpoint had already picked the request up.`
+        : `Request cancelled. ${name} will not change LogMeIn at its next check-in.`);
+      _refocusLmiAction();
+    } catch (e) {
+      toast(`Could not cancel the request for ${name}. ${failReason(e)}`, true);
+    }
+  });
+}
+
+// The config listener re-renders the drawer after a request or a cancel,
+// which drops focus to the page: put it back on the row's button.
+function _refocusLmiAction() {
+  setTimeout(() => {
+    const ae = document.activeElement;
+    if (ae && ae !== document.body && ae.isConnected) return;
+    const t = document.getElementById("dLmiEnableCancel") || document.getElementById("dLmiEnable") || document.getElementById("closeDrawer");
+    if (t && $("#drawer").classList.contains("open")) t.focus({ preventScroll: true });
+  }, 400);
 }
 
 function backupHealthOf(agent) {
@@ -4906,6 +5264,14 @@ const FLEET_COLUMNS = [
       const when = sp.tested_at ? ` (${fmtAge(sp.tested_at)})` : "";
       return `<span title="Last tested${esc(when)}">${d}/${u} Mbps${lat}</span>`;
     } },
+  // LogMeIn service state in words (v0.14.179), for scanning or sorting
+  // by it. Sorts disabled, stopped, unknown, running, not installed, so
+  // ascending puts the endpoints a technician cannot reach first.
+  { key: "logmein",    priority: 7, label: "LogMeIn",      default: false, sortKey: "lmiState",      thClass: "",             tdClass: "meta",
+    render: (a) => {
+      const h = lmiHealthOf(a);
+      return `<span title="${esc(h.title)}">${esc(h.word)}</span>`;
+    } },
 ];
 
 // The saved column choice is the ticked keys in order (wt.endpointColumns)
@@ -5021,7 +5387,7 @@ const FLEET_COL_TIPS = {
   externalIp: "The public internet address the office connects from, e.g. 203.0.113.7. A change can mean an internet provider failover.",
   os: "The Windows edition and version the endpoint reports, e.g. Windows Server 2019.",
   backup: "Backup software found on the endpoint: Veeam, WSB (Windows Server Backup), Carb (Carbonite) or IBack (iBackup). A failing backup shows in Status.",
-  remote: "Remote access found on the endpoint: LMI (LogMeIn) or iDRAC (Dell's server management card).",
+  remote: "Remote access found on the endpoint: LMI (LogMeIn) or iDRAC (Dell's server management card). The LMI pill shows the LogMeIn service at the last check-in: a pulse when it is running, a crossed-out heart and a faded pill when it is stopped (dashed edge) or disabled (stripes). Hover it for the state in words.",
   security: "Endpoint protection beyond Windows Defender. S1 means SentinelOne, the managed antivirus (EDR), is installed.",
   diskFree: "Free space on the C: drive, in GB and percent. Under 10% or 10 GB free raises a low-capacity alert.",
   serviceTag: "Dell's serial number for the endpoint, used for warranty lookups and support calls. Virtual machines show VM.",
@@ -5034,6 +5400,7 @@ const FLEET_COL_TIPS = {
   uptime: "Time since the endpoint last restarted, e.g. 12d. Very long uptimes often mean updates are waiting for a reboot.",
   vmHost: "For a virtual machine, the physical host it runs on.",
   speed: "Internet speed from the weekly test: download and upload in Mbps, then latency, e.g. 300/20 Mbps and 12ms.",
+  logmein: "The LogMeIn service at the last check-in: Running, Stopped, Disabled, State unknown or Not installed. Running means the service is up, not that LogMeIn Central can reach the endpoint. Sorting puts Disabled and Stopped first.",
 };
 
 function renderEndpointsHead() {
@@ -5241,6 +5608,7 @@ function renderEndpoints() {
         const lb = os && parseCimDate(os.lastBoot);
         return lb ? Date.now() - lb.getTime() : null;
       }
+      case "lmiState":     return LMI_STATE_ORDER[lmiHealthOf(a).state];
       case "status":       {
         // Order by severity: bad -> warn -> muted -> disabled -> ok so an
         // ascending sort surfaces the broken hosts first.
@@ -5458,7 +5826,8 @@ function renderEndpoints() {
     if (r.ibackup && r.ibackup.installed) backupPills.push(`<span class="pill pill-ibackup" title="iBackup (Pro Softnet) cloud backup is installed on this endpoint.">IBack</span>`);
     const backupCell = backupPills.length ? backupPills.join(" ") : `<span class="meta">${NO_VALUE}</span>`;
     const remotePills = [];
-    if (r.logmein && r.logmein.installed) remotePills.push(`<span class="pill pill-lmi" title="LMI: LogMeIn remote access is installed, so a technician can connect to this endpoint.">LMI</span>`);
+    const lmiPill = lmiPillHtml(a);
+    if (lmiPill) remotePills.push(lmiPill);
     if (r.idrac && r.idrac.installed) remotePills.push(`<span class="pill pill-idrac" title="iDRAC: the Dell iDRAC Service Module is installed, linking Windows to the server's built-in management card for remote power and console.">iDRAC</span>`);
     const remoteCell = remotePills.length ? remotePills.join(" ") : `<span class="meta">${NO_VALUE}</span>`;
     // Security pills -- SentinelOne surfaces here so the Endpoints
@@ -5705,8 +6074,18 @@ const FLEET_PROP_FILTERS = {
   },
   logmein: {
     label: "LogMeIn",
-    value: (a) => (a.report && a.report.logmein && a.report.logmein.installed) ? "Installed" : "Not installed",
-    options: ["Installed", "Not installed"],
+    // Multi-bucket like "backup": a stopped endpoint is in both
+    // "Service stopped" and "LogMeIn down", so the down bucket lists
+    // every endpoint a technician probably cannot reach in one pick.
+    value: (a) => {
+      const h = lmiHealthOf(a);
+      const words = { running: "Service running", stopped: "Service stopped", disabled: "Service disabled", unknown: "Service state unknown", none: "Not installed" };
+      const out = [words[h.state]];
+      if (h.down) out.push(LMI_DOWN_BUCKET);
+      if (h.state !== "none") out.push("Installed");
+      return out;
+    },
+    options: ["Installed", "Service running", "Service stopped", "Service disabled", "Service state unknown", LMI_DOWN_BUCKET, "Not installed"],
   },
   sentinelone: {
     label: "SentinelOne",
@@ -5860,7 +6239,7 @@ const FILTER_GROUPS = [
   { key: "na", label: "Needs attention", open: true,
     values: [["crit", "Critical alert"], ["warn", "Warning"], ["bk", "Backup problem"], ["snz", "Alerts snoozed"],
              ["omsa", "Storage warning (OMSA)"], ["blind", "OMSA sees no disks"], ["wu", "Critical Windows updates"],
-             ["reboot", "Reboot pending"], ["disk", "C: drive low"]],
+             ["reboot", "Reboot pending"], ["disk", "C: drive low"], ["lmi", "LogMeIn down"]],
     of: a => {
       const out = [];
       if (a.decommissioned !== true) {
@@ -5879,6 +6258,8 @@ const FILTER_GROUPS = [
       if (wu && wu.rebootRequired === true) out.push("reboot");
       const pct = a.cDriveFreePct, gb = a.cDriveFreeGB;
       if ((pct != null && pct < 10) || (gb != null && gb < 10)) out.push("disk");
+      // LogMeIn installed but its service stopped, disabled or unreadable.
+      if (lmiHealthOf(a).down) out.push("lmi");
       return out;
     } },
   { key: "cl", label: "Client", open: true, dynamic: true, findOver: 8,
@@ -6781,6 +7162,11 @@ function _paintNotifPrefs(snap) {
   // agentUpdatedPrefFromDoc).
   state.webhookAgentUpdated = data.webhookAgentUpdated === true;
   paintAgentUpdatedToggle();
+  // Endpoint event alerts (0.14.181): also off unless exactly true
+  // (matches the worker's prefs read).
+  state.webhookEndpointEvents = data.webhookEndpointEvents === true;
+  state.emailEndpointEvents = data.emailEndpointEvents === true;
+  paintEndpointEventToggles();
 }
 
 // Settings switch "Send a chat message when an agent updates". Disabled
@@ -6822,6 +7208,51 @@ document.getElementById("webhookAgentUpdatedToggle").addEventListener("change", 
   if (status) status.textContent = "";
   paintAgentUpdatedToggle();
 });
+
+// Settings switches "LogMeIn down and unexpected shutdowns" (0.14.181),
+// written the same way as the agent-update switch above: one merged
+// field per click, so the email checkboxes in the same document stay.
+// The chat switch is disabled until a master webhook URL is saved.
+const ENDPOINT_EVENTS_CHAT_HINT = "Posts to the webhook. One message per event, at most three per endpoint at a time.";
+function paintEndpointEventToggles() {
+  const chat = document.getElementById("webhookEndpointEventsToggle");
+  const mail = document.getElementById("emailEndpointEventsToggle");
+  const hint = document.getElementById("webhookEndpointEventsHint");
+  const hasUrl = Boolean(state.globalWebhookUrl);
+  if (chat && chat.dataset.busy !== "1") {
+    chat.checked = state.webhookEndpointEvents === true;
+    chat.disabled = !hasUrl;
+  }
+  if (hint) hint.textContent = hasUrl ? ENDPOINT_EVENTS_CHAT_HINT : `${ENDPOINT_EVENTS_CHAT_HINT} Save a webhook URL first.`;
+  if (mail && mail.dataset.busy !== "1") mail.checked = state.emailEndpointEvents === true;
+}
+for (const [id, key, what] of [
+  ["webhookEndpointEventsToggle", "webhookEndpointEvents", "Chat messages for LogMeIn down and unexpected shutdowns"],
+  ["emailEndpointEventsToggle", "emailEndpointEvents", "Emails for LogMeIn down and unexpected shutdowns"],
+]) {
+  document.getElementById(id).addEventListener("change", async (ev) => {
+    const cb = ev.currentTarget;
+    const on = cb.checked;
+    const status = document.getElementById("endpointEventsStatus");
+    if (status) status.textContent = "Saving";
+    await withBusy(cb, "Saving", async () => {
+      try {
+        await setDoc(doc(db, "settings", "notifications"), {
+          [key]: on,
+          updatedBy: state.profile && state.profile.email || "unknown",
+          updatedAt: new Date().toISOString(),
+        }, { merge: true });
+        state[key] = on;
+        toast(`${what} turned ${on ? "on" : "off"}`);
+      } catch (e) {
+        cb.checked = !on;
+        toast(`Could not change ${what.charAt(0).toLowerCase() + what.slice(1)}. ${failReason(e)}`, true);
+      }
+    });
+    if (status) status.textContent = "";
+    paintEndpointEventToggles();
+  });
+}
 
 document.getElementById("saveNotifPrefs").addEventListener("click", async () => {
   const status = document.getElementById("notifPrefsStatus");
@@ -7516,6 +7947,7 @@ function subscribeSettings() {
       input.value = state.globalWebhookUrl;
     }
     paintAgentUpdatedToggle();
+    paintEndpointEventToggles();
     // If the drawer's open for some host, re-render so the "current master
     // URL" hint reflects whatever just changed.
     if (state.openPcId) renderDrawer(state.openPcId);
@@ -7764,22 +8196,26 @@ async function checkLatestAgentDrift() {
   }
 }
 
+// Agent version compare for the update badge and for actions that need
+// a minimum agent (v0.14.180 lifted it out of updateAvailableFor).
+// Negative when a is older than b, 0 when equal, positive when newer.
+function compareAgentVersions(a, b) {
+  const pa = String(a).replace(/^v/i, "").split(".").map(p => parseInt(p, 10) || 0);
+  const pb = String(b).replace(/^v/i, "").split(".").map(p => parseInt(p, 10) || 0);
+  while (pa.length < 3) pa.push(0);
+  while (pb.length < 3) pb.push(0);
+  for (let i = 0; i < 3; i++) {
+    if (pa[i] !== pb[i]) return pa[i] - pb[i];
+  }
+  return 0;
+}
+
 function updateAvailableFor(agent) {
   // Returns true if the host's agentVersion is strictly older than
   // state.latestAgent.version. Defensive: missing fields = no badge.
   if (!state.latestAgent || !state.latestAgent.version) return false;
   if (!agent.agentVersion) return false;
-  const cmp = (a, b) => {
-    const pa = String(a).replace(/^v/i, "").split(".").map(p => parseInt(p, 10) || 0);
-    const pb = String(b).replace(/^v/i, "").split(".").map(p => parseInt(p, 10) || 0);
-    while (pa.length < 3) pa.push(0);
-    while (pb.length < 3) pb.push(0);
-    for (let i = 0; i < 3; i++) {
-      if (pa[i] !== pb[i]) return pa[i] - pb[i];
-    }
-    return 0;
-  };
-  return cmp(agent.agentVersion, state.latestAgent.version) < 0;
+  return compareAgentVersions(agent.agentVersion, state.latestAgent.version) < 0;
 }
 
 // ============== /activity live subscription ==============
@@ -7801,6 +8237,8 @@ function subscribeActivity() {
     state.activity.sort((x, y) => (toMs(y.ts) || 0) - (toMs(x.ts) || 0));
     renderActivity();
     if (typeof renderFeed === "function") renderFeed();
+    // The open drawer's Activity tab lists this endpoint's fleet rows too.
+    _paintEpActivity();
     _reportsRefresh();
   }, err => {
     srcError("activity", err);
@@ -8090,8 +8528,19 @@ function renderStats() {
   const remoteRows = Array.from(remoteByLabel.entries())
     .map(([label, list]) => ({ label, count: list.length }))
     .sort((a, b) => b.count - a.count);
+  // LogMeIn down (v0.14.179): installed, but the service was stopped,
+  // disabled or unreadable at the last check-in. Its own row after the
+  // install counts (not sorted in with them, since it is a subset of the
+  // LogMeIn row), clickable like its siblings. Shown at zero too, so a
+  // clean fleet reads as zero rather than as a missing row.
+  const lmiDown = active.filter(a => lmiHealthOf(a).down);
+  remoteByLabel.set("LogMeIn down", lmiDown);
+  remoteRows.push({ label: "LogMeIn down", count: lmiDown.length });
   sections.tooling.push(_statCard("Remote access tooling",
-    _statBars(remoteRows, active.length, 4, { statKey: "remote", byLabel: remoteByLabel }), null));
+    _statBars(remoteRows, active.length, 4, { statKey: "remote", byLabel: remoteByLabel }),
+    lmiDown.length
+      ? `<b style="color:#b91c1c;">${lmiDown.length}</b> endpoint${lmiDown.length === 1 ? " has" : "s have"} LogMeIn installed but its service stopped, disabled or unreadable at the last check-in. Click LogMeIn down to list them.`
+      : (remoteByLabel.get("LogMeIn").length ? "Every endpoint with LogMeIn had its service running at the last check-in." : null)));
 
   // ---- Defender real-time status ----
   const defByLabel = _bucketByLabel(active, a => {
@@ -8811,12 +9260,12 @@ function renderActivity() {
   });
 }
 
-function renderActivityRow(e) {
-  // The operator's picks from preview-activity-icons.html (Set B
-  // Unicode base plus seven Set C SVGs), drawn since v0.14.172 with the
-  // Lucide glyph of the same shape, white on the type's colored badge.
-  // Unknown types keep the plain dot.
-  const iconName = ({
+// The operator's picks from preview-activity-icons.html (Set B
+// Unicode base plus seven Set C SVGs), drawn since v0.14.172 with the
+// Lucide glyph of the same shape, white on the type's colored badge.
+// Unknown types keep the plain dot. Shared with the drawer's Activity
+// tab (v0.14.181).
+const ACTIVITY_ICONS = {
     host_first_seen: "sparkle",
     ip_change: "arrow-left-right",
     omsa_warning: "triangle-alert",
@@ -8840,11 +9289,55 @@ function renderActivityRow(e) {
     update_applied: "arrow-big-up",
     force_update_requested: "fast-forward",
     force_update_applied: "check-check",
-  })[e.type];
+    // Turn LogMeIn on (v0.14.180): power for the request, ban for a
+    // withdrawn one, and the LMI pill's own hearts for the outcome.
+    logmein_enable_requested: "power",
+    logmein_enable_cancelled: "ban",
+    logmein_enable_applied: "heart-pulse",
+    logmein_enable_failed: "heart-off",
+    // Endpoint events the worker mirrors into the fleet log (v0.14.181).
+    logmein_down: "heart-off",
+    logmein_up: "heart-pulse",
+    endpoint_unexpected_shutdown: "zap-off",
+    endpoint_crash: "monitor-x",
+};
+
+// The four endpoint-event types the worker copies into /activity. Their
+// row's own ts is when the worker logged them; details.at is when it
+// happened on the endpoint, which is the time to show.
+const ACTIVITY_MIRROR_KINDS = {
+  logmein_down: "lmi_down",
+  logmein_up: "lmi_up",
+  endpoint_unexpected_shutdown: "unexpected_shutdown",
+  endpoint_crash: "crash",
+};
+function activityWhenMs(e) {
+  if (e && ACTIVITY_MIRROR_KINDS[e.type]) {
+    const at = toMs(e.details && e.details.at);
+    if (at !== null) return at;
+  }
+  return toMs(e && e.ts);
+}
+// " · <cause>" for a mirrored endpoint event, left out when the cause
+// only repeats the row's own sentence (boiler matches it).
+function activityCauseNote(e, boiler) {
+  const c = String((e.details && e.details.cause) || "").trim();
+  if (!c || (boiler && boiler.test(c))) return "";
+  return ` &middot; <span class="meta">${esc(c)}</span>`;
+}
+
+function renderActivityRow(e) {
+  const iconName = ACTIVITY_ICONS[e.type];
   const iconLetter = iconName ? icon(iconName, { size: 16 }) : "·";
 
-  const ago = fmtAge(e.ts);
-  const when = tsToStr(e.ts);
+  // Mirrored endpoint events show when they happened; when the worker
+  // only heard about it later (the endpoint was off or offline), the
+  // logged time follows.
+  const whenMs = activityWhenMs(e);
+  const loggedMs = toMs(e.ts);
+  const ago = fmtAge(whenMs);
+  const when = tsToStr(whenMs);
+  const loggedLater = ACTIVITY_MIRROR_KINDS[e.type] && whenMs !== null && loggedMs !== null && loggedMs - whenMs > 5 * 60 * 1000;
   const targetLabel = e.target?.label || e.target?.id || "?";
   const hostLink = (e.target?.type === "host" && e.target?.id)
     ? `<a href="#" data-pcid="${esc(e.target.id)}"><b>${esc(targetLabel)}</b></a>`
@@ -8927,6 +9420,42 @@ function renderActivityRow(e) {
     case "force_update_applied":
       summary = `Force update completed on ${hostLink}${clientLabel}: v${esc(e.details?.version || "?")}`;
       break;
+    case "logmein_enable_requested":
+      summary = `Turn LogMeIn on requested for ${hostLink}${clientLabel}`;
+      break;
+    case "logmein_enable_cancelled":
+      summary = `Turn LogMeIn on request cancelled for ${hostLink}${clientLabel}${e.details?.wasPending === false ? ` &middot; <span class="meta">nothing was waiting</span>` : ""}`;
+      break;
+    case "logmein_enable_applied": {
+      const was = lmiSnapWord(e.details?.before);
+      summary = `LogMeIn turned on at ${hostLink}${clientLabel}${was && was !== "running" ? ` &middot; <span class="meta">was ${esc(was)}</span>` : ""}`;
+      break;
+    }
+    case "logmein_enable_failed":
+      summary = `Turn LogMeIn on failed at ${hostLink}${clientLabel}: ${esc(e.details?.error || "no reason given")}`;
+      break;
+    // Endpoint events (v0.14.181): the endpoint's own words, if they add
+    // something, follow as a muted note.
+    case "logmein_down": {
+      const c = activityCauseNote(e, /^LogMeIn (service )?stopped\.?$/i);
+      summary = `LogMeIn stopped at ${hostLink}${clientLabel}${c}`;
+      break;
+    }
+    case "logmein_up": {
+      const c = activityCauseNote(e, /^LogMeIn (service )?started\.?$/i);
+      summary = `LogMeIn started at ${hostLink}${clientLabel}${c}`;
+      break;
+    }
+    case "endpoint_unexpected_shutdown": {
+      const c = activityCauseNote(e, /not shut down cleanly|without shutting down cleanly/i);
+      summary = `${hostLink}${clientLabel} went down unexpectedly${c}`;
+      break;
+    }
+    case "endpoint_crash": {
+      const m = /stop code (0x[0-9a-f]+)/i.exec(e.details?.cause || "");
+      summary = `${hostLink}${clientLabel} blue-screened${m ? ` <span class="meta">(stop code <code>${esc(m[1])}</code>)</span>` : ""}`;
+      break;
+    }
     default:
       summary = `${esc(e.type)} &middot; ${hostLink}${clientLabel}`;
   }
@@ -8934,13 +9463,14 @@ function renderActivityRow(e) {
   const actor = e.actor?.id
     ? (e.actor.type === "admin" ? `by ${esc(e.actor.id.split("@")[0])}` : `by the agent`)
     : "";
+  const logged = loggedLater ? ` &middot; logged ${esc(tsToStr(loggedMs))}` : "";
 
   return `
     <div class="activity-row">
       <div class="activity-icon t-${esc(e.type)}">${iconLetter}</div>
       <div class="activity-body">
         <div class="activity-summary">${summary}</div>
-        <div class="activity-meta">${esc(when)} &middot; ${esc(ago)}${actor ? ` &middot; ${actor}` : ""}</div>
+        <div class="activity-meta">${esc(when)} &middot; ${esc(ago)}${logged}${actor ? ` &middot; ${actor}` : ""}</div>
       </div>
     </div>
   `;
@@ -10421,12 +10951,13 @@ function openDrawer(pcId) {
   _drawerNotes = [];  // reset before subscribing -- avoids flashing the prev host's notes
   // Each open starts the drawer's own sources from "loading" again, so
   // the previous host's notes never stand in for this one's.
-  for (const n of ["drawerConfig", "drawerNotes"]) {
+  for (const n of ["drawerConfig", "drawerNotes", "drawerEvents"]) {
     if (_sources[n]) clearTimeout(_sources[n].slowTimer);
     delete _sources[n];
   }
   _subscribeDrawerConfig(pcId, true);
   _subscribeDrawerNotes(pcId, true);
+  _subscribeDrawerEvents(pcId);
   renderDrawer(pcId);
 }
 function _rerenderOpenDrawer() { if (state.openPcId) renderDrawer(state.openPcId); }
@@ -10486,7 +11017,8 @@ function closeDrawer() {
   $("#scrim").classList.remove("show");
   if (state.unsub.config) { state.unsub.config(); state.unsub.config = null; }
   if (state.unsub.notes)  { state.unsub.notes();  state.unsub.notes  = null; }
-  for (const n of ["drawerConfig", "drawerNotes"]) {
+  _stopDrawerEvents();
+  for (const n of ["drawerConfig", "drawerNotes", "drawerEvents"]) {
     if (_sources[n]) clearTimeout(_sources[n].slowTimer);
     delete _sources[n];
   }
@@ -11090,7 +11622,7 @@ function buildReportDom(a, logoPngDataUrl) {
 
     ${(veeam || wsb || carbonite || ibackup) ? sectionHdr("Backups") + `
       ${veeam && veeam.installed ? (veeam.products || []).map(p => {
-        const productLine = `<div style="font-size:12px;margin-bottom:4px;"><b>${p.edition === "br" ? "Veeam Backup &amp; Replication" : "Veeam Agent for Windows"}</b> v${esc(p.version || "?")}${p.lastJob && p.lastJob.result ? ` &middot; last job: <b>${esc(p.lastJob.result)}</b>${p.lastJob.endTime ? ` (${esc(p.lastJob.endTime)})` : ""}` : ""}</div>`;
+        const productLine = `<div style="font-size:12px;margin-bottom:4px;"><b>${p.edition === "br" ? "Veeam Backup &amp; Replication" : "Veeam Agent for Windows"}</b> v${esc(p.version || "?")}${p.lastJob && p.lastJob.result ? ` &middot; last job: <b>${esc(p.lastJob.result)}</b>${p.lastJob.endTime ? ` (${esc(tsCellText(p.lastJob.endTime))})` : ""}` : ""}</div>`;
         // Per-job policy table (v0.14.11+). Color-coded policyType cell
         // so the PDF surfaces partial-coverage hosts (File-only) at a
         // glance even alongside hosts with full EntireComputer image
@@ -11224,7 +11756,7 @@ function buildReportDom(a, logoPngDataUrl) {
               ? `<span style="background:#fef3c7;color:#78350f;padding:1px 6px;border-radius:3px;font-size:10.5px;font-weight:700;">WARNING</span>`
               : `<span style="background:#f3f4f6;color:#374151;padding:1px 6px;border-radius:3px;font-size:10.5px;font-weight:700;">UNKNOWN</span>`;
         const whenCell = ibackup.lastBackupAt
-          ? `<code>${esc(String(ibackup.lastBackupAt).replace("T", " ").replace("Z", ""))}</code>`
+          ? `<code>${esc(tsCellText(ibackup.lastBackupAt))}</code>`
           : `<span style="color:#737373;">unknown</span>`;
         return productList + `<div style="font-size:12px;margin-top:2px;margin-bottom:8px;">
           &nbsp;&nbsp;&nbsp;&nbsp;Last backup: ${whenCell}
@@ -11234,7 +11766,7 @@ function buildReportDom(a, logoPngDataUrl) {
     ` : ""}
 
     ${(def || s1) ? sectionHdr("Security") + `
-      ${def ? `<div style="font-size:12px;margin-bottom:4px;"><b>Defender</b> &middot; enabled: ${def.enabled ? "yes" : "no"} &middot; real-time protection: ${def.realtimeOn ? "on" : "off"} &middot; definitions ${esc(def.definitionsVersion || "?")} (${esc(def.definitionsUpdated || "?")}) &middot; last full scan: ${esc(def.lastFullScan || NO_VALUE_TEXT)}</div>` : ""}
+      ${def ? `<div style="font-size:12px;margin-bottom:4px;"><b>Defender</b> &middot; enabled: ${def.enabled ? "yes" : "no"} &middot; real-time protection: ${def.realtimeOn ? "on" : "off"} &middot; definitions ${esc(def.definitionsVersion || "?")} (${esc(tsCellText(def.definitionsUpdated) || "?")}) &middot; last full scan: ${esc(tsCellText(def.lastFullScan) || NO_VALUE_TEXT)}</div>` : ""}
       ${s1 && s1.installed ? `<div style="font-size:12px;margin-bottom:4px;"><b>SentinelOne</b> v${esc(s1.version || "?")} &middot; service ${esc(s1.serviceState || "?")}</div>` : ""}
     ` : ""}
 
@@ -11253,7 +11785,7 @@ function buildReportDom(a, logoPngDataUrl) {
               ? `<b>"${esc(desc)}"</b> <span style="color:#16a34a;">&middot; matches hostname</span>`
               : `<b>"${esc(desc)}"</b> <span style="background:#fef3c7;color:#78350f;padding:1px 6px;border-radius:3px;font-size:11px;font-weight:700;">DIFFERS from hostname "${esc(host)}"</span>`)
           : `<i style="color:#737373;">no description set</i>`;
-        return `<div style="font-size:12px;margin-bottom:4px;"><b>LogMeIn</b> v${esc(lmi.version || "?")} &middot; service ${esc(lmi.serviceState || "?")}</div>
+        return `<div style="font-size:12px;margin-bottom:4px;"><b>LogMeIn</b> v${esc(lmi.version || "?")} &middot; service ${esc(lmiHealthOf(a).word.toLowerCase())} (as of the last check-in)</div>
           <div style="font-size:12px;margin-bottom:6px;color:#475063;">&nbsp;&nbsp;&nbsp;&nbsp;Description: ${descCell}</div>`;
       })() : ""}
       ${idrac && idrac.installed ? `<div style="font-size:12px;margin-bottom:4px;"><b>iDRAC Service Module</b> v${esc(idrac.version || "?")} &middot; service ${esc(idrac.serviceState || "?")}</div>` : ""}
@@ -11320,6 +11852,21 @@ function buildReportDom(a, logoPngDataUrl) {
         ${rebootLine}
         ${topTable}
       `;
+    })()}
+
+    ${(() => {
+      // Activity (v0.14.181): the rows the drawer's Activity tab has
+      // loaded, newest first, capped so the PDF stays a report.
+      const act = _epActExportRows(a);
+      if (!act.length) return "";
+      const shown = act.slice(0, 100);
+      const td = "padding:3px 8px 3px 0;border-bottom:1px solid #eef0f4;vertical-align:top;";
+      return sectionHdr("Activity") + `
+        <table style="width:100%;border-collapse:collapse;margin-bottom:6px;font-size:11.5px;">
+          <tr><th style="text-align:left;${td}color:#666;font-weight:600;white-space:nowrap;">Date and time</th><th style="text-align:left;${td}color:#666;font-weight:600;">What happened</th><th style="text-align:left;${td}color:#666;font-weight:600;">Details</th></tr>
+          ${shown.map(r => `<tr><td style="${td}white-space:nowrap;">${esc(r[0])}</td><td style="${td}">${esc(r[1])}</td><td style="${td}color:#475063;">${esc(r[2])}</td></tr>`).join("")}
+        </table>
+        ${act.length > shown.length ? `<div style="font-size:11px;color:#666;margin-bottom:10px;">Showing the newest ${shown.length} of ${act.length} rows. The CSV and Excel exports have them all.</div>` : ""}`;
     })()}
 
     ${sectionHdr("Inventory")}
@@ -11525,7 +12072,7 @@ function buildHostSections(a) {
       p.edition === "br" ? "Veeam Backup & Replication" : "Veeam Agent for Windows",
       p.version || "",
       (p.lastJob && p.lastJob.result) || "",
-      (p.lastJob && p.lastJob.endTime) || "",
+      dateToIso(p.lastJob && p.lastJob.endTime),
       "", "", "",  // no destination fields for Veeam
     ]));
   }
@@ -11555,7 +12102,7 @@ function buildHostSections(a) {
     (ibackup.products || []).forEach((p, idx) => backupRows.push([
       p.name, p.version || "",
       idx === 0 ? (ibackup.lastBackupResult || "") : "",
-      idx === 0 ? (ibackup.lastBackupAt || "") : "",
+      idx === 0 ? dateToIso(ibackup.lastBackupAt) : "",
       "", "", "",
     ]));
   }
@@ -11662,7 +12209,7 @@ function buildHostSections(a) {
   if (def) secRows.push(["Defender",
     def.enabled ? "enabled" : "disabled",
     def.realtimeOn ? "real-time protection on" : "real-time protection off",
-    `${def.definitionsVersion || "?"} (${def.definitionsUpdated || "?"})`,
+    `${def.definitionsVersion || "?"} (${dateToIso(def.definitionsUpdated) || "?"})`,
   ]);
   if (s1 && s1.installed) secRows.push(["SentinelOne",
     s1.version || "?", s1.serviceState || "?", "",
@@ -11675,7 +12222,7 @@ function buildHostSections(a) {
       headers: ["Field", "Value"],
       rows: [
         ["Version", lmi.version || ""],
-        ["Service", lmi.serviceState || ""],
+        ["Service", lmiHealthOf(a).word],
         ["Guardian service", lmi.guardianServiceState || ""],
         ["Description", lmi.description || ""],
         ["Hostname", a.hostname || ""],
@@ -11721,6 +12268,18 @@ function buildHostSections(a) {
       title: "USB devices",
       headers: ["Name", "Product", "Serial", "First seen"],
       rows: usb.devices.map(d => [d.friendlyName || "", d.product || "", d.serial || "", d.firstSeen || ""]),
+    });
+  }
+
+  // Activity (v0.14.181): what the drawer's Activity tab has loaded for
+  // this endpoint, every row (network changes included, pairs not
+  // merged), newest first.
+  const act = _epActExportRows(a);
+  if (act.length) {
+    sections.push({
+      title: "Activity",
+      headers: ["Date and time", "What happened", "Details", "Area"],
+      rows: act,
     });
   }
 
@@ -11802,7 +12361,7 @@ function buildEndpointRows() {
     "WSB primary drive name", "WSB primary capacity", "WSB primary capacity (bytes)",
     "WSB primary free", "WSB primary free (bytes)", "WSB primary format date",
     "WSB schedule", "WSB sources",
-    "LogMeIn description", "Defender real-time protection",
+    "LogMeIn description", "LogMeIn service", "Defender real-time protection",
     "Endpoint ID",
   ];
   const rows = agents.map(a => {
@@ -11880,6 +12439,7 @@ function buildEndpointRows() {
         ? wsb.sources.map(s => `${s.category}:${s.label}`).join("; ")
         : "",
       (lmi && lmi.installed) ? (lmi.description || "") : "",
+      lmiHealthOf(a).word,
       def ? (def.realtimeOn ? "on" : "off") : "",
       a.id,
     ];
@@ -11956,6 +12516,477 @@ function fmtDurationSec(s) {
   const remHrs = hrs - days * 24;
   return remHrs ? `${days}d ${remHrs}h` : `${days}d`;
 }
+
+// ============== Endpoint Activity tab (v0.14.181) ==============
+// One timeline per endpoint, newest first, merging:
+//   (a) agents/{pcId}/events, stored by the worker from agent 0.14.57+
+//       (Windows power events, the LogMeIn service, lost connections to
+//       Watchtower). Read live, EP_EVENTS_PAGE at a time, while the
+//       drawer is open; "Show older" re-attaches with a bigger limit.
+//   (b) fleet /activity rows already in memory (the newest 200) whose
+//       target is this endpoint: admin actions, IP change, updates,
+//       Turn LogMeIn on.
+// The worker also copies lmi_down / lmi_up / unexpected_shutdown / crash
+// into /activity. Such a row is dropped when the event with the same
+// eventId is loaded, so nothing shows twice; when that event is not
+// loaded (older than the loaded page, or the read failed) the fleet row
+// stands in for it.
+const EP_EVENTS_MIN_AGENT = "0.14.57";
+const EP_EVENTS_PAGE = 50;
+// A restart followed by a boot within this long reads as one line.
+const EP_RESTART_PAIR_MS = 60 * 60 * 1000;
+const _epAct = {
+  pcId: null, gen: 0, limit: EP_EVENTS_PAGE, events: [],
+  more: false, loadingMore: false, skipped: false,
+  // Kept across endpoints for the session, so a tech checking LogMeIn
+  // on several endpoints does not pick the chip again each time.
+  filter: "all", showNet: false,
+};
+const EP_ACT_FILTERS = [
+  { id: "all", label: "All", tip: "Every row: power, LogMeIn, connection and admin." },
+  { id: "power", label: "Power", tip: "Starts, shutdowns, restarts, sleep and wake, blue screens, and shutdowns that were not clean." },
+  { id: "lmi", label: "LogMeIn", tip: "The LogMeIn Windows service stopping, starting or changing how it starts, plus Turn LogMeIn on requests and results." },
+  { id: "conn", label: "Connection", tip: "Times the endpoint could not reach Watchtower and external IP changes. Network connects and disconnects too, when Show network changes is ticked." },
+  { id: "admin", label: "Admin", tip: "Changes made from Watchtower and its own records: settings, agent updates, IP changes, Turn LogMeIn on. Taken from the newest 200 rows of the fleet Activity tab." },
+];
+// Processes that restart Windows on Windows Update's behalf (User32
+// 1074 names the process that asked).
+const EP_WU_PROCESSES = /^(trustedinstaller|mousocoreworker|usoclient|wuauclt|musnotification|musnotificationux|sihclient)\.exe$/i;
+const EP_START_WORDS = { "auto start": "automatic", "automatic": "automatic", "auto": "automatic", "demand start": "manual", "manual": "manual", "demand": "manual", "disabled": "disabled", "boot start": "boot", "system start": "system" };
+const EP_NET_CATEGORY = { public: "Public network", private: "Private network", domain: "Domain network" };
+
+function _epEventsSupported(a) {
+  return !(a && a.agentVersion) || compareAgentVersions(a.agentVersion, EP_EVENTS_MIN_AGENT) >= 0;
+}
+
+function _stopDrawerEvents() {
+  _epAct.gen++;
+  if (state.unsub.events) { state.unsub.events(); state.unsub.events = null; }
+  Object.assign(_epAct, { pcId: null, limit: EP_EVENTS_PAGE, events: [], more: false, loadingMore: false, skipped: false });
+}
+
+// more = keep what is on screen and re-attach with the (already raised)
+// limit; otherwise start this endpoint from scratch.
+function _subscribeDrawerEvents(pcId, more) {
+  if (state.unsub.events) { state.unsub.events(); state.unsub.events = null; }
+  const gen = ++_epAct.gen;
+  if (!more || _epAct.pcId !== pcId) {
+    Object.assign(_epAct, { pcId, limit: EP_EVENTS_PAGE, events: [], more: false });
+  }
+  _epAct.loadingMore = !!more;
+  const a = state.agents.find(x => x.id === pcId);
+  _epAct.skipped = !!a && !_epEventsSupported(a);
+  if (_epAct.skipped) {
+    // Older agents send no events, so there is nothing to read: the tab
+    // shows a note and the fleet rows only.
+    if (_sources.drawerEvents) { clearTimeout(_sources.drawerEvents.slowTimer); delete _sources.drawerEvents; }
+    _epAct.loadingMore = false;
+    return;
+  }
+  srcLoading("drawerEvents", "this endpoint's activity", () => _subscribeDrawerEvents(pcId), _paintEpActivity);
+  state.unsub.events = onSnapshot(
+    query(collection(db, "agents", pcId, "events"), orderBy("ts", "desc"), limit(_epAct.limit)),
+    snap => {
+      // A snapshot for an endpoint the drawer has moved away from.
+      if (gen !== _epAct.gen) return;
+      srcReady("drawerEvents");
+      _epAct.events = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      _epAct.more = snap.docs.length >= _epAct.limit;
+      _epAct.loadingMore = false;
+      _paintEpActivity();
+    },
+    err => {
+      if (gen !== _epAct.gen) return;
+      _epAct.loadingMore = false;
+      _epEventsError(err);
+    }
+  );
+}
+
+// The rules for agents/{pcId}/events ship separately from the
+// dashboard. Until they are deployed every read is refused, which must
+// read as "needs the updated rules", not as an empty list or a
+// connection problem (and without the generic "could not load" toast).
+function _epEventsError(err) {
+  const code = String((err && err.code) || "").replace(/^firestore\//, "");
+  if (code !== "permission-denied") { srcError("drawerEvents", err); return; }
+  console.warn("[watchtower] drawerEvents refused by the database rules:", err);
+  const s = _sources.drawerEvents;
+  if (!s) return;
+  clearTimeout(s.slowTimer);
+  Object.assign(s, { status: "error", error: err, errorAt: new Date(), slow: false, hadData: false });
+  _epAct.events = [];
+  _epAct.more = false;
+  _paintEpActivity();
+}
+
+function _epDur(sec) {
+  if (sec == null || !Number.isFinite(sec) || sec < 0) return "";
+  const n = Math.round(sec);
+  if (n < 60) return `${n} s`;
+  const m = Math.round(n / 60);
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60), rm = m % 60;
+  if (h < 24) return rm ? `${h} h ${rm} min` : `${h} h`;
+  const d = Math.floor(h / 24), rh = h % 24;
+  return rh ? `${d} d ${rh} h` : `${d} d`;
+}
+function _epSameDay(x, y) {
+  return x != null && y != null && new Date(x).toDateString() === new Date(y).toDateString();
+}
+// "2:32 PM", or "Dec 10, 2:32 PM" with withDate.
+function _epClock(ms, withDate) {
+  const d = new Date(ms);
+  return withDate
+    ? d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
+    : d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+}
+function _epFullTime(ms) {
+  return new Date(ms).toLocaleString(undefined, { weekday: "short", year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" });
+}
+function _epDayLabel(ms) {
+  if (ms == null) return "Time unknown";
+  const d = new Date(ms);
+  const today = new Date();
+  if (d.toDateString() === today.toDateString()) return "Today";
+  const y = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return "Yesterday";
+  return d.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric", ...(d.getFullYear() !== today.getFullYear() ? { year: "numeric" } : {}) });
+}
+// Ends a phrase with a period unless it already has closing punctuation.
+function _epSentence(s) {
+  const t = String(s || "").trim();
+  return !t ? "" : /[.!?]$/.test(t) ? t : t + ".";
+}
+
+// One endpoint event (or a stand-in built from a mirrored fleet row) as
+// a timeline item: { key, ms, kind, eventId, isEvent, cats, net, icon,
+// tone, text, extra[], who }. text and extra are plain text.
+function _epEventItem(ev, key) {
+  const d = (ev.detail && typeof ev.detail === "object") ? ev.detail : {};
+  const s = (v) => (typeof v === "string" ? v.trim() : "");
+  const cause = s(ev.cause);
+  const it = { key, ms: toMs(ev.ts), kind: ev.kind, eventId: ev.eventId || null, isEvent: true, cats: [], net: false, icon: "info", tone: "info", text: "", extra: [], who: "", why: "", durationSec: null };
+  switch (ev.kind) {
+    case "boot":
+      Object.assign(it, { cats: ["power"], icon: "power", tone: "ok", text: "Windows started." });
+      break;
+    case "shutdown":
+    case "restart": {
+      const restart = ev.kind === "restart";
+      const verb = restart ? "Restarted" : "Shut down";
+      const user = s(d.user), proc = s(d.process);
+      Object.assign(it, { cats: ["power"], icon: restart ? "rotate-ccw" : "power-off", tone: "plan" });
+      if (EP_WU_PROCESSES.test(proc)) {
+        it.text = `${verb} by Windows Update.`;
+        it.extra.push(`Asked for by ${proc}${user ? ` as ${user}` : ""}`);
+      } else if (user) it.text = `${verb} by ${user}${proc ? ` (${proc})` : ""}.`;
+      else if (proc) it.text = `${verb} by ${proc}.`;
+      else it.text = `${verb}.`;
+      if (s(d.reason)) it.extra.push(`Reason: ${s(d.reason)}`);
+      if (s(d.comment)) it.extra.push(`Comment: ${s(d.comment)}`);
+      break;
+    }
+    case "unexpected_shutdown": {
+      Object.assign(it, { cats: ["power"], icon: "zap-off", tone: "bad" });
+      it.text = (d.powerButton === true || /power button/i.test(cause))
+        ? "Forced off with the power button."
+        : "Went down without a clean shutdown (power loss, forced power-off or a hang).";
+      // ts is when Windows noticed, at the next start; downAt is the
+      // last moment it was still running.
+      const down = toMs(d.downAt);
+      if (down !== null) it.extra.push(`Was last running at ${_epClock(down, !_epSameDay(down, it.ms))}`);
+      const bug = s(d.bugcheckCode);
+      if (bug && !/^0x0+$/i.test(bug)) it.extra.push(`Bug check code ${bug}`);
+      break;
+    }
+    case "crash": {
+      const stop = s(d.stopCode) || ((/stop code (0x[0-9a-f]+)/i.exec(cause) || [])[1] || "");
+      Object.assign(it, { cats: ["power"], icon: "monitor-x", tone: "bad", text: stop ? `Blue screen (stop code ${stop}).` : "Blue screen." });
+      break;
+    }
+    case "sleep":
+      Object.assign(it, { cats: ["power"], icon: "moon", text: "Went to sleep." });
+      break;
+    case "wake":
+      Object.assign(it, { cats: ["power"], icon: "sun", text: "Woke from sleep." });
+      if (s(d.wakeSource)) it.extra.push(`Woken by ${s(d.wakeSource)}`);
+      break;
+    case "net_up":
+    case "net_down":
+      Object.assign(it, { cats: ["conn"], net: true, icon: ev.kind === "net_up" ? "wifi" : "wifi-off", text: ev.kind === "net_up" ? "Connected to a network." : "Disconnected from a network." });
+      if (EP_NET_CATEGORY[s(d.category)]) it.extra.push(EP_NET_CATEGORY[s(d.category)]);
+      break;
+    case "lmi_up":
+      Object.assign(it, { cats: ["lmi"], icon: "heart-pulse", tone: "ok", text: "LogMeIn started." });
+      if (cause && !/^LogMeIn (service )?started\.?$/i.test(cause)) it.extra.push(_epSentence(cause));
+      break;
+    case "lmi_down": {
+      const unexpected = /unexpectedly/i.test(cause);
+      Object.assign(it, { cats: ["lmi"], icon: "heart-off", tone: "bad", text: unexpected ? "LogMeIn stopped unexpectedly." : "LogMeIn stopped." });
+      if (cause && !/^LogMeIn (service )?stopped( unexpectedly)?\.?$/i.test(cause)) it.extra.push(_epSentence(cause));
+      break;
+    }
+    case "lmi_start_type": {
+      const m = /changed:\s*(.+?)\s*->\s*(.+)$/i.exec(cause) || [];
+      const word = (v) => { const t = String(v || "").trim(); return EP_START_WORDS[t.toLowerCase()] || t || "unknown"; };
+      Object.assign(it, { cats: ["lmi"], icon: "settings", text: `LogMeIn start type changed from ${word(d.from || m[1])} to ${word(d.to || m[2])}.` });
+      break;
+    }
+    case "conn_lost": {
+      const why = d.reason === "internet_down" ? "internet down" : d.reason === "worker_down" ? "Watchtower's server did not answer" : "";
+      Object.assign(it, { cats: ["conn"], icon: "cloud-off", tone: "bad", why, text: `Could not reach Watchtower${why ? ` (${why})` : ""}.` });
+      break;
+    }
+    case "conn_back": {
+      const sec = Number(d.durationSec);
+      const dur = _epDur(Number.isFinite(sec) ? sec : null);
+      Object.assign(it, { cats: ["conn"], icon: "cloud", tone: "ok", durationSec: Number.isFinite(sec) ? sec : null, text: dur ? `Reached Watchtower again after ${dur}.` : "Reached Watchtower again." });
+      break;
+    }
+    default:
+      // A kind this dashboard does not know yet: the endpoint's own words.
+      it.text = _epSentence(cause || String(ev.kind || "Event").replace(/_/g, " "));
+  }
+  if (it.cats[0] === "lmi" && d.source === "service watch") it.extra.push("Noticed by Watchtower's once-a-minute service check");
+  return it;
+}
+
+// A fleet /activity row about this endpoint as a timeline item.
+function _epFleetItem(e) {
+  const dd = e.details || {};
+  const mirror = ACTIVITY_MIRROR_KINDS[e.type];
+  if (mirror) {
+    return _epEventItem({ ts: dd.at || e.ts, kind: dd.kind || mirror, cause: dd.cause, eventId: dd.eventId, detail: { source: dd.source } }, "f:" + e.id);
+  }
+  const it = { key: "f:" + e.id, ms: toMs(e.ts), kind: e.type, eventId: null, isEvent: false, cats: ["admin"], net: false, icon: ACTIVITY_ICONS[e.type] || null, fleetType: e.type, text: "", extra: [], who: "" };
+  if (/^logmein_enable_/.test(e.type)) it.cats.push("lmi");
+  if (e.type === "ip_change") it.cats.push("conn");
+  switch (e.type) {
+    case "ip_change":
+      it.text = `External IP address changed from ${dd.previousIp || "unknown"} to ${dd.newIp || "unknown"}.`;
+      break;
+    case "update_applied":
+      it.text = `${dd.direction === "downgrade" ? "Agent downgraded" : "Agent updated"} from ${dd.from || "unknown"} to ${dd.to || "unknown"}${dd.forced ? " (forced)" : ""}.`;
+      break;
+    case "force_update_requested":
+      it.text = `Agent update requested${dd.currentVersion ? ` (was on ${dd.currentVersion})` : ""}.`;
+      break;
+    case "force_update_applied":
+      it.text = `Agent update finished${dd.version ? `: now on ${dd.version}` : ""}.`;
+      break;
+    case "logmein_enable_failed":
+      it.text = _epSentence(`Turn LogMeIn on failed: ${dd.error || "no reason given"}`);
+      break;
+    case "host_reassigned":
+      it.text = `Moved from ${dd.previousClient || "no client"} to ${dd.newClient || "no client"}.`;
+      break;
+    case "alerts_snoozed":
+      it.text = `Alerts snoozed${dd.hours ? ` for ${dd.hours} h` : ""}.`;
+      break;
+    default:
+      it.text = _epSentence(_wallActivityWords(e));
+  }
+  if (dd.reason && typeof dd.reason === "string" && e.type !== "ip_change") it.extra.push(`Reason: ${dd.reason}`);
+  if (e.actor && e.actor.id) it.who = e.actor.type === "admin" ? `By ${String(e.actor.id).split("@")[0]}` : "Reported by the agent";
+  return it;
+}
+
+// Merge pairs that read better as one line (items newest first):
+//   conn_lost + conn_back with the same outage key -> "Could not reach
+//     Watchtower for 14 min (internet down)." at the start time;
+//   restart + the next power event when it is a boot within an hour ->
+//     "Restarted by Windows Update, back after 3 min." at the restart.
+// A pair is merged only when both halves are loaded.
+function _epCollapse(items) {
+  const out = items.slice();
+  const drop = new Set();
+  const byEventId = new Map();
+  items.forEach((it, i) => { if (it.eventId) byEventId.set(it.eventId, i); });
+  items.forEach((it, i) => {
+    if (drop.has(i)) return;
+    if (it.kind === "conn_lost" && /-lost$/.test(it.eventId || "")) {
+      const j = byEventId.get(it.eventId.replace(/-lost$/, "-back"));
+      if (j === undefined || drop.has(j) || items[j].kind !== "conn_back") return;
+      const back = items[j];
+      const sec = back.durationSec != null ? back.durationSec
+        : (back.ms != null && it.ms != null ? (back.ms - it.ms) / 1000 : null);
+      const dur = _epDur(sec);
+      out[i] = {
+        ...it, key: it.key + "+back", kind: "conn_pair", tone: "warn",
+        text: `Could not reach Watchtower${dur ? ` for ${dur}` : ""}${it.why ? ` (${it.why})` : ""}.`,
+        extra: back.ms != null ? [...it.extra, `Back at ${_epClock(back.ms, !_epSameDay(back.ms, it.ms))}`] : it.extra,
+      };
+      drop.add(j);
+    } else if (it.kind === "restart" && it.ms != null) {
+      for (let k = i - 1; k >= 0; k--) {
+        const n = items[k];
+        if (drop.has(k) || !n.isEvent || !n.cats.includes("power")) continue;
+        if (n.kind === "boot" && n.ms != null && n.ms >= it.ms && n.ms - it.ms <= EP_RESTART_PAIR_MS) {
+          out[i] = { ...it, key: it.key + "+boot", kind: "restart_pair", text: `${it.text.replace(/\.$/, "")}, back after ${_epDur((n.ms - it.ms) / 1000)}.` };
+          drop.add(k);
+        }
+        break;
+      }
+    }
+  });
+  return out.filter((_, i) => !drop.has(i));
+}
+
+function _epActItems(a, collapse) {
+  const items = [];
+  const seen = new Set();
+  const evs = _epAct.pcId === a.id ? _epAct.events : [];
+  for (const ev of evs) {
+    items.push(_epEventItem(ev, "e:" + ev.id));
+    if (ev.eventId) seen.add(ev.eventId);
+  }
+  for (const e of state.activity || []) {
+    if (!e || !e.target || e.target.type !== "host" || e.target.id !== a.id) continue;
+    if (ACTIVITY_MIRROR_KINDS[e.type] && e.details && e.details.eventId && seen.has(e.details.eventId)) continue;
+    items.push(_epFleetItem(e));
+  }
+  const key = (it) => (it.ms == null ? -Infinity : it.ms);
+  items.sort((x, y) => (key(y) - key(x)) || 0);
+  return collapse ? _epCollapse(items) : items;
+}
+
+// Rows for the CSV / Excel / PDF exports: [time, sentence, details, area].
+function _epActExportRows(a) {
+  if (!a || _epAct.pcId !== a.id) return [];
+  const label = (c) => (EP_ACT_FILTERS.find(f => f.id === c) || { label: c }).label;
+  return _epActItems(a, false).map(it => [
+    it.ms != null ? tsToStr(it.ms) : "",
+    it.text,
+    [...it.extra, it.who].filter(Boolean).join("; "),
+    it.cats.map(label).join(", "),
+  ]);
+}
+
+function _epRowHtml(it) {
+  const badge = it.fleetType ? `t-${esc(it.fleetType)}` : `t-ev-${esc(it.tone || "info")}`;
+  const glyph = it.icon ? icon(it.icon, { size: 15 }) : "&middot;";
+  const time = it.ms == null
+    ? "Time unknown"
+    : `<time datetime="${esc(new Date(it.ms).toISOString())}" title="${esc(_epFullTime(it.ms))}">${esc(_epClock(it.ms))}</time> &middot; ${esc(fmtAge(it.ms))}`;
+  const extra = it.extra.length ? `<div class="ep-act-extra">${it.extra.map(esc).join(" &middot; ")}</div>` : "";
+  return `<li class="ep-act-row">
+    <span class="activity-icon ${badge}" aria-hidden="true">${glyph}</span>
+    <div class="ep-act-body">
+      <div class="ep-act-text">${esc(it.text)}</div>
+      ${extra}
+      <div class="ep-act-meta">${time}${it.who ? ` &middot; ${esc(it.who)}` : ""}</div>
+    </div>
+  </li>`;
+}
+
+function _epActivityHtml(a) {
+  if (!a) return "";
+  const supported = _epEventsSupported(a);
+  const vs = supported ? srcViewState(["drawerEvents"]) : { kind: "ready" };
+  const src = srcGet("drawerEvents");
+  const denied = supported && vs.kind === "error" && /permission-denied/.test(String((src.error && src.error.code) || ""));
+
+  const all = vs.kind === "loading" ? [] : _epActItems(a, true);
+  const chipRows = all.filter(it => _epAct.filter === "all" || it.cats.includes(_epAct.filter));
+  const hiddenNet = _epAct.showNet ? 0 : chipRows.filter(it => it.net).length;
+  const rows = _epAct.showNet ? chipRows : chipRows.filter(it => !it.net);
+
+  const chips = EP_ACT_FILTERS.map(f => `<button type="button" class="btn btn-sm" data-ep-filter="${f.id}" data-ep-focus="f-${f.id}" aria-pressed="${_epAct.filter === f.id}" data-tip="${esc(f.tip)}">${esc(f.label)}</button>`).join("");
+  const tools = `<div class="ep-act-tools">
+      <div class="ep-act-chips" role="group" aria-label="Show activity for">${chips}</div>
+      <label class="ep-act-net" data-tip="Windows logs every network connect and disconnect. On laptops (Wi-Fi, VPN, docking) that is many a day, so they stay hidden unless this is ticked.">
+        <input type="checkbox" data-ep-shownet data-ep-focus="net"${_epAct.showNet ? " checked" : ""}>
+        <span>Show network changes${hiddenNet ? ` <span class="meta">(${hiddenNet} hidden)</span>` : ""}</span>
+      </label>
+    </div>`;
+
+  const note = supported ? "" : `<p class="ep-act-note">Shutdown, restart and LogMeIn history needs agent ${EP_EVENTS_MIN_AGENT} or newer. This endpoint runs ${esc(a.agentVersion)}. Changes made from Watchtower still show below.</p>`;
+
+  let stateHtml = "";
+  if (vs.kind === "loading") stateHtml = srcLoadingHtml("this endpoint's activity", vs.slow, true);
+  else if (denied) stateHtml = `<div class="src-state src-error src-inline" role="alert">
+      <h3>This list needs the updated database rules</h3>
+      <p>The database refused to read this endpoint's event log. Its rules are deployed separately from the dashboard. Once they are, use Try again. Changes made from Watchtower still show below.</p>
+      <button type="button" class="btn btn-sm" data-src-retry="drawerEvents">Try again</button>
+    </div>`;
+  else if (vs.kind === "error") stateHtml = srcErrorHtml(vs, "this endpoint's activity", true);
+  else if (vs.kind === "stale") stateHtml = srcStaleHtml(vs);
+  if (vs.kind === "loading") return tools + stateHtml;
+
+  let list = "";
+  if (rows.length) {
+    let day = null;
+    for (const it of rows) {
+      const dk = it.ms == null ? "unknown" : new Date(it.ms).toDateString();
+      if (dk !== day) {
+        if (day !== null) list += "</ol>";
+        list += `<h4 class="ep-act-day">${esc(_epDayLabel(it.ms))}</h4><ol>`;
+        day = dk;
+      }
+      list += _epRowHtml(it);
+    }
+    list += "</ol>";
+    list = `<div class="ep-act-list">${list}</div>`;
+  } else if (!all.length) {
+    if (vs.kind !== "error") list = `<div class="ep-act-empty"><p>No activity recorded yet.</p>${supported ? `<p class="meta">Starts, shutdowns, LogMeIn changes and lost connections show up here as the endpoint reports them.</p>` : ""}</div>`;
+  } else if (hiddenNet && hiddenNet === chipRows.length) {
+    list = `<div class="ep-act-empty"><p>Only network changes here. Tick Show network changes to see them.</p></div>`;
+  } else {
+    const f = EP_ACT_FILTERS.find(x => x.id === _epAct.filter) || EP_ACT_FILTERS[0];
+    list = `<div class="ep-act-empty"><p>No ${esc(f.label)} activity in what is loaded.</p>${_epAct.more ? `<p class="meta">Use Show older to look further back.</p>` : ""}</div>`;
+  }
+
+  let foot = "";
+  if (supported && vs.kind !== "error" && (_epAct.more || _epAct.loadingMore)) {
+    foot = `<div class="ep-act-foot"><button type="button" class="btn btn-sm" data-ep-older data-ep-focus="older"${_epAct.loadingMore ? ' aria-disabled="true"' : ""} data-tip="Loads the next ${EP_EVENTS_PAGE} events from this endpoint's log.">${_epAct.loadingMore ? "Loading older events" : "Show older"}</button></div>`;
+  } else if (supported && vs.kind === "ready" && _epAct.events.length) {
+    // tabindex -1: focus lands here when Show older loads the last page
+    // and its button goes away.
+    foot = `<div class="ep-act-foot" tabindex="-1" data-ep-end>Start of this endpoint's log. Events are kept for 90 days.</div>`;
+  }
+  return tools + note + stateHtml + list + foot;
+}
+
+// Repaint just the Activity tab (chip clicks, live snapshots) without
+// re-rendering the whole drawer, keeping focus on the control in use.
+function _paintEpActivity() {
+  const el = document.getElementById("dActivity");
+  if (!el || !state.openPcId) return;
+  const a = state.agents.find(x => x.id === state.openPcId);
+  if (!a) return;
+  const html = _epActivityHtml(a);
+  if (el._html === html) return;
+  const active = document.activeElement;
+  const focusKey = active && el.contains(active) ? active.getAttribute("data-ep-focus") : null;
+  el.innerHTML = html;
+  el._html = html;
+  if (focusKey) {
+    const f = el.querySelector(`[data-ep-focus="${CSS.escape(focusKey)}"]`)
+      || (focusKey === "older" ? el.querySelector("[data-ep-end]") : null);
+    if (f) f.focus({ preventScroll: true });
+  }
+}
+
+document.addEventListener("click", (e) => {
+  const t = e.target.closest && e.target.closest("#dActivity [data-ep-filter], #dActivity [data-ep-older]");
+  if (!t) return;
+  if (t.hasAttribute("data-ep-filter")) {
+    _epAct.filter = t.getAttribute("data-ep-filter");
+    _paintEpActivity();
+    return;
+  }
+  if (t.getAttribute("aria-disabled") === "true" || _epAct.loadingMore || !state.openPcId) return;
+  _epAct.limit += EP_EVENTS_PAGE;
+  _subscribeDrawerEvents(state.openPcId, true);
+  _paintEpActivity();
+});
+document.addEventListener("change", (e) => {
+  const t = e.target;
+  if (!t || !t.matches || !t.matches("#dActivity [data-ep-shownet]")) return;
+  _epAct.showNet = t.checked;
+  _paintEpActivity();
+});
 
 // Render the 30-day connectivity strip from agent.offlinePeriods.
 // Each cell is one day; color reflects total offline duration on that day.
@@ -12990,9 +14021,13 @@ function renderDrawer(pcId) {
         <div class="drawer-tabs" role="tablist">
           <button class="drawer-tab ${defaultTab === 'overview' ? 'active' : ''}" data-drawer-tab-id="overview" data-tip="Everything the agent reports about this endpoint: system, network, storage, backups and security.">Overview</button>
           <button class="drawer-tab ${defaultTab === 'events' ? 'active' : ''}" data-drawer-tab-id="events" data-tip="Alerts on this endpoint, with comments and snooze. The number counts alerts firing and not snoozed.">Events${activeCount ? ` <span class="drawer-tab-count">${activeCount}</span>` : ""}</button>
+          <button class="drawer-tab ${defaultTab === 'activity' ? 'active' : ''}" data-drawer-tab-id="activity" data-tip="What happened on this endpoint, newest first: starts, shutdowns, restarts, crashes, LogMeIn stopping and starting, lost connections, and changes made from Watchtower.">Activity</button>
         </div>
         <div data-drawer-tab="events" class="drawer-tab-pane ${defaultTab === 'events' ? 'active' : ''}">
           ${renderEndpointEventsTab(pcId, a, _drawerNotes, cfg)}
+        </div>
+        <div data-drawer-tab="activity" class="drawer-tab-pane ${defaultTab === 'activity' ? 'active' : ''}">
+          <div id="dActivity" class="ep-act">${_epActivityHtml(a)}</div>
         </div>
         <div data-drawer-tab="overview" class="drawer-tab-pane ${defaultTab === 'overview' ? 'active' : ''}">`;
     })()}
@@ -13180,13 +14215,24 @@ function renderDrawer(pcId) {
             ? `<span${sourceAttr}>${esc(desc)}</span> <span class="badge ok" style="margin-left:6px;">Matches hostname</span>`
             : `<span${sourceAttr}>${esc(desc)}</span> <span class="badge warn" style="margin-left:6px;" title="The LogMeIn description and the Windows hostname don't match. This is often on purpose (a friendly label like 'Reception PC'), but worth confirming.">Differs from hostname</span>`)
         : `<span class="meta" title="Agent scanned ${lmi.descriptionSource ? 'the registry up to' : '5 explicit registry candidates plus a recursive tree-walk of HKLM\\SOFTWARE\\LogMeIn and the WOW6432Node mirror, plus walked all subkeys for any value name containing &quot;Description&quot;'}. None had a value. The description is not set locally, is stored in a registry path not seen yet, or is kept only in LogMeIn's cloud. Run the diagnostic PowerShell on the endpoint to list the actual registry layout.">No description found in the LogMeIn registry</span>`;
+      // Service row (v0.14.179): the lmiHealthOf() state as a badge with
+      // the heart icon, so the drawer reads the same as the table pill.
+      const lh = lmiHealthOf(a);
+      const svcBadge = lh.state === "none"
+        ? `<span class="meta">${NO_VALUE}</span>`
+        : `<span class="badge ${lh.kind}" title="${esc(lh.title)}">${lh.icon ? icon(lh.icon, { size: 14 }) : ""}${esc(lh.word)}</span>`;
       return `<div class="section"><h3>LogMeIn</h3>${kv([
-        ["Installed", "yes"],
+        ["Installed", lmi.installed ? "yes" : "no"],
         ["Version", esc(lmi.version)],
-        ["Service", esc(lmi.serviceState)],
+        ["Service", svcBadge],
+        // Starts (v0.14.180): the service's start type, from agent
+        // 0.14.56+. Left out when the agent did not report it.
+        LMI_START_WORDS[lmi.startType] ? ["Starts", esc(LMI_START_WORDS[lmi.startType])] : null,
         ["Guardian svc", esc(lmi.guardianServiceState)],
         ["Description", descRow],
-      ])}</div>`;
+      ])}
+      ${lmiEnableBlockHtml(a)}
+      </div>`;
     })() : ""}
 
     ${(() => {
@@ -13235,8 +14281,11 @@ function renderDrawer(pcId) {
       ["Enabled", def.enabled ? "yes" : "no"],
       ["Realtime", def.realtimeOn ? "on" : "off"],
       ["Definitions", esc(def.definitionsVersion)],
-      ["Definitions updated", esc(def.definitionsUpdated)],
-      ["Last full scan", esc(def.lastFullScan)],
+      // Dates arrive as Firestore Timestamps (the worker stores the
+      // agent's ISO strings as timestamps); v0.14.181 stops printing
+      // them raw as "[object Object]".
+      ["Definitions updated", tsCellHtml(def.definitionsUpdated)],
+      ["Last full scan", tsCellHtml(def.lastFullScan)],
       ["Engine", esc(def.engineVersion)],
     ])}</div>` : ""}
 
@@ -13372,8 +14421,13 @@ function renderDrawer(pcId) {
     });
   }
   const _noteAddOpen = _sameHost && !!document.querySelector("#dBody details.note-add[open]");
+  // Keep keyboard focus on an Activity tab control (chip, checkbox, Show
+  // older) across a live re-render.
+  const _epFocus = _sameHost && document.activeElement && document.activeElement.closest && document.activeElement.closest("#dActivity")
+    ? document.activeElement.getAttribute("data-ep-focus") : null;
   $("#dBody").innerHTML = _drawerHtml;
   $("#dBody").dataset.pcId = pcId;
+  if (_epFocus) { const f = document.querySelector(`#dActivity [data-ep-focus="${CSS.escape(_epFocus)}"]`); if (f) f.focus({ preventScroll: true }); }
   for (const [id, v] of _drafts) {
     const el = document.getElementById(id);
     if (el && (el.tagName === "SELECT" || !el.value)) el.value = v;
@@ -13459,6 +14513,15 @@ function renderDrawer(pcId) {
   });
   const resendIntakeBtn = $("#dResendIntake");
   if (resendIntakeBtn) resendIntakeBtn.addEventListener("click", () => resendIntakeEmail(pcId, a.hostname));
+  // Turn LogMeIn on (v0.14.180). aria-disabled like Force update, so the
+  // button keeps focus and its tooltip when it cannot be used.
+  const lmiEnableBtn = document.getElementById("dLmiEnable");
+  if (lmiEnableBtn) lmiEnableBtn.addEventListener("click", () => {
+    if (lmiEnableBtn.getAttribute("aria-disabled") === "true") return;
+    enableLogmein(pcId, a.hostname);
+  });
+  const lmiCancelBtn = document.getElementById("dLmiEnableCancel");
+  if (lmiCancelBtn) lmiCancelBtn.addEventListener("click", () => cancelEnableLogmein(pcId, a.hostname, lmiCancelBtn));
 
   // Notes / Events tab handlers. Per-event cards each have their own
   // submit button (data-event-add-submit) + Clear-snooze button
@@ -14239,7 +15302,7 @@ function renderIBackup(ib) {
         ? `<span class="badge warn">Warning</span>`
         : `<span class="badge muted" title="IBackup didn't write a recognizable result value to any of the registry locations Watchtower checks (HKLM and HKEY_USERS). Open the IBackup app on the endpoint to see live status.">Unknown</span>`;
   const whenCell = ib.lastBackupAt
-    ? `<code>${esc(String(ib.lastBackupAt).replace("T", " ").replace("Z", ""))}</code>`
+    ? `<code>${esc(tsCellText(ib.lastBackupAt))}</code>`
     : `<span class="badge muted" title="IBackup didn't write a recognizable last-backup time to any of the registry locations Watchtower checks (HKLM and HKEY_USERS).">Unknown</span>`;
 
   const statusKv = (haveResult || haveWhen) ? `<div class="kv" style="margin-top:10px;">
@@ -15562,7 +16625,8 @@ function _wallSpan(ms) {
 // The problem behind one endpoint's alert, in a few plain words, using
 // the same tests computeEndpointAlerts() applies to put it in the alert
 // list. rank orders the Needs attention list: 0 Dead, 1 critical,
-// 2 backup, 3 Stale, 4 warning, 5 Old report (set in wallModel).
+// 2 backup, 3 Stale, 4 warning, 5 Old report, 6 LogMeIn down (both
+// set in wallModel).
 function _wallProblem(a, st, kind) {
   const wsbMuted = a.monitorWsb === false, omsaMuted = a.monitorOmsa === false, diskMuted = a.monitorDisk === false;
   const bh = wsbMuted ? null : backupHealthOf(a);
@@ -15633,6 +16697,13 @@ function wallModel() {
       // checks in but whose checks stopped returning new data.
       const old = computeEndpointHealth(a).issues.find(i => i.label === "Old report");
       if (old) p = { rank: 5, word: "Old report", problem: "Old report", since: toMs(a.reportCollectedAt), kind: "warn" };
+      // LogMeIn down (v0.14.179): same shape as Old report, ranked after
+      // it. Only when nothing worse already lists this endpoint, since the
+      // list keeps one row per endpoint.
+      if (!p) {
+        const lh = lmiHealthOf(a);
+        if (lh.down) p = { rank: 6, word: "LogMeIn down", problem: lh.state === "unknown" ? "LogMeIn state unknown" : `LogMeIn ${lh.state}`, since: null, kind: "warn" };
+      }
     }
     if (!p) continue;
     const row = { ...p, id: a.id, host: a.hostname || a.id, client: a.client || "Unassigned" };
@@ -15697,6 +16768,14 @@ const WALL_ACTIVITY_WORDS = {
   update_applied: "Agent updated",
   force_update_requested: "Agent update requested",
   force_update_applied: "Agent update finished",
+  logmein_enable_requested: "Turn LogMeIn on requested",
+  logmein_enable_cancelled: "Turn LogMeIn on cancelled",
+  logmein_enable_applied: "LogMeIn turned on",
+  logmein_enable_failed: "Turn LogMeIn on failed",
+  logmein_down: "LogMeIn stopped",
+  logmein_up: "LogMeIn started",
+  endpoint_unexpected_shutdown: "Went down unexpectedly",
+  endpoint_crash: "Blue screen",
 };
 function _wallActivityWords(e) {
   if (e.type === "update_applied" && e.details?.direction === "downgrade") return "Agent downgraded";
@@ -15903,7 +16982,7 @@ function wallRender() {
   } else {
     const today = new Date().toDateString();
     const actHtml = (e) => {
-      const ms = toMs(e.ts);
+      const ms = activityWhenMs(e);
       const when = ms === null ? NO_VALUE_TEXT
         : new Date(ms).toDateString() === today ? _wallTime(ms)
         : new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });

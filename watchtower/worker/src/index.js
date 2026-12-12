@@ -88,6 +88,12 @@ export default {
       return handleCheckin(request, env, ctx);
     }
 
+    // POST /events -- endpoint event log from the agent (0.14.57+).
+    // Install-token auth like /checkin; no CORS.
+    if (url.pathname === '/events' && request.method === 'POST') {
+      return handleEvents(request, env, ctx);
+    }
+
     if (url.pathname === '/validate' && request.method === 'GET') {
       return handleValidate(request, env, ctx);
     }
@@ -134,6 +140,14 @@ export default {
     // the flag self-clears once the new version is reported.
     if (url.pathname === '/force-update' && request.method === 'POST') {
       return withCors(await handleForceUpdate(request, env, ctx), env, request);
+    }
+
+    // POST /enable-logmein -- admin asks one endpoint to set its LogMeIn
+    // service to automatic start and start it at the next check-in.
+    // One-shot: delivered once, then cleared. { pcId, cancel: true }
+    // withdraws a request that has not been delivered yet.
+    if (url.pathname === '/enable-logmein' && request.method === 'POST') {
+      return withCors(await handleEnableLogmein(request, env, ctx), env, request);
     }
 
     // POST /resend-intake -- re-fire the host-onboarded intake email for
@@ -788,6 +802,737 @@ async function handleForceUpdate(request, env, ctx) {
 }
 
 // ═════════════════════════════════════════════════════════════════════
+// POST /enable-logmein — "Turn LogMeIn on" for one endpoint
+// ═════════════════════════════════════════════════════════════════════
+//
+// The admin clicks Turn LogMeIn on for an endpoint whose LogMeIn service
+// is stopped or disabled. This writes a one-shot boolean to
+// /agents/{pcId}/config/current:
+//   enableLogmein: true, enableLogmeinRequestedAt, enableLogmeinRequestedBy
+// At the next check-in handleCheckin clears the flag first and only then
+// sends `enableLogmein: true` in the response config, so the agent sees
+// it exactly once (see claimLogmeinEnable). The agent (LocalSystem) runs
+// sc.exe with fixed service names; nothing else travels with the flag.
+//
+// Agents older than LOGMEIN_ENABLE_MIN_AGENT_VERSION ignore the flag, so
+// the request is refused with 409 rather than left pending forever.
+//
+// Body: { pcId }                -> queue the request
+//       { pcId, cancel: true }  -> withdraw a pending request
+// Auth: Bearer Firebase ID token, verified + @umbrellaautomation.com.
+async function handleEnableLogmein(request, env, ctx) {
+  const authHeader = request.headers.get('Authorization') || '';
+  const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
+  if (!idToken) return jsonResponse({ error: 'Missing sign-in token' }, 401);
+  let claims;
+  try {
+    claims = await verifyFirebaseIdToken(idToken);
+  } catch (e) {
+    return jsonResponse({ error: 'Invalid or expired sign-in token' }, 401);
+  }
+  const email = (claims.email || '').toLowerCase();
+  if (!claims.email_verified || !email.endsWith('@umbrellaautomation.com')) {
+    return jsonResponse({ error: 'Not authorized — domain mismatch' }, 403);
+  }
+
+  let body;
+  try {
+    body = await request.json();
+  } catch (e) {
+    return jsonResponse({ error: 'Body must be JSON' }, 400);
+  }
+  const { pcId } = body || {};
+  const cancel = body?.cancel === true;
+  if (!pcId || typeof pcId !== 'string') {
+    return jsonResponse({ error: 'pcId required' }, 400);
+  }
+
+  const accessToken = await getServiceAccountToken(env);
+  const agentDoc = await firestoreGetDoc(env, accessToken, `agents/${pcId}`);
+  if (!agentDoc || !agentDoc.fields) {
+    return jsonResponse({ error: 'Agent not found' }, 404);
+  }
+  const resolvedHost = agentDoc.fields.hostname?.stringValue || pcId;
+  const resolvedClient = agentDoc.fields.client?.stringValue || 'unknown';
+  const currentVersion = agentDoc.fields.agentVersion?.stringValue || 'unknown';
+  const nowIso = new Date().toISOString();
+
+  if (cancel) {
+    const configDoc = await firestoreGetDoc(env, accessToken, `agents/${pcId}/config/current`);
+    const wasPending = readConfig(configDoc).enableLogmein === true;
+    await firestoreSetDoc(env, accessToken, `agents/${pcId}/config/current`, {
+      enableLogmein: false,
+      enableLogmeinCancelledAt: nowIso,
+      enableLogmeinCancelledBy: email,
+      updatedAt: nowIso,
+      updatedBy: email,
+    }, /* partial */ true);
+    ctx.waitUntil(logActivity(env, accessToken, {
+      type: 'logmein_enable_cancelled',
+      actor: { type: 'admin', id: email },
+      target: { type: 'host', id: pcId, label: resolvedHost },
+      client: resolvedClient,
+      details: { wasPending, when: nowIso },
+    }));
+    return jsonResponse({ ok: true, pcId, cancelled: true, wasPending }, 200);
+  }
+
+  if (!agentSupportsLogmeinEnable(currentVersion)) {
+    return jsonResponse({
+      error: `This endpoint runs agent ${currentVersion}. Turn LogMeIn on needs agent ${LOGMEIN_ENABLE_MIN_AGENT_VERSION} or newer. Update the agent first.`,
+      code: 'agent_too_old',
+      currentVersion,
+      minVersion: LOGMEIN_ENABLE_MIN_AGENT_VERSION,
+    }, 409);
+  }
+
+  await firestoreSetDoc(env, accessToken, `agents/${pcId}/config/current`, {
+    enableLogmein: true,
+    enableLogmeinRequestedAt: nowIso,
+    enableLogmeinRequestedBy: email,
+    updatedAt: nowIso,
+    updatedBy: email,
+  }, /* partial */ true);
+
+  ctx.waitUntil(logActivity(env, accessToken, {
+    type: 'logmein_enable_requested',
+    actor: { type: 'admin', id: email },
+    target: { type: 'host', id: pcId, label: resolvedHost },
+    client: resolvedClient,
+    details: { currentVersion, when: nowIso },
+  }));
+
+  return jsonResponse({ ok: true, pcId, currentVersion, requestedAt: nowIso }, 200);
+}
+
+// First agent version whose checkin.py acts on config.enableLogmein.
+const LOGMEIN_ENABLE_MIN_AGENT_VERSION = '0.14.56';
+
+// True only for a dotted-number version >= the minimum. 'unknown', empty
+// and non-numeric versions (e.g. '0.15.0-beta') read as unsupported, so
+// a request is never queued for an agent that might ignore it.
+function agentSupportsLogmeinEnable(version) {
+  const cmp = compareAgentVersions(version, LOGMEIN_ENABLE_MIN_AGENT_VERSION);
+  return cmp === 0 || cmp === 1;
+}
+
+// Read a time field written by firestoreSetDoc. ISO strings are stored as
+// timestampValue by jsToFsValue, so reading .stringValue alone returns
+// undefined; accept either.
+function fsTimeString(field) {
+  if (!field || typeof field !== 'object') return null;
+  return field.timestampValue || field.stringValue || null;
+}
+
+// Same instant? Firestore hands timestamps back in its own RFC 3339 form
+// (fractional digits may differ from what was written), so compare the
+// parsed milliseconds, falling back to plain string equality.
+function sameInstant(a, b) {
+  if (!a || !b) return false;
+  const ma = Date.parse(a);
+  const mb = Date.parse(b);
+  if (Number.isFinite(ma) && Number.isFinite(mb)) return ma === mb;
+  return String(a) === String(b);
+}
+
+function _capStr(v, max) {
+  if (v === null || v === undefined) return null;
+  const s = String(v).replace(/\s+/g, ' ').trim();
+  if (!s) return null;
+  return s.length > max ? s.slice(0, max) : s;
+}
+
+// Validate + trim the agent's logmeinEnable report. Returns null when it
+// is missing or has no usable `at` (needed to tell one run from the next).
+// Shape out: { at, ok, before, after, steps, error } where before / after
+// are { state, startType } or null.
+function sanitizeLogmeinEnableResult(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const atRaw = _capStr(raw.at, 40);
+  if (!atRaw) return null;
+  const atMs = Date.parse(atRaw);
+  if (!Number.isFinite(atMs)) return null;
+  const snap = (s) => {
+    if (!s || typeof s !== 'object' || Array.isArray(s)) return null;
+    return { state: _capStr(s.state, 24), startType: _capStr(s.startType, 16) };
+  };
+  const steps = Array.isArray(raw.steps)
+    ? raw.steps.slice(0, 20).map((x) => _capStr(x, 200)).filter(Boolean)
+    : [];
+  return {
+    at: new Date(atMs).toISOString(),
+    ok: raw.ok === true,
+    before: snap(raw.before),
+    after: snap(raw.after),
+    steps,
+    error: _capStr(raw.error, 500),
+  };
+}
+
+// handleCheckin step: deliver a pending Turn LogMeIn on request at most
+// once. Clears the flag FIRST; only a successful clear lets the caller
+// put enableLogmein:true in the response. Too-old agent: neither
+// deliver nor clear (the flag waits for an agent that understands it).
+// Returns true when the caller should deliver. Never throws.
+async function claimLogmeinEnable(env, accessToken, pcId, config, agentVersion, nowIso) {
+  if (!config || config.enableLogmein !== true) return false;
+  if (!agentSupportsLogmeinEnable(agentVersion)) return false;
+  try {
+    await firestoreSetDoc(env, accessToken, `agents/${pcId}/config/current`, {
+      enableLogmein: false,
+      enableLogmeinDeliveredAt: nowIso,
+    }, /* partial */ true);
+    return true;
+  } catch (e) {
+    console.error('enableLogmein clear failed; not delivering this time (non-fatal):', e);
+    return false;
+  }
+}
+
+// handleCheckin step: store + log the agent's Turn LogMeIn on outcome
+// once per run (keyed by `at`). Writes agents/{pcId}.logmeinEnableResult.
+// Returns true when a new result was recorded. Never throws.
+async function recordLogmeinEnableResult(env, accessToken, ctx, opts) {
+  const { pcId, hostname, client, existing, raw, nowIso } = opts;
+  try {
+    const res = sanitizeLogmeinEnableResult(raw);
+    if (!res) return false;
+    const prevAt = fsTimeString(existing?.fields?.logmeinEnableResult?.mapValue?.fields?.at);
+    if (sameInstant(prevAt, res.at)) return false;
+    await firestoreSetDoc(env, accessToken, `agents/${pcId}`, {
+      logmeinEnableResult: { ...res, receivedAt: nowIso },
+    }, /* partial */ true);
+    ctx.waitUntil(logActivity(env, accessToken, {
+      type: res.ok ? 'logmein_enable_applied' : 'logmein_enable_failed',
+      actor: { type: 'agent', id: pcId },
+      target: { type: 'host', id: pcId, label: hostname },
+      client,
+      details: {
+        at: res.at,
+        before: res.before,
+        after: res.after,
+        error: res.error,
+        steps: res.steps,
+      },
+    }));
+    return true;
+  } catch (e) {
+    console.error('logmeinEnable result store failed (non-fatal):', e);
+    return false;
+  }
+}
+
+// ═════════════════════════════════════════════════════════════════════
+// Endpoint event log (worker 0.4.0, agent 0.14.57+)
+// ═════════════════════════════════════════════════════════════════════
+//
+// The agent reads power, network and LogMeIn service events from the
+// Windows event log (plus its own "could not reach Watchtower" periods)
+// and sends them to POST /events, or as top-level `events` on /checkin.
+// Both go through processEndpointEvents():
+//   - sanitize (kind allow-list, time window, capped strings, <= 200)
+//   - store agents/{pcId}/events/{docId}, created only if absent, so a
+//     resend never duplicates and never re-alerts
+//   - mirror lmi_down / lmi_up / unexpected_shutdown / crash into the
+//     fleet /activity log (one batched write)
+//   - optional alerts (settings/notifications.webhookEndpointEvents /
+//     emailEndpointEvents, both default OFF)
+//   - retention: delete up to 20 of this endpoint's events older than 90 d
+// The response lists which ids the agent may drop from its queue.
+
+const ENDPOINT_EVENT_KINDS = new Set([
+  'shutdown', 'restart', 'unexpected_shutdown', 'crash', 'boot',
+  'sleep', 'wake', 'net_up', 'net_down',
+  'lmi_up', 'lmi_down', 'lmi_start_type',
+  'conn_lost', 'conn_back',
+]);
+const ENDPOINT_EVENTS_MAX_PER_REQUEST = 200;
+const ENDPOINT_EVENT_FUTURE_SKEW_MS = 5 * 60 * 1000;
+const ENDPOINT_EVENT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+const ENDPOINT_EVENT_ALERT_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+const ENDPOINT_EVENT_ALERTS_PER_REQUEST = 3;
+const ENDPOINT_EVENT_LMI_SUPPRESS_MS = 2 * 60 * 1000;
+const ENDPOINT_EVENT_RETENTION_DAYS = 90;
+const ENDPOINT_EVENT_RETENTION_DELETES = 20;
+
+// Fleet activity mirror: event kind -> activity type. Everything else
+// stays in the endpoint's own log so routine restarts don't flood it.
+const ENDPOINT_EVENT_ACTIVITY = {
+  lmi_down: 'logmein_down',
+  lmi_up: 'logmein_up',
+  unexpected_shutdown: 'endpoint_unexpected_shutdown',
+  crash: 'endpoint_crash',
+};
+// Alertable kinds -> webhook event name.
+const ENDPOINT_EVENT_WEBHOOK = {
+  lmi_down: 'logmein_down',
+  unexpected_shutdown: 'endpoint_unexpected_shutdown',
+  crash: 'endpoint_crash',
+};
+const ENDPOINT_EVENT_PLANNED_OFF = new Set(['shutdown', 'restart', 'unexpected_shutdown']);
+
+// Event id from the agent -> Firestore doc id. Agent ids are already
+// [a-z0-9-]; anything else becomes "_". Null when nothing usable is left.
+function endpointEventDocId(id) {
+  if (typeof id !== 'string') return null;
+  let s = id.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 140);
+  if (!s || /^_+$/.test(s)) return null;
+  if (/^__.*__$/.test(s)) s = `e${s}`;
+  return s;
+}
+
+function _eventStr(v, max) {
+  const s = _capStr(v, max);
+  return s === null ? null : s.replace(/[<>]/g, '');
+}
+
+// One raw event -> { ok: true, ev } or { ok: false, id, reason }.
+// ev = { id, docId, at (ISO), kind, cause, detail } with detail a flat
+// map of capped strings / finite numbers / booleans (<= 12 keys).
+function sanitizeEndpointEvent(raw, nowMs) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, id: null, reason: 'not an object' };
+  const id = typeof raw.id === 'string' ? raw.id.slice(0, 200) : null;
+  const docId = endpointEventDocId(id);
+  if (!docId) return { ok: false, id, reason: 'bad id' };
+  const kind = typeof raw.kind === 'string' ? raw.kind : '';
+  if (!ENDPOINT_EVENT_KINDS.has(kind)) return { ok: false, id, reason: 'unknown kind' };
+  const atMs = typeof raw.at === 'string' ? Date.parse(raw.at) : NaN;
+  if (!Number.isFinite(atMs)) return { ok: false, id, reason: 'bad time' };
+  if (atMs > nowMs + ENDPOINT_EVENT_FUTURE_SKEW_MS) return { ok: false, id, reason: 'in the future' };
+  if (atMs < nowMs - ENDPOINT_EVENT_MAX_AGE_MS) return { ok: false, id, reason: 'too old' };
+  const detail = {};
+  if (raw.detail && typeof raw.detail === 'object' && !Array.isArray(raw.detail)) {
+    for (const [k0, v] of Object.entries(raw.detail)) {
+      if (Object.keys(detail).length >= 12) break;
+      const k = String(k0).replace(/[^A-Za-z0-9_]/g, '').slice(0, 40);
+      if (!k) continue;
+      if (typeof v === 'boolean') detail[k] = v;
+      else if (typeof v === 'number' && Number.isFinite(v)) detail[k] = v;
+      else if (typeof v === 'string') {
+        const s = _eventStr(v, 200);
+        if (s !== null) detail[k] = s;
+      }
+    }
+  }
+  return {
+    ok: true,
+    ev: {
+      id,
+      docId,
+      at: new Date(atMs).toISOString(),
+      kind,
+      cause: _eventStr(raw.cause, 200),
+      detail,
+    },
+  };
+}
+
+// Firestore fields for an event doc. Built by hand (not jsToFsValue) so
+// detail strings that look like dates stay strings: the dashboard gets
+// one type per field.
+function endpointEventFields(ev, { hostname, client, nowIso }) {
+  const detailFields = {};
+  for (const [k, v] of Object.entries(ev.detail || {})) {
+    if (typeof v === 'boolean') detailFields[k] = { booleanValue: v };
+    else if (typeof v === 'number') detailFields[k] = Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
+    else detailFields[k] = { stringValue: String(v) };
+  }
+  const str = (v) => (v === null || v === undefined ? { nullValue: null } : { stringValue: String(v) });
+  return {
+    ts: { timestampValue: ev.at },
+    kind: { stringValue: ev.kind },
+    cause: str(ev.cause),
+    detail: { mapValue: { fields: detailFields } },
+    eventId: { stringValue: ev.id },
+    receivedAt: { timestampValue: nowIso },
+    hostname: str(hostname),
+    client: str(client),
+  };
+}
+
+// Pure alert decision for one request.
+//   input: { created: [ev], batch: [ev], storedNearby: [{kind, at}],
+//            prefs: { webhookEndpointEvents, emailEndpointEvents },
+//            config, webhookUrl, retired, snoozed, emailReady, nowMs }
+//   returns { alerts: [ev] (<= 3), moreCount, email, webhook }
+// Kinds: lmi_down (unless a shutdown / restart / unexpected_shutdown is
+// within 2 minutes of it, in this batch or already stored),
+// unexpected_shutdown, crash. Never for events older than 6 hours.
+function decideEndpointEventAlerts(input) {
+  const i = input || {};
+  const cfg = i.config || {};
+  const prefs = i.prefs || {};
+  const none = { alerts: [], moreCount: 0, email: false, webhook: false };
+  if (cfg.enabled === false || i.retired || i.snoozed) return none;
+  const email = prefs.emailEndpointEvents === true && cfg.emailEnabled !== false && i.emailReady === true;
+  const webhook = prefs.webhookEndpointEvents === true && cfg.webhookEnabled !== false && Boolean(i.webhookUrl);
+  if (!email && !webhook) return none;
+  const nowMs = Number.isFinite(i.nowMs) ? i.nowMs : Date.now();
+  const offTimes = [...(i.batch || []), ...(i.storedNearby || [])]
+    .filter((e) => e && ENDPOINT_EVENT_PLANNED_OFF.has(e.kind))
+    .map((e) => Date.parse(e.at))
+    .filter(Number.isFinite);
+  const wanted = (i.created || []).filter((ev) => {
+    if (!ENDPOINT_EVENT_WEBHOOK[ev.kind]) return false;
+    const t = Date.parse(ev.at);
+    if (!Number.isFinite(t) || nowMs - t > ENDPOINT_EVENT_ALERT_MAX_AGE_MS) return false;
+    if (ev.kind === 'lmi_down' && offTimes.some((o) => Math.abs(o - t) <= ENDPOINT_EVENT_LMI_SUPPRESS_MS)) return false;
+    return true;
+  }).sort((a, b) => a.at.localeCompare(b.at));
+  const alerts = wanted.slice(0, ENDPOINT_EVENT_ALERTS_PER_REQUEST);
+  return { alerts, moreCount: wanted.length - alerts.length, email, webhook };
+}
+
+function endpointEventHeadline(ev) {
+  if (ev.kind === 'lmi_down') return 'LogMeIn Went Offline';
+  if (ev.kind === 'unexpected_shutdown') return 'Unexpected Shutdown';
+  if (ev.kind === 'crash') return ev.detail?.stopCode ? `Blue Screen (${ev.detail.stopCode})` : 'Blue Screen';
+  return 'Endpoint Event';
+}
+
+async function sendEndpointEventEmail(env, { pcId, hostname, client, ev, moreCount }) {
+  const headline = endpointEventHeadline(ev);
+  const subject = `[Watchtower] ${hostname} · ${headline}`;
+  const rows = [];
+  if (ev.detail?.user) rows.push(['Account', ev.detail.user]);
+  if (ev.detail?.stopCode) rows.push(['Stop code', ev.detail.stopCode]);
+  if (ev.detail?.downAt) rows.push(['Last seen running', fmtWhen(ev.detail.downAt)]);
+  if (ev.detail?.source) rows.push(['Source', ev.detail.source]);
+  const rowsHtml = rows.map(([k, v]) => `
+      <tr><td style="padding:4px 12px 4px 0;font-size:12px;color:#8892a4;white-space:nowrap;">${escapeHtml(k)}</td>
+          <td style="padding:4px 0;font-size:13px;color:#1a1f2b;">${escapeHtml(v)}</td></tr>`).join('');
+  const explain = ev.kind === 'lmi_down'
+    ? 'LogMeIn stopped on this endpoint, so remote access may be unavailable until it is running again.'
+    : ev.kind === 'crash'
+      ? 'This endpoint stopped with a blue screen and restarted.'
+      : 'This endpoint went down without a clean shutdown: power loss, a forced power-off or a hang.';
+  const bodyHtml = `
+    <p style="font-size:15px;color:#1a1f2b;line-height:1.55;margin:0 0 16px;">${escapeHtml(explain)}</p>
+    <div style="background:#fafbfc;border:1px solid #e3e6ec;border-radius:10px;padding:14px 18px;margin-bottom:14px;">
+      <div style="font-size:10.5px;color:#8892a4;text-transform:uppercase;letter-spacing:0.08em;font-weight:700;margin-bottom:6px;">What Windows recorded</div>
+      <div style="font-size:14px;color:#1a1f2b;line-height:1.5;">${escapeHtml(ev.cause || headline)}</div>
+      ${rowsHtml ? `<table cellpadding="0" cellspacing="0" border="0" style="margin-top:10px;">${rowsHtml}</table>` : ''}
+    </div>
+    ${moreCount > 0 ? `<p style="font-size:13px;color:#475063;margin:0 0 10px;">+${moreCount} more endpoint event${moreCount === 1 ? '' : 's'} in this report. See the endpoint's event log in the dashboard.</p>` : ''}
+    <p style="font-size:11.5px;color:#8892a4;margin:0;">Happened ${escapeHtml(fmtWhen(ev.at))}</p>
+  `;
+  const html = renderEmailShell({
+    client, hostname, pcId,
+    headline,
+    severity: ev.kind === 'lmi_down' ? 'warn' : 'critical',
+    bandText: `Endpoint event · ${ev.kind === 'lmi_down' ? 'remote access' : 'power'}`,
+    bodyHtml,
+  });
+  await postResendEmail(env, { subject, html });
+}
+
+// Shared fact rows for the three endpoint-event webhook cards.
+function endpointEventFacts(p) {
+  const facts = [];
+  if (p.cause) facts.push({ label: 'What happened', value: p.cause, icon: 'DESCRIPTION' });
+  if (p.user) facts.push({ label: 'Account', value: p.user, icon: 'PERSON' });
+  if (p.stopCode) facts.push({ label: 'Stop code', value: p.stopCode, icon: 'BOOKMARK' });
+  if (p.moreCount > 0) facts.push({ label: 'Also in this report', value: `+${p.moreCount} more endpoint event${p.moreCount === 1 ? '' : 's'}`, icon: 'STAR' });
+  return facts;
+}
+
+// Create-if-absent for many docs in one request (documents:batchWrite is
+// not atomic: each write has its own status). docs: [{ path, fields }].
+// Returns one of 'created' | 'exists' | 'error' per doc, in order.
+async function firestoreCreateDocsIfAbsent(env, accessToken, docs) {
+  if (!docs.length) return [];
+  const root = `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents`;
+  const resp = await fetch(`${FIRESTORE_BASE}/${root}:batchWrite`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      writes: docs.map((d) => ({
+        update: { name: `${root}/${d.path}`, fields: d.fields },
+        currentDocument: { exists: false },
+      })),
+    }),
+  });
+  if (!resp.ok) {
+    throw new Error(`Firestore batchWrite failed: ${resp.status} ${await resp.text()}`);
+  }
+  const data = await resp.json();
+  const status = Array.isArray(data.status) ? data.status : [];
+  return docs.map((_, i) => {
+    const code = status[i]?.code || 0;
+    if (code === 0) return 'created';
+    // ALREADY_EXISTS (6); FAILED_PRECONDITION (9) is accepted too.
+    if (code === 6 || code === 9) return 'exists';
+    return 'error';
+  });
+}
+
+// This endpoint's stored events with ts in [fromIso, toIso].
+// Returns [{ kind, at }]. Single-field range on ts: no composite index.
+async function firestoreEndpointEventsBetween(env, accessToken, pcId, fromIso, toIso, limit = 20) {
+  const url = `${FIRESTORE_BASE}/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/agents/${pcId}:runQuery`;
+  const resp = await fetch(url, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId: 'events' }],
+        where: {
+          compositeFilter: {
+            op: 'AND',
+            filters: [
+              { fieldFilter: { field: { fieldPath: 'ts' }, op: 'GREATER_THAN_OR_EQUAL', value: { timestampValue: fromIso } } },
+              { fieldFilter: { field: { fieldPath: 'ts' }, op: 'LESS_THAN_OR_EQUAL', value: { timestampValue: toIso } } },
+            ],
+          },
+        },
+        limit,
+      },
+    }),
+  });
+  if (!resp.ok) throw new Error(`Firestore runQuery events failed: ${resp.status} ${await resp.text()}`);
+  const rows = await resp.json();
+  const out = [];
+  for (const row of rows || []) {
+    const f = row?.document?.fields;
+    if (!f) continue;
+    out.push({ kind: f.kind?.stringValue || null, at: fsTimeString(f.ts) });
+  }
+  return out;
+}
+
+// Paths (relative to documents/) of this endpoint's events older than
+// cutoffIso, oldest first, at most `limit`.
+async function firestoreOldEndpointEventPaths(env, accessToken, pcId, cutoffIso, limit) {
+  const root = `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents`;
+  const resp = await fetch(`${FIRESTORE_BASE}/${root}/agents/${pcId}:runQuery`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId: 'events' }],
+        where: { fieldFilter: { field: { fieldPath: 'ts' }, op: 'LESS_THAN', value: { timestampValue: cutoffIso } } },
+        orderBy: [{ field: { fieldPath: 'ts' }, direction: 'ASCENDING' }],
+        select: { fields: [{ fieldPath: '__name__' }] },
+        limit,
+      },
+    }),
+  });
+  if (!resp.ok) throw new Error(`Firestore runQuery old events failed: ${resp.status} ${await resp.text()}`);
+  const rows = await resp.json();
+  const out = [];
+  for (const row of rows || []) {
+    const name = row?.document?.name;
+    if (name && name.startsWith(`${root}/`)) out.push(name.slice(root.length + 1));
+  }
+  return out;
+}
+
+async function firestoreDeleteDocs(env, accessToken, paths) {
+  if (!paths.length) return;
+  const root = `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents`;
+  const resp = await fetch(`${FIRESTORE_BASE}/${root}:batchWrite`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ writes: paths.map((p) => ({ delete: `${root}/${p}` })) }),
+  });
+  if (!resp.ok) throw new Error(`Firestore batchWrite delete failed: ${resp.status} ${await resp.text()}`);
+}
+
+// Store + mirror + alert + retention for one request's events.
+//   opts: { pcId, hostname, client, rawEvents, nowMs,
+//           alertContext: async () => ({ config, notifPrefs, webhookUrl, retired }) }
+// alertContext is only called when something alertable was stored, so a
+// routine batch costs no settings reads. Never throws: a storage failure
+// returns ok:false with nothing acknowledged (the agent keeps its queue).
+async function processEndpointEvents(env, accessToken, ctx, opts) {
+  const { pcId, hostname, client } = opts;
+  const nowMs = Number.isFinite(opts.nowMs) ? opts.nowMs : Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const result = { ok: true, accepted: [], duplicates: 0, duplicateIds: [], rejected: [] };
+  const list = Array.isArray(opts.rawEvents) ? opts.rawEvents.slice(0, ENDPOINT_EVENTS_MAX_PER_REQUEST) : [];
+  if (!list.length) return result;
+
+  const batch = [];
+  const seenDoc = new Set();
+  for (const raw of list) {
+    const s = sanitizeEndpointEvent(raw, nowMs);
+    if (!s.ok) {
+      if (s.id) result.rejected.push(s.id);
+      continue;
+    }
+    if (seenDoc.has(s.ev.docId)) {
+      result.duplicates++;
+      result.duplicateIds.push(s.ev.id);
+      continue;
+    }
+    seenDoc.add(s.ev.docId);
+    batch.push(s.ev);
+  }
+  if (!batch.length) return result;
+
+  let statuses;
+  try {
+    statuses = await firestoreCreateDocsIfAbsent(env, accessToken, batch.map((ev) => ({
+      path: `agents/${pcId}/events/${ev.docId}`,
+      fields: endpointEventFields(ev, { hostname, client, nowIso }),
+    })));
+  } catch (e) {
+    console.error('Endpoint events store failed (agent will resend):', e);
+    return { ok: false, accepted: [], duplicates: result.duplicates, duplicateIds: result.duplicateIds, rejected: result.rejected };
+  }
+  const created = [];
+  batch.forEach((ev, i) => {
+    if (statuses[i] === 'created') { created.push(ev); result.accepted.push(ev.id); }
+    else if (statuses[i] === 'exists') { result.duplicates++; result.duplicateIds.push(ev.id); }
+  });
+  if (!created.length) return result;
+
+  // Fleet activity mirror: allow-listed kinds only, one batched write.
+  // Same doc shape as logActivity(); ts = when the worker logged it, the
+  // event's own time is details.at.
+  const mirror = created.filter((ev) => ENDPOINT_EVENT_ACTIVITY[ev.kind]);
+  if (mirror.length) {
+    const prefix = nowIso.replace(/[:.]/g, '-');
+    const docs = mirror.map((ev) => {
+      const obj = {
+        ts: nowIso,
+        type: ENDPOINT_EVENT_ACTIVITY[ev.kind],
+        actor: { type: 'agent', id: pcId },
+        target: { type: 'host', id: pcId, label: hostname },
+        client,
+        details: { at: ev.at, kind: ev.kind, cause: ev.cause, eventId: ev.id, source: ev.detail?.source || null },
+      };
+      const fields = {};
+      for (const [k, v] of Object.entries(obj)) fields[k] = jsToFsValue(v);
+      return { path: `activity/${prefix}-${randomShortId()}`, fields };
+    });
+    ctx.waitUntil(firestoreCreateDocsIfAbsent(env, accessToken, docs)
+      .catch((e) => console.error('Endpoint event activity mirror failed:', e)));
+  }
+
+  // Alerts (both switches default OFF).
+  try {
+    const candidates = created.filter((ev) => ENDPOINT_EVENT_WEBHOOK[ev.kind]
+      && nowMs - Date.parse(ev.at) <= ENDPOINT_EVENT_ALERT_MAX_AGE_MS);
+    if (candidates.length && typeof opts.alertContext === 'function') {
+      const ac = await opts.alertContext();
+      const config = ac.config || {};
+      const prefs = ac.notifPrefs || {};
+      const anySwitch = prefs.webhookEndpointEvents === true || prefs.emailEndpointEvents === true;
+      let storedNearby = [];
+      const lmi = candidates.filter((ev) => ev.kind === 'lmi_down');
+      if (anySwitch && lmi.length) {
+        const times = lmi.map((ev) => Date.parse(ev.at));
+        const from = new Date(Math.min(...times) - ENDPOINT_EVENT_LMI_SUPPRESS_MS).toISOString();
+        const to = new Date(Math.max(...times) + ENDPOINT_EVENT_LMI_SUPPRESS_MS).toISOString();
+        storedNearby = await firestoreEndpointEventsBetween(env, accessToken, pcId, from, to, 20)
+          .catch((e) => { console.error('Endpoint events nearby query failed:', e); return []; });
+      }
+      const d = decideEndpointEventAlerts({
+        created: candidates,
+        batch,
+        storedNearby,
+        prefs,
+        config,
+        webhookUrl: ac.webhookUrl,
+        retired: ac.retired === true,
+        snoozed: isAlertsSnoozed(config),
+        emailReady: Boolean(env.RESEND_API_KEY),
+        nowMs,
+      });
+      d.alerts.forEach((ev, idx) => {
+        const moreCount = idx === d.alerts.length - 1 ? d.moreCount : 0;
+        if (d.email) {
+          ctx.waitUntil(sendEndpointEventEmail(env, { pcId, hostname, client, ev, moreCount })
+            .catch((e) => console.error('Endpoint event email failed:', e)));
+        }
+        if (d.webhook) {
+          ctx.waitUntil(postWebhook(ac.webhookUrl, {
+            event: ENDPOINT_EVENT_WEBHOOK[ev.kind],
+            pcId,
+            hostname,
+            client,
+            kind: ev.kind,
+            cause: ev.cause,
+            at: ev.at,
+            when: ev.at,
+            user: ev.detail?.user || null,
+            stopCode: ev.detail?.stopCode || null,
+            moreCount,
+          }).catch((e) => console.error('Endpoint event webhook failed:', e)));
+        }
+      });
+    }
+  } catch (e) {
+    console.error('Endpoint event alerts failed (non-fatal):', e);
+  }
+
+  // Retention: best effort, bounded.
+  try {
+    const cutoff = new Date(nowMs - ENDPOINT_EVENT_RETENTION_DAYS * 86400000).toISOString();
+    const old = await firestoreOldEndpointEventPaths(env, accessToken, pcId, cutoff, ENDPOINT_EVENT_RETENTION_DELETES);
+    if (old.length) await firestoreDeleteDocs(env, accessToken, old.slice(0, ENDPOINT_EVENT_RETENTION_DELETES));
+  } catch (e) {
+    console.error('Endpoint event retention failed (non-fatal):', e);
+  }
+  return result;
+}
+
+// ═════════════════════════════════════════════════════════════════════
+// POST /events — endpoint events from the agent (install-token auth)
+// ═════════════════════════════════════════════════════════════════════
+// Body: { pcId, agentVersion, hostname, events: [...] }. Same token check
+// and 401 as /checkin; no CORS (native agent, not a browser). The pcId
+// must already have checked in once (404 otherwise; the agent keeps the
+// events and the next check-in carries them, which creates the doc).
+// Response: { ok, accepted: [ids], duplicates: n, duplicateIds: [ids],
+//             rejected: [ids] }
+async function handleEvents(request, env, ctx) {
+  const authHeader = request.headers.get('Authorization') || '';
+  const presented = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
+  if (!presented) return jsonResponse({ error: 'Missing install token' }, 401);
+  const accessToken = await getServiceAccountToken(env);
+  const auth = await validateToken(presented, env, accessToken);
+  if (!auth.ok) return jsonResponse({ error: 'Invalid install token', reason: auth.reason }, 401);
+
+  let payload;
+  try {
+    payload = await request.json();
+  } catch (e) {
+    return jsonResponse({ error: 'Body must be JSON' }, 400);
+  }
+  const { pcId } = payload || {};
+  if (!pcId || typeof pcId !== 'string' || pcId.length < 8 || pcId.length > 64 || !/^[A-Za-z0-9_-]+$/.test(pcId)) {
+    return jsonResponse({ error: 'pcId required (8-64 chars)' }, 400);
+  }
+  if (!Array.isArray(payload.events)) return jsonResponse({ error: 'events must be an array' }, 400);
+
+  const existing = await firestoreGetDoc(env, accessToken, `agents/${pcId}`);
+  if (!existing) return jsonResponse({ error: 'Unknown endpoint; check in first' }, 404);
+  const hostname = existing.fields?.hostname?.stringValue
+    || (typeof payload.hostname === 'string' ? payload.hostname.slice(0, 100) : null) || '?';
+  // The agent doc's client already reflects the token binding and any
+  // clientIdOverride from the last check-in.
+  const client = existing.fields?.client?.stringValue || auth.client || 'unknown';
+
+  const result = await processEndpointEvents(env, accessToken, ctx, {
+    pcId,
+    hostname,
+    client,
+    rawEvents: payload.events,
+    alertContext: async () => {
+      const configDoc = await firestoreGetDoc(env, accessToken, `agents/${pcId}/config/current`);
+      const config = readConfig(configDoc);
+      const notifPrefs = await readNotificationPrefs(env, accessToken);
+      const settingsDoc = await firestoreGetDoc(env, accessToken, 'settings/webhook');
+      const webhookUrl = config.webhookUrl || settingsDoc?.fields?.url?.stringValue || null;
+      return { config, notifPrefs, webhookUrl, retired: config.lifecycle === 'retired' };
+    },
+  });
+  return jsonResponse(result, result.ok ? 200 : 503);
+}
+
+// ═════════════════════════════════════════════════════════════════════
 // POST /test-webhook — fire a sample payload at the master webhook URL
 // ═════════════════════════════════════════════════════════════════════
 //
@@ -1254,7 +1999,7 @@ function handleOptions(request, env) {
       'Access-Control-Allow-Origin': origin,
       // Was `GET, OPTIONS` -- which silently blocked the dashboard's
       // POST calls to /reassign-client, /decommission, /force-update,
-      // /test-webhook. The browser's preflight check requires the
+      // /enable-logmein, /test-webhook. The browser's preflight check requires the
       // method to be in this list; POST not present -> browser aborts
       // with "Failed to fetch" before the request leaves the page.
       'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
@@ -2295,6 +3040,22 @@ async function handleCheckin(request, env, ctx) {
     }));
   }
 
+  // ----- 6a1. Turn LogMeIn on: outcome reported by the agent -----
+  // Agent 0.14.56+ sends top-level `logmeinEnable` on every check-in
+  // after it has run the action once. Stored on the agent doc as
+  // logmeinEnableResult and logged only when `at` is new. No email, no
+  // webhook. Never breaks the check-in.
+  if (payload && payload.logmeinEnable) {
+    await recordLogmeinEnableResult(env, accessToken, ctx, {
+      pcId,
+      hostname,
+      client: resolvedClient,
+      existing,
+      raw: payload.logmeinEnable,
+      nowIso,
+    });
+  }
+
   // ----- 6a2. Agent version change: activity record + optional chat message -----
   // The update_applied activity entry is always written on a version
   // change (it is a record, no switch). The agent_updated webhook is
@@ -2749,6 +3510,33 @@ async function handleCheckin(request, env, ctx) {
     }
   }
 
+  // ----- 8b. Turn LogMeIn on: deliver a pending request exactly once -----
+  // Clear first, deliver only if the clear stuck. A flag that never
+  // cleared would re-enable LogMeIn on every check-in, even after
+  // someone turned it off on purpose. Too-old agent: leave it pending.
+  const deliverEnableLogmein = await claimLogmeinEnable(
+    env, accessToken, pcId, config, agentVersion, nowIso
+  );
+
+  // ----- 8c. Endpoint event log (agent 0.14.57+) -----
+  // Same code path as POST /events. The agent drops acknowledged ids
+  // from its queue using the `events` block of this response.
+  let eventsAck = null;
+  if (Array.isArray(payload.events) && payload.events.length) {
+    eventsAck = await processEndpointEvents(env, accessToken, ctx, {
+      pcId,
+      hostname,
+      client: resolvedClient,
+      rawEvents: payload.events,
+      alertContext: async () => ({
+        config,
+        notifPrefs,
+        webhookUrl: effectiveWebhookUrl,
+        retired: isRetired,
+      }),
+    });
+  }
+
   // ----- 9. Return config + uninstall flag to the agent -----
   // Resolve webhookEnabled tristate to the effective boolean the agent
   // would see, so state.json / tray reflect runtime behavior rather
@@ -2767,6 +3555,9 @@ async function handleCheckin(request, env, ctx) {
       // Forwarded to the agent. checkin.py treats this as "run the
       // updater right now even if autoUpdate is off" -- one-shot push.
       forceUpdate: config.forceUpdate,
+      // One-shot "Turn LogMeIn on" (agent 0.14.56+). True on exactly one
+      // response per admin request; see section 8b.
+      enableLogmein: deliverEnableLogmein,
       // Per-client help desk URL resolved at section 4a. Null when
       // the client doesn't have one set. checkin.py writes this into
       // state.json; the tray reads it on menu open.
@@ -2785,6 +3576,7 @@ async function handleCheckin(request, env, ctx) {
           : {}),
     },
     uninstall: config.uninstall,
+    ...(eventsAck ? { events: eventsAck } : {}),
   }, 200);
 }
 
@@ -2933,6 +3725,7 @@ function readConfig(doc) {
     uninstall: false,
     autoUpdate: true,  // default ON (v0.14.143+) -- treat undefined as enabled, only explicit `false` disables
     forceUpdate: false, // one-shot push, self-clears after success
+    enableLogmein: false, // one-shot "Turn LogMeIn on", cleared when delivered
     clientIdOverride: null,
     // Per-subsystem monitoring flags. Default true so existing hosts
     // keep firing alerts as before. Admin toggles them off from the
@@ -2984,11 +3777,13 @@ function readConfig(doc) {
     uninstall: fieldBool(doc.fields.uninstall, defaults.uninstall),
     autoUpdate: fieldBool(doc.fields.autoUpdate, defaults.autoUpdate),
     forceUpdate: fieldBool(doc.fields.forceUpdate, defaults.forceUpdate),
+    enableLogmein: fieldBool(doc.fields.enableLogmein, defaults.enableLogmein),
     clientIdOverride: doc.fields.clientIdOverride?.stringValue || null,
     monitorWsb: fieldBool(doc.fields.monitorWsb, defaults.monitorWsb),
     monitorOmsa: fieldBool(doc.fields.monitorOmsa, defaults.monitorOmsa),
     monitorDisk: fieldBool(doc.fields.monitorDisk, defaults.monitorDisk),
-    alertsSnoozeUntil: doc.fields.alertsSnoozeUntil?.stringValue || null,
+    // fsTimeString: the dashboard writes a string, but accept a timestamp too.
+    alertsSnoozeUntil: fsTimeString(doc.fields.alertsSnoozeUntil),
     lifecycle: doc.fields.lifecycle?.stringValue === 'retired' ? 'retired' : 'active',
     eventSnoozes: (() => {
       // Parse the eventSnoozes map from Firestore's verbose mapValue
@@ -3945,6 +4740,12 @@ function eventMeta(p) {
         severity: 'info',
         context: `${p.from || '?'} to ${p.to || '?'}${p.forced ? ' (forced)' : ''}`,
       };
+    case 'logmein_down':
+      return { headline: 'LogMeIn Went Offline', severity: 'warn', context: p.cause || null };
+    case 'endpoint_unexpected_shutdown':
+      return { headline: 'Unexpected Shutdown', severity: 'critical', context: p.cause || null };
+    case 'endpoint_crash':
+      return { headline: 'Blue Screen', severity: 'critical', context: p.stopCode ? `stop code ${p.stopCode}` : null };
     default:
       return { headline: p.event || 'Event', severity: 'info', context: null };
   }
@@ -4084,6 +4885,11 @@ function _slackFacts(p) {
     case 'agent_updated':
       for (const f of agentUpdatedFacts(p)) add(f.label, f.value);
       break;
+    case 'logmein_down':
+    case 'endpoint_unexpected_shutdown':
+    case 'endpoint_crash':
+      for (const f of endpointEventFacts(p)) add(f.label, f.value);
+      break;
   }
   if (p.when) add('When', fmtWhen(p.when));
   // Slack caps `fields` at 10; truncate if we got carried away.
@@ -4148,6 +4954,11 @@ function buildTeamsMessageCard(p, summary, meta) {
       break;
     case 'agent_updated':
       for (const f of agentUpdatedFacts(p)) facts.push({ name: f.label, value: f.value });
+      break;
+    case 'logmein_down':
+    case 'endpoint_unexpected_shutdown':
+    case 'endpoint_crash':
+      for (const f of endpointEventFacts(p)) facts.push({ name: f.label, value: f.value });
       break;
   }
 
@@ -4228,6 +5039,11 @@ function buildDiscordEmbed(p, summary, meta) {
       break;
     case 'agent_updated':
       for (const f of agentUpdatedFacts(p)) fields.push({ name: f.label, value: f.value, inline: true });
+      break;
+    case 'logmein_down':
+    case 'endpoint_unexpected_shutdown':
+    case 'endpoint_crash':
+      for (const f of endpointEventFacts(p)) fields.push({ name: f.label, value: f.value, inline: false });
       break;
   }
   if (p.when) fields.push({ name: 'When', value: fmtWhen(p.when), inline: true });
@@ -4368,6 +5184,11 @@ function buildGoogleChatCard(p, summary, meta) {
     case 'agent_updated':
       for (const f of agentUpdatedFacts(p)) widgets.push(_gchatFact(f.label, f.value, f.icon));
       break;
+    case 'logmein_down':
+    case 'endpoint_unexpected_shutdown':
+    case 'endpoint_crash':
+      for (const f of endpointEventFacts(p)) widgets.push(_gchatFact(f.label, escapeHtml(f.value), f.icon));
+      break;
   }
 
   if (p.when) widgets.push(_gchatFact('When', fmtWhen(p.when), 'CLOCK'));
@@ -4458,6 +5279,12 @@ function humanSummary(p) {
       return `${prefix} · ${host} decommissioned by admin`;
     case 'agent_updated':
       return `${prefix} · ${p.direction === 'downgrade' ? 'Agent downgraded' : 'Agent updated'} on ${host}: ${p.from || '?'} to ${p.to || '?'}${p.forced ? ' (forced from the dashboard)' : ''}`;
+    case 'logmein_down':
+      return `${prefix} · LogMeIn went offline on endpoint ${host}`;
+    case 'endpoint_unexpected_shutdown':
+      return `${prefix} · Unexpected shutdown on endpoint ${host}`;
+    case 'endpoint_crash':
+      return `${prefix} · Blue screen on endpoint ${host}${p.stopCode ? ` (${p.stopCode})` : ''}`;
     default:
       return `${prefix} · ${p.event || 'event'} on ${host}`;
   }
@@ -4537,6 +5364,10 @@ async function readNotificationPrefs(env, accessToken) {
   // when an endpoint reports a new agent version). Kept out of
   // NOTIF_KEYS on purpose so the default-true loop never touches it.
   out.webhookAgentUpdated = false;
+  // Endpoint event alerts (worker 0.4.0): also default OFF, read the same
+  // way (only an explicit boolean true turns them on).
+  out.webhookEndpointEvents = false;
+  out.emailEndpointEvents = false;
   try {
     const doc = await firestoreGetDoc(env, accessToken, 'settings/notifications');
     if (!doc || !doc.fields) return out;
@@ -4545,6 +5376,8 @@ async function readNotificationPrefs(env, accessToken) {
       if (typeof v === 'boolean') out[k] = v;
     }
     out.webhookAgentUpdated = agentUpdatedPrefFromDoc(doc);
+    out.webhookEndpointEvents = doc.fields.webhookEndpointEvents?.booleanValue === true;
+    out.emailEndpointEvents = doc.fields.emailEndpointEvents?.booleanValue === true;
   } catch (e) {
     // Read failure is non-fatal -- fall back to defaults rather than
     // suppressing notifications because Firestore had a hiccup.
