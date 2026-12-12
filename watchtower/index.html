@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- The version in this title is also set from APP_VERSION at boot; bump both. -->
-<title>Watchtower v0.14.184 &middot; Umbrella Automation</title>
+<title>Watchtower v0.14.185 &middot; Umbrella Automation</title>
 <meta name="description" content="Internal monitoring dashboard for Umbrella Automation client endpoints.">
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -1240,6 +1240,12 @@
   #drawer .drawer-head { padding: 16px 22px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; position: sticky; top: 0; background: var(--surface); z-index: 1; }
   #drawer .drawer-head h2 { font-size: 17px; margin: 0; }
   #drawer .drawer-head .sub { font-size: 12px; color: var(--ink-faint); margin-top: 2px; }
+  /* LogMeIn description under the hostname (v0.14.185): the name this
+     endpoint goes by in LogMeIn Central, with the LMI pill so the line
+     explains itself. The pill carries the service state like the table's. */
+  #drawer .drawer-head .lmi-desc { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 13px; color: var(--ink-soft); }
+  #drawer .drawer-head .lmi-desc .pill { flex: 0 0 auto; }
+  #drawer .drawer-head .lmi-desc .lmi-desc-text { min-width: 0; overflow-wrap: anywhere; }
   #drawer .drawer-head .right { margin-left: auto; }
   #drawer .drawer-body { padding: 18px 22px 60px; }
   #drawer .section { margin-bottom: 22px; }
@@ -3159,6 +3165,7 @@
     <div class="drawer-head">
       <div>
         <h2 id="dHost"></h2>
+        <div class="lmi-desc" id="dLmiDesc" hidden></div>
         <div class="sub" id="dSub"></div>
       </div>
       <div class="right" style="display:flex;gap:6px;">
@@ -3278,7 +3285,7 @@ const firebaseConfig = {
 // Release chore: also bump the version chip in docs.html (hard-coded
 // there) and the <title> literal at the top of this file, and add the
 // release's entry at the top of changelog.js.
-const APP_VERSION = "0.14.184";
+const APP_VERSION = "0.14.185";
 const ALLOWED_DOMAIN = "umbrellaautomation.com";
 const WORKER_URL = "https://watchtower-worker.umbrelladev.workers.dev";
 
@@ -13666,6 +13673,21 @@ function renderDrawer(pcId) {
   // useful info -- client, help desk link, agent version. Keeps the
   // header from wrapping awkwardly mid-pcId on narrower drawers and
   // gives each piece of metadata better visual separation.
+  // LogMeIn description under the hostname (v0.14.185). Shown only when
+  // LogMeIn is installed and has a description; the LogMeIn section
+  // further down still has the full detail.
+  {
+    const lmiDescEl = $("#dLmiDesc");
+    const lmiDescTxt = (a.report && a.report.logmein && a.report.logmein.installed
+      && typeof a.report.logmein.description === "string") ? a.report.logmein.description.trim() : "";
+    if (lmiDescTxt) {
+      lmiDescEl.innerHTML = `${lmiPillHtml(a)}<span class="lmi-desc-text" title="LogMeIn description: the name this endpoint goes by in LogMeIn Central."><span class="sr-only">LogMeIn description: </span>${esc(lmiDescTxt)}</span>`;
+      lmiDescEl.hidden = false;
+    } else {
+      lmiDescEl.innerHTML = "";
+      lmiDescEl.hidden = true;
+    }
+  }
   $("#dSub").innerHTML = `<code>${esc(a.id)}</code><br>${esc(a.client || "no client")}${helpDeskChip} &middot; agent ${esc(a.agentVersion || "?")}`;
 
   const r = a.report || {};
