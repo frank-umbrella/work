@@ -9,6 +9,10 @@
 // fixes). Patch-level no-op bumps don't need entries -- only stuff a
 // human reader would want to know about.
 export const CHANGELOG = [
+  { version: "0.14.184", date: "2026-12-12", changes: [
+    "Agent 0.14.57 is released. It is the agent that Turn LogMeIn on and the endpoint Activity tab have been waiting for, and it makes the tray's Check now start a check-in straight away. Endpoints with Auto-install updates on pick it up at their next check-in.",
+    "Updates could leave an endpoint with its agent stopped. Two Windows Server 2012 R2 endpoints had been silent since June for this reason: while clearing the way for new files, the installer closed the agent and tray along with everything they had started, and the installer itself was one of those things. The installer now closes only the agent and the tray. An endpoint already stopped this way cannot fix itself; run a current installer on it by hand.",
+  ] },
   { version: "0.14.183", date: "2026-12-11", changes: [
     "When an endpoint went offline, or LogMeIn stopped working, there was no way to see what happened on it. Each endpoint panel now has an Activity tab. It lists, newest first, when Windows started, shut down or restarted and who or what asked for it, when it went down without a clean shutdown or blue-screened, when LogMeIn stopped or started, and when the endpoint could not reach Watchtower. Changes made from Watchtower, like agent updates and Turn LogMeIn on, sit in the same list.",
     "Chips narrow the list to Power, LogMeIn, Connection or Admin. Laptops connect and disconnect from networks many times a day, so those rows stay hidden until you tick Show network changes. A restart that came straight back, and a lost connection that recovered, each read as one line. The PDF, CSV and Excel exports include the rows the tab has loaded.",
@@ -28,6 +32,7 @@ export const CHANGELOG = [
     "Running keeps the purple pill with a small pulse. Stopped fades the pill and gives it a dashed edge. Disabled fades it and adds stripes, because a disabled service will not start again on its own. If the agent could not read the service, the pill turns grey. Point at the pill to read the state in words. Running means the service is up; it does not promise that LogMeIn Central can reach the endpoint.",
     "To find the endpoints you cannot reach, tick LogMeIn down under Needs attention in the filter panel. The panel's LogMeIn group narrows to running, stopped, disabled or unknown. There is also an optional LogMeIn column (Columns button) that sorts disabled and stopped first.",
     "The endpoint panel shows the LogMeIn service as a colored badge. The Stats tab's Remote access card counts LogMeIn down, and a click lists those endpoints. The TV wall adds them at the bottom of Needs attention, after Old report. The CSV and Excel exports gain a LogMeIn service column.",
+  ]},
   { version: "0.14.180", date: "2026-12-11", changes: [
     "A Reports tab with ready-made answers you can print or hand to a client: which agents are behind, backup health, security gaps, hardware, disk space, and a summary per client. Out of date agents were easy to miss before; the Agent versions report lists every endpoint that is behind and can check whether each one will update on its own.",
     "Every report has the same frame: a one-line question it answers, a client picker, the time it was built, a headline with the numbers that matter, and a table you can sort. When everything is fine it says so in plain words.",
