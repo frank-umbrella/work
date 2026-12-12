@@ -9,6 +9,14 @@
 // fixes). Patch-level no-op bumps don't need entries -- only stuff a
 // human reader would want to know about.
 export const CHANGELOG = [
+  { version: "0.14.181", date: "2026-12-11", changes: [
+    "When an endpoint went offline, or LogMeIn stopped working, there was no way to see what happened on it. Each endpoint panel now has an Activity tab. It lists, newest first, when Windows started, shut down or restarted and who or what asked for it, when it went down without a clean shutdown or blue-screened, when LogMeIn stopped or started, and when the endpoint could not reach Watchtower. Changes made from Watchtower, like agent updates and Turn LogMeIn on, sit in the same list.",
+    "Chips narrow the list to Power, LogMeIn, Connection or Admin. Laptops connect and disconnect from networks many times a day, so those rows stay hidden until you tick Show network changes. A restart that came straight back, and a lost connection that recovered, each read as one line. The PDF, CSV and Excel exports include the rows the tab has loaded.",
+    "Events arrive as they happen when the endpoint is online, and otherwise as soon as it is back. A power cut or a dropped network cannot be reported while it is happening. It needs agent 0.14.57 or newer, and the list goes back 90 days. If the database rules for it are not deployed yet, the tab says so instead of showing an empty list.",
+    "Alerts are off by default. Settings has two new switches under LogMeIn down and unexpected shutdowns: a Google Chat message and an email, each sent when LogMeIn stops or an endpoint loses power, is forced off or blue-screens. Planned restarts, sleep, network blips and anything more than 6 hours old never send one.",
+    "Activity, the Feed and the TV wall now show LogMeIn stopping and starting, unexpected shutdowns and blue screens across the fleet, at the time they happened.",
+    "Fixed: the Defender section showed [object Object] instead of the date for Definitions updated and Last full scan. The PDF and spreadsheet exports had the same problem with those dates and with the Veeam last job time.",
+  ]},
   { version: "0.14.180", date: "2026-12-11", changes: [
     "When LogMeIn is stopped or disabled, a technician cannot get in to fix it. The endpoint panel now has a Turn LogMeIn on button in its LogMeIn section. After you confirm, the endpoint sets the LogMeIn service to start automatically and starts it at its next check-in. That can take up to 24 hours, or less if someone at the endpoint chooses Check now on the Watchtower tray icon.",
     "It runs once. While it waits, the panel says who asked and when, and Cancel request withdraws it. About 5 minutes after the endpoint acts, a line says whether it worked. If it failed, you get the reason and the steps the endpoint tried. Activity, the Feed and the TV wall list the request, any cancel and the outcome.",

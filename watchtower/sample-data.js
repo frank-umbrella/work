@@ -3,8 +3,9 @@
 // Loaded by index.html with a dynamic import() ONLY when the page runs on
 // localhost / 127.0.0.1 / [::1] with ?demo=1 (or demo=empty, demo=loading,
 // demo=error, demo=flaky). On any other host this file is never requested.
-//   demo=error  the first listener on each main collection fails with
-//               permission-denied; Try again succeeds.
+//   demo=error  the first listener on each main collection, and on each
+//               endpoint's event log, fails with permission-denied;
+//               Try again succeeds.
 //   demo=flaky  data loads, then those listeners drop after 4 seconds
 //               (unavailable); Reconnect succeeds.
 //   window.__wtSample.failNextWrites(n, code) makes the next n writes
@@ -375,6 +376,9 @@ function createFirestore(store, variant) {
       listeners.add(l);
       const key = target.type === "query" ? target.col.path : target.path;
       const firstMain = MAIN_COLLECTIONS.has(rootCollection(target)) && key.split("/").length === 1 && !failedOnce.has(key);
+      // An endpoint's event log (v0.14.181): demo=error refuses the first
+      // read per endpoint the way undeployed rules would; Try again works.
+      const firstEvents = /^agents\/[^/]+\/events$/.test(key) && !failedOnce.has(key);
       const fail = (err) => {
         if (!l.active) return;
         l.active = false;
@@ -385,7 +389,7 @@ function createFirestore(store, variant) {
       if (variant === "loading") {
         // Listener attaches, nothing ever arrives.
         l.silent = true;
-      } else if (variant === "error" && firstMain) {
+      } else if (variant === "error" && (firstMain || firstEvents)) {
         // First attach fails like a rules rejection; Try again works.
         failedOnce.add(key);
         l.silent = true;
@@ -504,7 +508,7 @@ function createAuth() {
 // ---------------------------------------------------------------------------
 // Fixtures
 // ---------------------------------------------------------------------------
-const LATEST_AGENT = "0.14.56";
+const LATEST_AGENT = "0.14.57";
 // First agent version that acts on Turn LogMeIn on (worker constant).
 const LMI_ENABLE_MIN_AGENT = "0.14.56";
 
@@ -1232,6 +1236,100 @@ function buildFixtures(now) {
   note("HSL-HYP-01", 20 * H, "NAS share filled up. Pruned old exports, should recover tonight.", "wsb", { by: ADMIN, name: "Sample Admin" });
   note("NWD-FRONT-01", 15 * D, "Front desk endpoint. Do not reboot during office hours (7:30 to 17:00).", null);
 
+  // ----- endpoint events (agents/{id}/events, agent 0.14.57+) -----
+  // Stored the way the worker writes them: ts and receivedAt are
+  // timestamps, detail strings stay strings (ISO times included).
+  // Covered: every kind; a Windows Update restart with its boot; a power
+  // loss; a power-button force-off; a blue screen; LogMeIn stopping and
+  // starting; lost-connection pairs; a laptop's burst of network changes
+  // (more than 50 events, so "Show older" has something to load).
+  // HSL-DC-01 has no events and no fleet rows (empty state);
+  // LRV-OLD-WIN10 and NWD-OLDPC-07 run agents too old to send events.
+  let evSeq = 0;
+  const compact = (ms) => new Date(ms).toISOString().replace(/[-:.TZ]/g, "");
+  const ev = (h, agoMs, kind, cause, detail = {}, o = {}) => {
+    const eventId = o.id || `${o.tag || "sys"}-${7000 + evSeq++}-${compact(now - agoMs)}`;
+    const client = docs.get(`agents/${agentIds[h]}`).client;
+    put(`agents/${agentIds[h]}/events/${eventId}`, {
+      ts: ts(agoMs), kind, cause: cause === undefined ? null : cause, detail, eventId,
+      receivedAt: ts(Math.max(0, agoMs - (o.lateMs === undefined ? 20e3 : o.lateMs))),
+      hostname: h, client,
+    });
+    return eventId;
+  };
+  const durText = (ms) => {
+    const m = Math.round(ms / MIN);
+    return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`;
+  };
+  // Same ids and wording as the agent's connection_events().
+  const connPair = (h, startAgo, durMs, reason) => {
+    const key = compact(now - startAgo);
+    const why = reason === "worker_down" ? "Watchtower's server did not answer" : "the internet connection was down";
+    const detail = { reason, durationSec: Math.round(durMs / 1000) };
+    ev(h, startAgo, "conn_lost", `Could not reach Watchtower (${why})`, detail, { id: `conn-${key}-lost`, lateMs: durMs });
+    ev(h, startAgo - durMs, "conn_back", `Reached Watchtower again after ${durText(durMs)}`, detail, { id: `conn-${key}-back`, lateMs: 0 });
+  };
+  const bootEv = (h, agoMs) => ev(h, agoMs, "boot", "Windows started", { source: "EventLog 6005" });
+  const planned = (h, agoMs, restart, user, process, reason, extra = {}) => ev(h, agoMs, restart ? "restart" : "shutdown",
+    `${restart ? "Restart" : "Shutdown"} started by ${user} (${process})`,
+    { user, process, reason, reasonCode: "0x80020003", type: restart ? "restart" : "power off", ...extra });
+  const evIds = {};
+
+  // NWD-FRONT-01: a desktop. Windows Update restart this morning,
+  // LogMeIn stopped and started again 20 minutes ago (noticed by the
+  // service check), an evening shutdown, the Turn LogMeIn on result.
+  evIds.frontLmiUp = ev("NWD-FRONT-01", 20 * MIN, "lmi_up", "LogMeIn service started", { source: "service watch", state: "running", startType: "auto start" }, { tag: "watch" });
+  evIds.frontLmiDown = ev("NWD-FRONT-01", 26 * MIN, "lmi_down", "LogMeIn service stopped", { source: "service watch", state: "stopped", startType: "auto start" }, { tag: "watch" });
+  bootEv("NWD-FRONT-01", 3 * H);
+  planned("NWD-FRONT-01", 3 * H + 3 * MIN, true, "NT AUTHORITY\\SYSTEM", "TrustedInstaller.exe", "Operating System: Upgrade (Planned)");
+  bootEv("NWD-FRONT-01", 1 * D + 10 * H);
+  planned("NWD-FRONT-01", 1 * D + 23 * H, false, "NWD-FRONT-01\\frontdesk", "explorer.exe", "Other (Unplanned)");
+  ev("NWD-FRONT-01", 2 * D + 5 * MIN, "lmi_up", "LogMeIn service started", { source: "SCM 7036" });
+  ev("NWD-FRONT-01", 2 * D + 5 * MIN + 20e3, "lmi_start_type", "LogMeIn start type changed: disabled -> auto start", { from: "disabled", to: "auto start", source: "SCM 7040" });
+  bootEv("NWD-FRONT-01", 2 * D + 9 * H);
+  planned("NWD-FRONT-01", 2 * D + 22 * H, false, "NWD-FRONT-01\\frontdesk", "explorer.exe", "Other (Unplanned)", { comment: "Closing for the night (sample)" });
+  connPair("NWD-FRONT-01", 6 * D, 12 * MIN, "internet_down");
+
+  // NWD-SRV-01: a server. Blue screen this morning, a power cut four
+  // days ago, someone holding the power button nine days ago.
+  bootEv("NWD-SRV-01", 5 * H);
+  evIds.srvCrash = ev("NWD-SRV-01", 5 * H + 2 * MIN, "crash", "Blue screen (stop code 0x0000009f)", { stopCode: "0x0000009f", bugcheck: "0x0000009f (0x0000000000000003, 0xffff9a0c11d2e060, 0xffffd20f2a26f750, 0xffff9a0c1f6f3a20) (sample)" });
+  connPair("NWD-SRV-01", 3 * D, 6 * MIN, "internet_down");
+  bootEv("NWD-SRV-01", 4 * D);
+  evIds.srvPower = ev("NWD-SRV-01", 4 * D + 30e3, "unexpected_shutdown", "Windows was not shut down cleanly (power loss, forced power-off or a hang)",
+    { source: "Kernel-Power 41 + EventLog 6008", downAt: iso(4 * D + 47 * MIN) });
+  bootEv("NWD-SRV-01", 9 * D);
+  evIds.srvButton = ev("NWD-SRV-01", 9 * D + 40e3, "unexpected_shutdown", "Forced off with the power button", { source: "Kernel-Power 41", powerButton: true });
+  connPair("NWD-SRV-01", 14 * D, 2 * H + 10 * MIN, "worker_down");
+  planned("NWD-SRV-01", 20 * D, true, "NWD\\it-admin", "shutdown.exe", "Application: Maintenance (Planned)", { comment: "RAM upgrade (sample)" });
+  bootEv("NWD-SRV-01", 20 * D - 4 * MIN);
+
+  // HSL-PARTNER-LT: a laptop. Every working day: wake, Wi-Fi on, a
+  // network swap at lunch, Wi-Fi off, sleep. Today a VPN flapped eight
+  // times; yesterday LogMeIn crashed and Windows restarted it; a week
+  // ago the battery ran flat.
+  const lt = "HSL-PARTNER-LT";
+  for (let i = 0; i < 8; i++) {
+    ev(lt, 40 * MIN + i * 2 * MIN, i % 2 ? "net_down" : "net_up", i % 2 ? "Disconnected from a network" : "Connected to a network", { category: "public" }, { tag: "net" });
+  }
+  connPair(lt, 1 * H + 30 * MIN, 25 * MIN, "worker_down");
+  evIds.ltLmiUp = ev(lt, 1 * D + 2 * H, "lmi_up", "LogMeIn service started", { source: "SCM 7036" });
+  evIds.ltLmiDown = ev(lt, 1 * D + 2 * H + 1 * MIN, "lmi_down", "LogMeIn stopped unexpectedly", { source: "SCM 7031" });
+  for (let day = 0; day < 7; day++) {
+    const base = day * D;
+    ev(lt, base + 9 * H, "net_down", "Disconnected from a network", { category: "private" }, { tag: "net" });
+    ev(lt, base + 9 * H + 1 * MIN, "sleep", "Went to sleep", { targetState: "4", reason: "7" });
+    ev(lt, base + 13 * H, "net_up", "Connected to a network", { category: "public" }, { tag: "net" });
+    ev(lt, base + 13 * H + 2 * MIN, "net_down", "Disconnected from a network", { category: "private" }, { tag: "net" });
+    ev(lt, base + 17 * H, "net_up", "Connected to a network", { category: "private" }, { tag: "net" });
+    ev(lt, base + 17 * H + 1 * MIN, "wake", "Woke from sleep (Power Button)", { wakeSource: "Power Button", sleptAt: iso(base + 1 * D + 9 * H) });
+  }
+  bootEv(lt, 7 * D + 18 * H);
+  evIds.ltBattery = ev(lt, 7 * D + 18 * H + 20e3, "unexpected_shutdown", "Windows restarted without shutting down cleanly (power loss, forced power-off or a hang)",
+    { source: "Kernel-Power 41 + EventLog 6008", downAt: iso(7 * D + 21 * H) });
+  bootEv(lt, 8 * D + 1 * MIN);
+  planned(lt, 8 * D + 3 * MIN, true, "HSL-PARTNER-LT\\partner", "explorer.exe", "Other (Planned)");
+
   // ----- activity -----
   const host = (h) => ({ type: "host", id: agentIds[h], label: h });
   const agentActor = (h) => ({ type: "agent", id: agentIds[h] });
@@ -1276,6 +1374,24 @@ function buildFixtures(now) {
   act(45 * D, "agent_uninstalled", host("CRF-OLD-SRV"), "crf", { reason: "Uninstalled from Programs and Features (sample)" }, agentActor("CRF-OLD-SRV"));
   act(5 * D + 1 * H, "token_generated", { type: "client", id: clients.qpb.id, label: clients.qpb.name }, null, { label: "Initial", auto: true }, adminActor());
   act(5 * D + 2 * H, "client_added", { type: "client", id: clients.qpb.id, label: clients.qpb.name }, null, { notes: clients.qpb.notes }, adminActor());
+
+  // Endpoint events the worker mirrors into the fleet log (same eventId
+  // as the event doc; details.at is when it happened, ts when logged).
+  const evDoc = (h, id) => docs.get(`agents/${agentIds[h]}/events/${id}`);
+  const mirror = (h, client, type, id, loggedAgo) => {
+    const e = evDoc(h, id);
+    act(loggedAgo, type, host(h), client, { at: new Date(e.ts.toMillis()).toISOString(), kind: e.kind, cause: e.cause, eventId: id, source: e.detail.source || null }, agentActor(h));
+  };
+  mirror("NWD-FRONT-01", "nwd", "logmein_up", evIds.frontLmiUp, 19 * MIN);
+  mirror("NWD-FRONT-01", "nwd", "logmein_down", evIds.frontLmiDown, 25 * MIN);
+  mirror("NWD-SRV-01", "nwd", "endpoint_crash", evIds.srvCrash, 5 * H - 1 * MIN);
+  mirror("NWD-SRV-01", "nwd", "endpoint_unexpected_shutdown", evIds.srvPower, 4 * D - 1 * MIN);
+  mirror("NWD-SRV-01", "nwd", "endpoint_unexpected_shutdown", evIds.srvButton, 9 * D - 1 * MIN);
+  mirror("HSL-PARTNER-LT", "hsl", "logmein_up", evIds.ltLmiUp, 1 * D + 2 * H - 1 * MIN);
+  mirror("HSL-PARTNER-LT", "hsl", "logmein_down", evIds.ltLmiDown, 1 * D + 2 * H - 1 * MIN);
+  // Older than the laptop's first 50 events: the drawer shows this fleet
+  // row until Show older loads the event itself.
+  mirror("HSL-PARTNER-LT", "hsl", "endpoint_unexpected_shutdown", evIds.ltBattery, 7 * D + 18 * H - 2 * MIN);
 
   return docs;
 }

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- Keep the version in the title in step with the version chip below. -->
-<title>Watchtower Operator's Guide v0.14.180</title>
+<title>Watchtower Operator's Guide v0.14.181</title>
 <meta name="description" content="Operator guide for Watchtower: install, customize, uninstall, troubleshoot.">
 <meta name="robots" content="noindex">
 <!-- See index.html for rationale -- same no-cache policy. -->
@@ -219,7 +219,7 @@
       </svg>
       <div>
         <div class="meta">Umbrella Automation</div>
-        <h1>Watchtower &middot; Docs <!-- Keep in step with APP_VERSION in index.html --><span class="version-chip">v0.14.180</span></h1>
+        <h1>Watchtower &middot; Docs <!-- Keep in step with APP_VERSION in index.html --><span class="version-chip">v0.14.181</span></h1>
       </div>
     </a>
     <a class="btn brand-link" href="index.html">&larr; Back to dashboard</a>
@@ -605,6 +605,7 @@ Remove-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" 
   <tr><td><code>windowsUpdates</code></td><td>Pending Windows Updates from the Windows Update Agent COM API (<code>IsInstalled=0 and IsHidden=0</code>). Total count, breakdown by MSRC severity (Critical, Important, Moderate, Low, Unspecified) and category, plus the first 30 update titles with KB number and size. Also includes <code>rebootRequired</code>, derived from the CBS Servicing, WindowsUpdate and PendingFileRenameOperations registry keys. True means an earlier round of updates installed but the endpoint hasn't restarted to finish them.</td></tr>
   <tr><td><code>usb</code></td><td>USB device history from the registry: friendly name, product, serial. (Last-used timestamps are a roadmap item.)</td></tr>
   <tr><td><code>speed</code></td><td>Internet speed test (agent v0.14.47+): <code>downloadMbps</code>, <code>uploadMbps</code>, <code>latencyMs</code>, <code>tested_at</code>. From v0.14.51 it also captures <code>isp</code> and <code>ispRaw</code> (network operator name as Cloudflare sees it), <code>asn</code>, <code>cfColo</code> (the Cloudflare data center used) and <code>geo</code> (approximate public-IP location, not the endpoint's actual location) by calling speed.cloudflare.com/meta before the bandwidth tests. The test runs over HTTP against speed.cloudflare.com (no API key, no licensing concerns). It runs <b>once every 7 days per endpoint</b> in a background thread, so check-ins are never delayed. The result is cached in <code>%ProgramData%\Watchtower\speedtest.json</code> and sent on every check-in. About 15 MB per endpoint per week (10 MB down, 5 MB up). Shown in the Endpoints table as an optional "Speed" column and in the drawer's Status panel as Internet speed, ISP and Public IP geo rows.</td></tr>
+  <tr><td><code>events</code></td><td>Agent 0.14.57+, sent with check-ins and on their own: power events from the Windows event log (start, shutdown and restart with the account, program and reason; unexpected shutdowns; blue screens with the stop code; sleep and wake), network connects and disconnects (the network name is left out), the LogMeIn service stopping, starting or changing start type, and the times the endpoint could not reach Watchtower. Shown in the drawer's <a href="#endpoint-activity">Activity tab</a>, kept 90 days.</td></tr>
   <tr><td><code>probeErrors</code></td><td>Probes that threw an error during collection. They are recorded but don't block the rest of the report.</td></tr>
 </table>
 
@@ -771,7 +772,7 @@ Remove-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" 
 <ul>
   <li>If the URL is empty, no webhook events are sent for any endpoint, whatever the per-endpoint switches say.</li>
   <li>If an endpoint has a legacy per-endpoint <code>webhookUrl</code> (from before v0.8.0), it wins over the master URL for that endpoint, and the drawer shows the override. To clear it, toggle <code>webhookEnabled</code> off then on, or edit <code>/agents/&lt;pcId&gt;/config/current</code> directly in the Firebase console.</li>
-  <li>Events fired: <code>external_ip_changed</code>, <code>omsa_warning</code>, <code>wsb_backup_failed</code>, <code>backup_disk_aged</code>, <code>disk_low</code>, <code>host_onboarded</code>, <code>agent_uninstalled</code>, <code>agent_updated</code> (only when <b>Send a chat message when an agent updates</b> is on, see <a href="#updates-messages">Agent update messages</a>), and <code>test</code> (from the Test webhook button).</li>
+  <li>Events fired: <code>external_ip_changed</code>, <code>omsa_warning</code>, <code>wsb_backup_failed</code>, <code>backup_disk_aged</code>, <code>disk_low</code>, <code>host_onboarded</code>, <code>agent_uninstalled</code>, <code>agent_updated</code> (only when <b>Send a chat message when an agent updates</b> is on, see <a href="#updates-messages">Agent update messages</a>), <code>logmein_down</code>, <code>endpoint_unexpected_shutdown</code> and <code>endpoint_crash</code> (only when the Google Chat switch under <a href="#settings-endpoint-alerts">LogMeIn down and unexpected shutdowns</a> is on), and <code>test</code> (from the Test webhook button).</li>
 </ul>
 
 <h4>Payload format per receiver (auto-detected)</h4>
@@ -791,6 +792,16 @@ Remove-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" 
   </tbody>
 </table>
 <p>The Test webhook button's result panel includes a <code>sent</code> field showing exactly what was POSTed, so you can confirm the adapted shape if a custom receiver rejects it.</p>
+
+<h3 id="settings-endpoint-alerts">LogMeIn down and unexpected shutdowns</h3>
+<p>Every endpoint's <a href="#endpoint-activity">Activity tab</a> records these whatever the settings. The two switches under this heading, below the webhook URL, add an alert. Both are <b>off</b> by default and save as soon as you flip them.</p>
+<ul>
+  <li><b>Google Chat message</b>: posts to the master webhook URL (or the endpoint's own URL). It is greyed out until a webhook URL is saved.</li>
+  <li><b>Email</b>: sent to the same address as the other alert emails.</li>
+</ul>
+<p><b>What sends one:</b> LogMeIn stops or is disabled on an endpoint; an endpoint loses power, is forced off or hangs (Windows did not shut down cleanly); an endpoint blue-screens.</p>
+<p><b>What never does:</b> planned restarts and shutdowns, sleep, network connects and disconnects, lost connections to Watchtower, LogMeIn stopping within 2 minutes of a shutdown or restart, and anything that happened more than 6 hours before Watchtower heard about it (so a new agent filling in its last 7 days does not set off a flood).</p>
+<p>The endpoint's own Config switches (monitoring, email, webhook), its alert snooze and the Retired state still apply. An endpoint sends one message per event and at most three at a time; the third says how many more there were. Needs agent 0.14.57 or newer on the endpoint and worker 0.4.0.</p>
 
 <h2 id="endpoints-table">Endpoints table</h2>
 <p>The Endpoints tab is the main summary of every endpoint. The default columns cover routine triage: client, hostname, IPs, OS, installed backup and remote-access products, last check-in, and status badges. For more detail without opening every drawer, use the column chooser.</p>
@@ -826,13 +837,32 @@ Remove-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" 
 <h3 id="endpoints-lmi-enable">Turn LogMeIn on</h3>
 <p>When LogMeIn is stopped, disabled or in an unknown state, the LogMeIn section of the endpoint panel shows a <b>Turn LogMeIn on</b> button under the facts. It asks first, then queues a one-time request. At its next check-in the endpoint sets the LogMeIn service to start automatically and starts it. If the LogMeIn Guardian service is disabled, the endpoint turns that on too. The button does not show when LogMeIn is running or not installed.</p>
 <ul>
-  <li><b>When it runs.</b> The endpoint picks the request up at its next check-in, which can take up to 24 hours. Someone at the endpoint can make it sooner: right-click the Watchtower tray icon and choose <b>Check now</b>. The result comes back about 5 minutes after the endpoint picks the request up.</li>
+  <li><b>When it runs.</b> The endpoint picks the request up at its next check-in, which can take up to 24 hours. Someone at the endpoint can make it sooner: right-click the Watchtower tray icon and choose <b>Check now</b>. From agent 0.14.57, Check now starts a check-in within about a minute; on older agents it did nothing until the next scheduled check-in. The result comes back about 5 minutes after the endpoint picks the request up.</li>
   <li><b>It runs once.</b> If LogMeIn is switched off again later, Watchtower does not turn it back on by itself. Press the button again if you need it.</li>
   <li><b>While it waits.</b> The row says who asked and when, with a <b>Cancel request</b> button. Cancel works until the endpoint picks the request up. After that the row says the result is on its way.</li>
   <li><b>The result.</b> A line under the button says whether it worked, for example <i>Turned on 2h ago: was disabled, now running</i>. If it failed, the line gives the reason, and <b>What the endpoint tried</b> opens the steps it took. Activity records the request, any cancel and the outcome.</li>
   <li><b>Agent version.</b> It needs agent 0.14.56 or newer. On an older agent the button is shown but greyed out, with <i>Needs agent 0.14.56 or newer. Update the agent first.</i> Use <a href="#updates-force">Force update now</a>, then try again after the update lands.</li>
 </ul>
 <div class="callout warn"><b>Not yet tested against LogMeIn's own switch.</b> LogMeIn Central can turn a host off from its side. Turn LogMeIn on only changes the Windows service, and it has not been proven that it brings back a host that was turned off in Central. If the service shows Running and you still cannot connect, check the host in LogMeIn Central.</div>
+
+<h3 id="endpoint-activity">Endpoint Activity tab</h3>
+<p>The endpoint panel's <b>Activity</b> tab, next to Overview and Events, lists what happened on that endpoint, newest first, under a heading for each day. Each row says what happened in a sentence, when (the clock time, how long ago, and the full date and time when you point at it), and who or what caused it when that is known.</p>
+<ul>
+  <li><b>Power.</b> Windows started; shut down or restarted, with the Windows account and program that asked for it and the reason Windows recorded (a restart that Windows Update asked for says so); went down without a clean shutdown (power loss, forced power-off or a hang), or was forced off with the power button; a blue screen with its stop code; sleep and wake.</li>
+  <li><b>LogMeIn.</b> The LogMeIn Windows service stopping, starting, or changing how it starts. <i>LogMeIn started</i> means the service is running on the endpoint. It does not prove that LogMeIn Central can reach it.</li>
+  <li><b>Connection.</b> Times the endpoint could not reach Watchtower, with the reason (its internet was down, or Watchtower's server did not answer) and how long it lasted. Network connects and disconnects from Windows are hidden by default because laptops log many a day (Wi-Fi, VPN, docking). Tick <b>Show network changes</b> to see them; the label says how many are hidden.</li>
+  <li><b>Admin.</b> Changes made from Watchtower and its own records for this endpoint: agent updates, external IP changes, Turn LogMeIn on, snoozes, monitoring switches and so on. These come from the fleet Activity tab, which keeps the newest 200 rows across all endpoints, so older admin rows drop off sooner than the endpoint's own events.</li>
+</ul>
+<p>The chips above the list (All, Power, LogMeIn, Connection, Admin) narrow it. A restart followed by Windows starting again within an hour reads as one line, for example <i>Restarted by Windows Update, back after 3 min.</i>, and a lost connection that recovered reads as <i>Could not reach Watchtower for 14 min (internet down).</i> The list loads the newest 50 events; <b>Show older</b> loads 50 more at a time.</p>
+<p><b>Where it comes from.</b> The agent reads the endpoint's Windows event log (power, sleep, network and the LogMeIn service) and checks the LogMeIn service itself once a minute, because Windows 10 and 11 do not always log it. It adds its own rows for the times it could not reach Watchtower.</p>
+<p><b>When rows appear.</b> While the endpoint is online, events show up as they happen: a LogMeIn change within about a minute, a shutdown or restart as Windows goes down, and the start and the cause of the last shutdown shortly after Windows starts. Sleep, wake and network changes ride along with the next of those, or with the next check-in. If the endpoint is off or offline, its events show up once it is back. A power cut or a dropped network cannot be reported while it is happening; it appears after the endpoint starts again or reconnects, at the time it happened.</p>
+<ul>
+  <li><b>Agent version.</b> Needs agent 0.14.57 or newer. On an older agent the tab says <i>Shutdown, restart and LogMeIn history needs agent 0.14.57 or newer</i> and still lists the admin rows. The first run of a new agent fills in the last 7 days.</li>
+  <li><b>Kept for 90 days.</b> Older events are deleted.</li>
+  <li><b>If it says it needs the updated database rules</b>, the Firestore rules that allow reading the list have not been deployed yet. Admin rows still show. Once the rules are deployed, use Try again.</li>
+  <li><b>Fleet view.</b> LogMeIn stopping and starting, unexpected shutdowns and blue screens also appear on the fleet Activity tab, the Feed and the TV wall, at the time they happened (the Activity row adds when it was logged if that was later). Restarts, sleep and network changes stay in the endpoint's own list.</li>
+  <li><b>Alerts</b> are off by default. See <a href="#settings-endpoint-alerts">LogMeIn down and unexpected shutdowns</a>.</li>
+</ul>
 
 <h3 id="endpoints-cards">Narrow windows and phones</h3>
 <p>The dashboard never scrolls sideways. When the Endpoints table is wider than the window, it adjusts in steps. First it tightens the cell spacing and lets Client and OS wrap onto two lines. If that is not enough, it hides the least important of your chosen columns one at a time (hardware details such as CPU, RAM, uptime, internal IP and agent version go first; Hostname, Client, Status, Backup, Security, Last check and External IP go last; Hostname, Client, Status and the column you sorted by are never hidden). A note next to <b>Columns</b> says how many are hidden; click it to open the chooser, where they are marked &ldquo;hidden at this width&rdquo;. Your saved column choice does not change, and widening the window brings them back. When the table area is under 900px wide (phones and small tablets), or too little would be left, the rows turn into cards. Under 640px it is always cards. The Clients table turns into cards on phones.</p>
@@ -1032,7 +1062,8 @@ Remove-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" 
 <p>Open an endpoint's drawer &rarr; <b>PDF</b>, <b>CSV</b> or <b>Excel</b> buttons in the top right.</p>
 <ul>
   <li><b>PDF</b>: formatted report with the Umbrella Automation header, full system summary, all probe sections, OMSA disk rows highlighted yellow (non-critical) or red (critical), and the LogMeIn description compared with the Windows hostname.</li>
-  <li><b>CSV</b>: one file with the sections one after another (Summary, Volumes, NICs, OMSA RAID, OMSA disks, Backups, <b>WSB destinations</b>, <b>WSB sources</b>, <b>WSB policy</b>, Security, LogMeIn, iDRAC, Installed apps, Hotfixes, USB devices). Saved with a UTF-8 BOM so Excel opens it with the correct character encoding.</li>
+  <li><b>CSV</b>: one file with the sections one after another (Summary, Volumes, NICs, OMSA RAID, OMSA disks, Backups, <b>WSB destinations</b>, <b>WSB sources</b>, <b>WSB policy</b>, Security, LogMeIn, iDRAC, Installed apps, Hotfixes, USB devices, Activity). Saved with a UTF-8 BOM so Excel opens it with the correct character encoding.</li>
+  <li><b>Activity</b> (all three formats): the rows the drawer's <a href="#endpoint-activity">Activity tab</a> has loaded when you export, every row with network changes included and pairs not merged. Use Show older first to export further back. The PDF lists the newest 100.</li>
   <li><b>Excel</b>: a full <code>.xlsx</code> workbook with one sheet per section. Sheet names are cut to Excel's 31-character limit. Column widths are preset so the workbook is readable as soon as it opens. WSB gets three sheets: <b>WSB destinations</b> (one row per drive or share), <b>WSB sources</b> (one row per backed-up volume, file spec, system-state or bare-metal entry), and <b>WSB policy</b> (schedule, VSS mode, prune-when-full, retention).</li>
 </ul>
 
