@@ -1044,6 +1044,8 @@ function buildFixtures(now) {
   endpoint({
     host: "CRF-OFFICE-01", client: "crf", hw: "latitude", int: "10.50.0.21", ext: "198.51.100.88", isp: 0, tag: "SAMPLE8",
     defender: "stale-defs",
+    // One release behind with auto-update on (Reports > Agent versions).
+    agentVersion: "0.14.54",
     probes: {
       ibackup: {
         installed: true,

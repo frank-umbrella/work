@@ -379,6 +379,62 @@ Watchtower's own tokens.
   rollup; Backup result is WSB only). Monitoring off only counts
   endpoints whose drawer loaded `config` this session, same as before.
 
+## Reports tab (v0.14.180)
+
+Owner ask: "a reports tab", after finding many agents out of date, plus
+a per-client "runbook" to hand over. A report shelf: list left, the
+chosen report right as a calm document. Code in `reports.js`, imported
+on first open (`import("./reports.js?v=" + APP_VERSION)`, like
+changelog.js), so index.html only carries the markup, CSS, the
+`_reportsApi()` hand-over and the hooks.
+
+- **No second set of rules.** Reports call the dashboard's own
+  functions through `_reportsApi()`: `statusOf`, `computeEndpointHealth`,
+  `backupHealthOf`, `wallModel` (Needs attention = the wall's list),
+  `updateAvailableFor`, and the filter engine's `FILTER_GROUPS[...].of()`
+  for every bucket the filter panel also has (type, server or
+  workstation, backup tool, Defender, SentinelOne). Backup problems use
+  the Stats / wall rule (WSB failing or no recent backup, WSB monitoring
+  not off).
+- **Registry.** `REPORTS` in reports.js, one object per report: `id,
+  group, title, desc, sources, retired, wide, build(ctx)`. `build`
+  returns `{ summary, sections, equiv, equivNote }`; a section is
+  `{ id, title, columns, rows, empty: { text, good }, note, kind, tools,
+  equiv, unit }`. The header comment in reports.js is the reference.
+- **Adding a report**: write one object and push it onto `REPORTS`
+  (pick a `group` from `GROUP_ORDER`). Columns with `type: "time"` hold
+  epoch ms (sorted as times, real dates in Excel); `type: "num"` right
+  aligns. Give `equiv` (filter panel selection) when the Endpoints tab
+  can list the same endpoints; client and lifecycle are added for you.
+  Exports, print, PDF, sort, cards, loading and error states come free.
+- **Client summary** is built from `CLIENT_SECTIONS` (functions of the
+  client context). The per-client documentation pack grows by adding
+  functions there.
+- **Scope**: client (by id) and Include retired; decommissioned never.
+  Activity adds range, type and custom dates. Hash:
+  `#rp=<id>&rc=<clientKey>&rr=1&ra=&rt=&rf=&ru=`; keys do not clash
+  with the filter keys. The report owns the hash while its tab shows;
+  leaving the tab writes the filter hash back. A pasted `#rp=` link
+  opens the tab.
+- **Storage**: `wt.reports.favorites` (ids), `wt.reports.last`, through
+  `_lsKey` so sample mode never touches real choices.
+- **Data not in the fleet list**, loaded only on request, read only,
+  with progress and Cancel: auto-update / force update (each behind
+  endpoint's `config/current`, 4 at a time) and Dell warranty (worker
+  `/warranty`, 3 at a time, shares the drawer's sessionStorage cache).
+- **Print** is `@media print` on `body.rp-active` (chrome hidden, light
+  tokens, lockup, repeating headers, rows kept whole); `doPrint()` adds
+  the landscape `@page` and page-number margin boxes. **PDF** renders
+  `buildPrintHtml()` in an iframe through the existing html2pdf loader
+  and stamps page numbers and the confidentiality line with jsPDF.
+  **Excel/CSV** are built from the sorted rows on screen.
+- **Left out on purpose**: tokens, webhook URLs, passwords (no column
+  reads them); scheduled or emailed reports; a custom builder; charts
+  other than the agent version bars (the existing `_statBars`).
+- **Reduced**: Backup health judges WSB only (other tools show their last
+  result). Disk space has no Endpoints equivalent (the filter knows C:
+  only). Activity covers the newest `ACTIVITY_LIMIT` (200) events.
+
 ## Open questions (deferred)
 
 - Should the agent also report Hyper-V VM list? (Belarc does — easy add)

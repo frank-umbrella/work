@@ -9,6 +9,12 @@
 // fixes). Patch-level no-op bumps don't need entries -- only stuff a
 // human reader would want to know about.
 export const CHANGELOG = [
+  { version: "0.14.180", date: "2026-12-11", changes: [
+    "A Reports tab with ready-made answers you can print or hand to a client: which agents are behind, backup health, security gaps, hardware, disk space, and a summary per client. Out of date agents were easy to miss before; the Agent versions report lists every endpoint that is behind and can check whether each one will update on its own.",
+    "Every report has the same frame: a one-line question it answers, a client picker, the time it was built, a headline with the numbers that matter, and a table you can sort. When everything is fine it says so in plain words.",
+    "Print and PDF give a clean, light page with the Umbrella Automation heading and page numbers. Excel and CSV hold exactly the rows on screen, in the same order. Open in Endpoints shows the same endpoints in the filter panel.",
+    "Reports use the same rules as the Endpoints tab, the Stats tab and the TV wall, so the numbers agree. Star the ones you use most; the address keeps the report and client, so a bookmark reopens it. Tokens, webhook addresses and passwords are never in a report.",
+  ] },
   { version: "0.14.179", date: "2026-12-11", changes: [
     "A filter panel beside the Endpoints table so you can cut the fleet down by status, client, agent version, backup and more in a couple of clicks, and save the views you use. Tick values in a group to see those endpoints; ticks in one group add up, and ticks in different groups narrow each other. The number beside each value says how many endpoints you would see if you ticked it.",
     "The panel replaces the Client, Status and Filter by menus, and keeps everything they could do: the old Status choices are under Status, Needs attention, Agent version and Lifecycle, and the Filter by properties are groups of their own. Decommissioned endpoints stay hidden until you tick them under Lifecycle.",
