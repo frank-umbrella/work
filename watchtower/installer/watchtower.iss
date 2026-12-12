@@ -101,10 +101,10 @@ WizardImageAlphaFormat=premultiplied
 ;
 ; Our PrepareToInstall already handles every realistic file-lock case
 ; explicitly: it stops the WatchtowerAgent service, taskkills any
-; running watchtower-svc.exe and watchtower-tray.exe processes (/t to
-; catch the PyInstaller child too), then sleeps 2 seconds so Windows
-; can release the handles. By the time [Files] runs there are no
-; locks to coordinate. Asking RM to second-guess that just trips on
+; running watchtower-svc.exe and watchtower-tray.exe processes by image
+; name (which catches the PyInstaller child too, since it has the same
+; name), then sleeps 2 seconds so Windows can release the handles.
+; By the time [Files] runs there are no locks to coordinate. Asking RM to second-guess that just trips on
 ; benign holders like PCA.
 ;
 ; If a stubborn third-party lock ever does block [Files] (anti-virus
@@ -987,12 +987,28 @@ begin
   // [Files] fails with "DeleteFile failed code 5". So we follow up
   // with a force-kill of the process by image name. Idempotent: if
   // there's nothing to kill, taskkill returns exit 128 and we move on.
-  Exec(ExpandConstant('{cmd}'), '/c taskkill /im watchtower-svc.exe /f /t',
+  //
+  // NEVER add /t (kill the process tree) here. On an update this
+  // installer is a CHILD of the process being killed: the service
+  // spawns it on auto-update, the tray spawns it on "Check for
+  // updates". With /t, taskkill walks down from that parent and kills
+  // this installer too, after the service has already been stopped --
+  // leaving the endpoint with a stopped service, the old files, and an
+  // install.log that ends at "Created protected temporary directory".
+  // From the tray that would happen every time; from the service,
+  // whenever it is slow to exit after sc stop. Diagnosed 2026-12-12
+  // from two Server 2012 R2 endpoints stuck with exactly that log. /t is not
+  // needed for the PyInstaller onefile pair: the bootloader and its
+  // child share the image name, so /im matches both.
+  Log('Watchtower install: service stop requested; closing agent + tray by image name');
+  Exec(ExpandConstant('{cmd}'), '/c taskkill /im watchtower-svc.exe /f',
        '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Log('Watchtower install: taskkill watchtower-svc.exe exit code ' + IntToStr(ResultCode));
 
   // Kill the tray process for the same reason.
-  Exec(ExpandConstant('{cmd}'), '/c taskkill /im watchtower-tray.exe /f /t',
+  Exec(ExpandConstant('{cmd}'), '/c taskkill /im watchtower-tray.exe /f',
        '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Log('Watchtower install: taskkill watchtower-tray.exe exit code ' + IntToStr(ResultCode));
 
   // Brief sleep so Windows actually releases the file handles after
   // the kills land. Service Control Manager + taskkill both return
