@@ -599,6 +599,37 @@ changelog.js), so index.html only carries the markup, CSS, the
   result). Disk space has no Endpoints equivalent (the filter knows C:
   only). Activity covers the newest `ACTIVITY_LIMIT` (200) events.
 
+## Settings layout and alert types table (v0.14.186, worker 0.5.0)
+
+- **Layout.** Option 1 from `anti-slop/settings-options.html` (the
+  owner's pick `#l=1&t=C`): a sticky section list (Notifications, Alert
+  rules, Agent updates, Appearance) and one card per section; under
+  800px the list wraps into chips. The links move focus to the card
+  heading and never touch the hash (it holds the Endpoints filters).
+- **Alert types table.** Option C, minus its Snoozed state: one row per
+  alert type, an Off / On radio pair per channel (Email, Google Chat),
+  saved on click with one merged field per write. Rows: New endpoint,
+  External IP change, Dell OMSA, C: drive low, Backup failed, Backup
+  disk too old, LogMeIn down / unexpected shutdown / crash, Agent
+  updated (email not available), Agent uninstalled (chat not
+  available). With no master URL saved the chat cells read "No URL set".
+  Under ~600px of table width each row becomes a card.
+- **Chat switch per type.** `settings/notifications.webhookIntake`,
+  `webhookIpChange`, `webhookOmsaWarning`, `webhookDiskLow`,
+  `webhookBackupDiskAged`, `webhookBackupFailure`: missing = on (the
+  behaviour before 0.5.0). `webhookAgentUpdated` and
+  `webhookEndpointEvents` keep missing = off. The worker reads them
+  through `notificationPrefsFromDoc()` and gates every chat send with
+  `chatAlertAllowed()` (type switch, then the endpoint's own
+  `webhookEnabled !== false`, then a resolved URL). Email keys unchanged.
+- **Not built.** A fleet-wide snooze per alert type and channel (the
+  mock-up's Snoozed button): no data or worker support yet. Per-endpoint
+  snoozes in the drawer are unchanged.
+- **Reset all endpoints to this URL** now reads every endpoint's config
+  doc (four at a time) to count the ones with their own URL; before, it
+  only saw endpoints whose drawer had been opened in the session. Asks
+  with a typed "reset", writes in batches of 10, reports partial failure.
+
 ## Open questions (deferred)
 
 - Should the agent also report Hyper-V VM list? (Belarc does — easy add)

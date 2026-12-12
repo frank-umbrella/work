@@ -9,6 +9,13 @@
 // fixes). Patch-level no-op bumps don't need entries -- only stuff a
 // human reader would want to know about.
 export const CHANGELOG = [
+  { version: "0.14.186", date: "2026-12-12", changes: [
+    "One table in Settings shows every alert type with its email and chat switches side by side, so you can see and change what Watchtower sends without hunting through separate sections. Chat messages can now be turned off per alert type.",
+    "Each switch saves as soon as you click it. Every chat switch that already sent messages starts on, so nothing changes until you turn one off. Agent updates still only post to chat, and uninstalls still only send email; the table marks those cells as not available.",
+    "Settings now has a section list on the left: Notifications, Alert rules, Agent updates and Appearance, each in its own card.",
+    "Reset all endpoints to this URL (under More, next to the webhook URL) now finds every endpoint with its own URL, not only the ones opened since the page loaded. It says how many, asks you to type reset, and lists any it could not reset.",
+    "Chat switches per alert type need worker 0.5.0. Until it is deployed, the chat switches save but the worker still sends every chat message.",
+  ] },
   { version: "0.14.185", date: "2026-12-12", changes: [
     "The ISP locations map on the Stats tab was losing its pins, and the ISP and Public IP geo rows were going blank. Agents looked those up through Cloudflare during the weekly speed test, and Cloudflare began refusing that lookup. The worker now records the provider and approximate location itself at every check-in, so they come back after each endpoint's next check-in, on every agent version, with no agent update.",
     "They now refresh daily instead of weekly. As before, they describe the endpoint's public IP, not where the machine sits: an endpoint on a VPN shows the VPN's provider and city.",

@@ -566,7 +566,7 @@ function buildFixtures(now) {
     updatedAt: iso(12 * D),
     updatedBy: ADMIN,
   });
-  put("settings/notifications", { intake: true, ipChange: true, omsaWarning: true, diskLow: false, backupDiskAged: true, backupFailure: true, uninstall: true, updatedAt: iso(40 * D), updatedBy: ADMIN });
+  put("settings/notifications", { intake: true, ipChange: true, omsaWarning: true, diskLow: false, backupDiskAged: true, backupFailure: true, uninstall: true, webhookIpChange: false, webhookAgentUpdated: false, updatedAt: iso(40 * D), updatedBy: ADMIN });
   // settings/backupDiskAge and settings/alertSnooze are left out on purpose
   // so the default threshold and "no fleet snooze" paths render.
 
@@ -1050,7 +1050,7 @@ function buildFixtures(now) {
     host: "BVP-NURSE-01", client: "bvp", int: "10.40.0.31", ext: "192.0.2.50", isp: 2,
     wu: wuPending({ Critical: 2, Important: 1 }, true),
     top: { alertsSnoozeUntil: ahead(2 * D) },
-    config: { alertsSnoozeUntil: ahead(2 * D) },
+    config: { alertsSnoozeUntil: ahead(2 * D), webhookUrl: "https://hooks.example.com/branch-office-sample" },
   });
   endpoint({
     host: "BVP-NURSE-02", client: "bvp", int: "10.40.0.32", ext: "192.0.2.50", isp: 2,
@@ -1073,7 +1073,7 @@ function buildFixtures(now) {
       },
     },
     top: { monitorDisk: false, monitorWsb: false },
-    config: { monitorDisk: false, monitorWsb: false },
+    config: { monitorDisk: false, monitorWsb: false, webhookUrl: "https://hooks.example.com/lab-room-sample" },
   });
   endpoint({
     host: "BVP-NEW-01", client: "bvp", int: "10.40.0.55", ext: "192.0.2.50", isp: 2,

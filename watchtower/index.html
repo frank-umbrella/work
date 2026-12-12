@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- The version in this title is also set from APP_VERSION at boot; bump both. -->
-<title>Watchtower v0.14.185 &middot; Umbrella Automation</title>
+<title>Watchtower v0.14.186 &middot; Umbrella Automation</title>
 <meta name="description" content="Internal monitoring dashboard for Umbrella Automation client endpoints.">
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -1187,6 +1187,7 @@
   }
   #badgePopover button.pop-action:hover { background: var(--surface-2); }
   #badgePopover button.pop-action.danger { color: #b91c1c; }
+  #badgePopover .pop-hint { display: block; font-size: 12px; font-weight: 400; color: var(--ink-faint); }
   html[data-theme="dark"] #badgePopover button.pop-action.danger { color: var(--danger); }
   #badgePopover .pop-divider { height: 1px; background: var(--line); margin: 6px 0; }
   #badgePopover .pop-reason {
@@ -1715,6 +1716,117 @@
   .src-error .src-code { font-family: var(--mono); font-size: 12px; color: var(--ink-soft); overflow-wrap: anywhere; }
   .src-stale { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 10px 14px; padding: 8px 12px; border-radius: 8px; background: var(--warn-soft); color: var(--ink); border-left: 4px solid var(--warn); font-size: 13px; }
   .src-stale span { flex: 1 1 220px; min-width: 0; }
+  /* ===== Settings (v0.14.186): layout 1 + alert types table C =====
+     A sticky section list and one card per section. Colours are the
+     existing tokens only; teal marks On, the primary button and the
+     current section. */
+  .set-l1 { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 24px; align-items: start; }
+  .set-nav { position: sticky; top: calc(var(--wt-hdr, 56px) + 16px); }
+  .set-nav ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+  .set-nav a { display: flex; align-items: center; min-height: 36px; padding: 6px 12px; border-radius: 7px; color: var(--ink-soft); text-decoration: none; font-weight: 600; font-size: 13.5px; border: 1px solid transparent; }
+  .set-nav a:hover { background: var(--surface-3); color: var(--ink); }
+  .set-nav a[aria-current="true"] { background: var(--accent-soft); color: var(--accent-ink); border-color: var(--accent); }
+  .set-content { max-width: 900px; display: flex; flex-direction: column; gap: 18px; min-width: 0; padding-bottom: 30vh; }
+  .panel.set-card { min-width: 0; scroll-margin-top: calc(var(--wt-hdr, 56px) + 16px); }
+  .set-card .panel-header { align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
+  .set-card .panel-header h2:focus { outline: none; }
+  .set-card .panel-header h2:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .set-card.is-target { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), var(--shadow); }
+  .set-who { margin-left: auto; font-size: 12px; color: var(--ink-faint); }
+  .set-blk + .set-blk { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
+  .set-blk-h { display: flex; align-items: center; gap: 6px; margin: 0 0 2px; font-size: 14px; font-weight: 700; color: var(--ink); }
+  .set-lab { font-size: 12px; text-transform: uppercase; color: var(--ink-faint); font-weight: 600; display: flex; width: fit-content; align-items: center; gap: 6px; margin-bottom: 6px; }
+  .set-lab-top { align-self: start; padding-top: 7px; }
+  .set-help { margin: 0 0 10px; color: var(--ink-soft); font-size: 13px; }
+  .set-err { margin: 6px 0 0; color: var(--danger); font-size: 12.5px; font-weight: 600; }
+  .set-actions { margin-top: 10px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .set-inline { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .set-unit { font-size: 13px; color: var(--ink-soft); }
+  .set-inp { padding: 7px 10px; border: 1px solid var(--control-line); border-radius: 7px; font-size: 13.5px; background: var(--surface); color: var(--ink); min-width: 0; max-width: 100%; box-sizing: border-box; font-family: var(--sans); }
+  .set-inp:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; border-color: var(--accent); }
+  .set-inp[aria-invalid="true"] { border-color: var(--danger); }
+  .set-inp-url { width: 100%; max-width: 560px; }
+  .set-inp-num { width: 110px; font-variant-numeric: tabular-nums; }
+  .set-inp-mono { font-family: var(--mono); font-size: 13px; }
+  .set-inp-wide { flex: 1 1 260px; max-width: 420px; }
+  textarea.set-inp { resize: vertical; }
+  .set-grid { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 10px 12px; max-width: 720px; align-items: center; }
+  .set-grid .set-lab { margin: 0; }
+  .set-ap-grid { display: grid; grid-template-columns: 100px minmax(0, 1fr); gap: 10px 12px; align-items: center; }
+  .set-ap-grid .set-lab { margin: 0; }
+  .set-test-result { margin-top: 8px; font-family: var(--mono); font-size: 11.5px; overflow-wrap: anywhere; }
+  .set-test-result:empty { display: none; }
+  .set-mailline { margin: 14px 0 0; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; font-size: 13px; color: var(--ink-soft); }
+  .set-info { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; color: var(--ink-faint); cursor: help; flex: 0 0 auto; }
+  .set-info:hover { color: var(--accent); background: var(--surface-3); }
+  .set-info:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .set-legend { margin: 0 0 10px; font-size: 12.5px; color: var(--ink-soft); }
+  .set-legend .ico { color: var(--ink-faint); vertical-align: -3px; margin: 0 3px 0 4px; }
+  .set-note { margin: 10px 0 0; font-size: 12.5px; color: var(--ink-soft); }
+  #webhookMoreBtn .ico { margin-left: 2px; }
+  /* Alert types table: one row per alert type, Email and Google Chat
+     columns, an Off / On button pair per cell. Turns into one card per
+     row when the table has under ~600px of room. */
+  .nt-wrap { container-type: inline-size; min-width: 0; }
+  table.nt { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  .nt caption { text-align: left; }
+  .nt th, .nt td { text-align: left; }
+  .nt thead th { font-size: 12px; font-weight: 600; color: var(--ink-faint); padding: 8px 10px; border-bottom: 1px solid var(--line-strong); white-space: nowrap; }
+  .nt thead th .nt-th { display: inline-flex; align-items: center; gap: 5px; }
+  .nt tbody th, .nt tbody td { padding: 12px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .nt tbody th { font-weight: 400; }
+  .nt col.nt-c-ch { width: 156px; }
+  .nt-name { display: block; font-weight: 600; font-size: 13.5px; color: var(--ink); }
+  .nt-desc { display: block; font-size: 12.5px; color: var(--ink-faint); }
+  .nt-cell-label { display: none; }
+  .nt-ctl { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 4px; max-width: 100%; }
+  .nt-cap { font-size: 12px; color: var(--ink-faint); display: inline-flex; align-items: center; gap: 2px; }
+  .nt-state { padding: 14px 12px; border: 1px dashed var(--control-line); border-radius: 8px; color: var(--ink-soft); font-size: 13px; }
+  .nt-seg { display: inline-flex; }
+  .nt-seg button { width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; padding: 0; margin-left: -1px; background: var(--surface); border: 1px solid var(--control-line); color: var(--ink-faint); cursor: pointer; position: relative; transition: background .12s, color .12s; }
+  .nt-seg button:first-child { margin-left: 0; border-radius: 7px 0 0 7px; }
+  .nt-seg button:last-child { border-radius: 0 7px 7px 0; }
+  .nt-seg button:hover { background: var(--surface-3); color: var(--ink); }
+  .nt-seg button[aria-checked="true"] { z-index: 1; }
+  .nt-seg button.nt-off[aria-checked="true"] { background: var(--surface-3); border-color: var(--ink-soft); color: var(--ink); }
+  .nt-seg button.nt-on[aria-checked="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .nt-seg button:focus-visible { z-index: 2; outline: 2px solid var(--accent); outline-offset: 2px; }
+  .nt-seg button:disabled { cursor: progress; opacity: 0.6; }
+  .nt-na { display: inline-flex; align-items: center; justify-content: center; height: 32px; width: 63px; border: 1px dashed var(--control-line); border-radius: 7px; background: var(--surface-2); color: var(--ink-faint); }
+  .nt-cap .set-info { width: 22px; height: 22px; }
+  @container (max-width: 600px) {
+    table.nt, .nt tbody, .nt tr, .nt tbody th, .nt tbody td { display: block; width: 100%; box-sizing: border-box; }
+    .nt thead, .nt colgroup { display: none; }
+    .nt tr { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 10px; background: var(--surface); }
+    .nt tbody th, .nt tbody td { border: 0; padding: 0; }
+    .nt td.nt-c { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+    .nt-cell-label { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13px; color: var(--ink-soft); }
+    .nt-ctl { align-items: flex-end; text-align: right; margin-left: auto; }
+    .nt-seg button { width: 44px; height: 44px; }
+    .nt-na { height: 44px; width: 87px; }
+  }
+  @media (max-width: 800px) {
+    .set-l1 { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+    .set-nav { position: static; }
+    .set-nav ul { flex-direction: row; flex-wrap: wrap; gap: 6px; }
+    .set-nav a { border-color: var(--control-line); border-radius: 999px; padding: 4px 14px; background: var(--surface); }
+    .set-content { padding-bottom: 0; }
+  }
+  @media (max-width: 640px) {
+    .set-l1 { padding: 0 8px; }
+    .set-card .panel-header { padding: 12px 14px; }
+    .set-card .panel-body { padding: 14px; }
+    .set-nav a, .set-card .btn { min-height: 44px; }
+    .set-info { width: 44px; height: 44px; margin: -10px -8px; }
+    .set-grid, .set-ap-grid { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+    .set-ap-grid .set-inline { margin-bottom: 8px; }
+  }
+  @media (pointer: coarse) {
+    .set-nav a { min-height: 44px; }
+    .nt-seg button { width: 44px; height: 44px; }
+    .nt-na { height: 44px; width: 87px; }
+    .set-info { width: 44px; height: 44px; margin: -10px -8px; }
+  }
   /* Small inline version inside drawer sections and settings blocks. */
   #settingsState .src-state { margin: 0 0 18px; }
   .src-state.src-inline { margin: 6px 0; }
@@ -2222,9 +2334,7 @@
     /* ------- Settings tab: collapse 120px+1fr grids to single column ------- */
     #app .panel-body div[style*="grid-template-columns: 120px"],
     #app .panel-body div[style*="grid-template-columns:120px"],
-    #app .panel-body div[style*="grid-template-columns:100px"],
-    #notifPrefsGrid { grid-template-columns: 1fr !important; }
-    #notifPrefsGrid > .meta { margin: -4px 0 6px 24px; }
+    #app .panel-body div[style*="grid-template-columns:100px"] { grid-template-columns: 1fr !important; }
 
     /* Clients rows are cards here (fit or stack), so no sideways scroll. */
     /* Feed search had a fixed 260px minimum; let it take the full row. */
@@ -2633,7 +2743,7 @@
         <button class="tab" data-tab="stats" data-tip="Charts and counts across all endpoints.">Stats</button>
         <button class="tab" data-tab="reports" data-tip="Ready-made answers to print, save or hand to a client: agents behind, backup health, security gaps, hardware and more.">Reports</button>
         <button class="tab" data-tab="activity" data-tip="A log of what agents reported and what admins changed.">Activity</button>
-        <button class="tab" data-tab="settings" data-tip="Settings shared by every admin: webhooks, tab icon alert snooze, email alerts and the agent version.">Settings</button>
+        <button class="tab" data-tab="settings" data-tip="Which alerts send email or a chat message, the webhook URL, alert rules, the agent version and your own theme and text size.">Settings</button>
       </div>
       <div id="alertChipWrap" style="flex:0 0 auto;">
         <div id="alertChip" hidden style="display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px 6px 12px; border-width: 1px; border-style: solid; border-radius: 999px; font-size: 12.5px; cursor: pointer;" role="button" tabindex="0" title="Click for details"></div>
@@ -2853,231 +2963,158 @@
     </div>
 
     <div class="tab-pane" data-tab="settings" hidden>
-      <div class="panel">
-        <div class="panel-header">
-          <h2>Settings</h2>
-        </div>
-        <div class="panel-body">
-          <!-- Loading / error state for the saved settings documents
-               (webhook, notifications, snooze, backup disk age, agent
-               version). Appearance below is local and always works. -->
-          <div id="settingsState" class="src-slot" aria-live="polite" hidden></div>
-          <!-- Appearance: theme + text-size controls. Mirrors the
-               quick-toggles in the header but adds a "Reset to default"
-               and shows what's currently active for both axes. Persists
-               to localStorage immediately + /users/{uid} after sign-in so
-               settings follow the operator across devices/browsers. -->
-          <h3 style="margin:0 0 4px;font-size:14px;">Appearance</h3>
-          <p style="margin:0 0 10px;color:var(--ink-soft);font-size:13px;">Choose a color theme and text size. Saved to your user profile, so the dashboard looks the same wherever you sign in.</p>
-          <div style="display:grid;grid-template-columns:120px 1fr;gap:10px 12px;max-width:680px;align-items:center;">
-            <label style="font-size:12px;text-transform:uppercase;color:var(--ink-faint);font-weight:600;">Theme</label>
-            <div role="radiogroup" aria-label="Color theme" style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button class="btn btn-sm appearance-choice" data-appearance-theme="light">Light</button>
-              <button class="btn btn-sm appearance-choice" data-appearance-theme="dark">Dark</button>
+      <!-- Settings (v0.14.186): layout 1 from the design options page.
+           A sticky section list on the left and one card per section;
+           under 800px the list wraps into chips above the cards. -->
+      <!-- Loading / error state for the saved settings documents
+           (webhook, notifications, snooze, backup disk age, agent
+           version). Appearance is local and always works. -->
+      <div id="settingsState" class="src-slot" aria-live="polite" hidden></div>
+      <div class="set-l1">
+        <nav class="set-nav" aria-label="Settings sections">
+          <ul>
+            <li><a href="#set-notifications" data-set-nav="notifications" aria-current="true">Notifications</a></li>
+            <li><a href="#set-rules" data-set-nav="rules">Alert rules</a></li>
+            <li><a href="#set-agent" data-set-nav="agent">Agent updates</a></li>
+            <li><a href="#set-appearance" data-set-nav="appearance">Appearance</a></li>
+          </ul>
+        </nav>
+        <div class="set-content">
+
+          <section class="panel set-card" id="set-notifications" aria-labelledby="setH-notifications">
+            <div class="panel-header"><h2 id="setH-notifications" tabindex="-1">Notifications</h2><span class="set-who">Every admin</span></div>
+            <div class="panel-body">
+              <div class="set-blk">
+                <h3 class="set-blk-h">Delivery</h3>
+                <label class="set-lab" for="masterWebhookUrl"><i data-icon="message-square" data-size="14"></i>Google Chat webhook URL</label>
+                <input type="url" id="masterWebhookUrl" class="set-inp set-inp-url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="Paste the webhook URL from Google Chat" aria-describedby="masterWebhookHelp masterWebhookErr">
+                <p class="set-help" id="masterWebhookHelp" style="margin:6px 0 0;">Chat alerts post here. An endpoint with its own URL uses that one instead.</p>
+                <p class="set-err" id="masterWebhookErr" hidden></p>
+                <div class="set-actions">
+                  <button type="button" class="btn btn-primary btn-sm" id="saveMasterWebhook" aria-label="Save webhook URL">Save</button>
+                  <button type="button" class="btn btn-sm" id="testMasterWebhook" data-tip="Sends a sample message to the URL in the box through the worker, the same way real alerts go, so you can check it arrives. The URL does not have to be saved first.">Send test</button>
+                  <button type="button" class="btn btn-sm" id="webhookMoreBtn" aria-haspopup="true" aria-expanded="false" aria-label="More webhook actions">More<i data-icon="chevron-down" data-size="14"></i></button>
+                </div>
+                <div id="testWebhookResult" class="meta set-test-result"></div>
+                <p class="set-mailline"><i data-icon="mail" data-size="15"></i><span>Email goes to the alert address set in the worker.</span><span class="set-info" tabindex="0" role="img" aria-label="About the alert email address: one address for every alert, set as ALERT_TO in the worker. It cannot be changed here." data-tip="One address for every alert, set as ALERT_TO in the worker. It cannot be changed here."><i data-icon="info" data-size="15"></i></span></p>
+              </div>
+              <div class="set-blk">
+                <h3 class="set-blk-h" id="ntH">Alert types</h3>
+                <p class="set-legend" id="ntLegend"><i data-icon="bell-off" data-size="14"></i>Off, <i data-icon="bell" data-size="14"></i>On. Each change saves at once. <i data-icon="lock" data-size="14"></i>Not available for that alert.</p>
+                <div class="nt-wrap" id="ntHost"></div>
+                <p class="set-note">An endpoint's own Config switches can still turn email or chat off for that endpoint.</p>
+              </div>
             </div>
-            <label style="font-size:12px;text-transform:uppercase;color:var(--ink-faint);font-weight:600;">Text size</label>
-            <div role="radiogroup" aria-label="Text size" style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button class="btn btn-sm appearance-choice" data-appearance-text-size="small">Small</button>
-              <button class="btn btn-sm appearance-choice" data-appearance-text-size="medium">Medium</button>
-              <button class="btn btn-sm appearance-choice" data-appearance-text-size="large">Large</button>
+          </section>
+
+          <section class="panel set-card" id="set-rules" aria-labelledby="setH-rules">
+            <div class="panel-header"><h2 id="setH-rules" tabindex="-1">Alert rules</h2><span class="set-who">Every admin</span></div>
+            <div class="panel-body">
+              <div class="set-blk">
+                <h3 class="set-blk-h"><label for="backupDiskAgeDays">Backup disk age</label><span class="set-info" tabindex="0" role="img" aria-label="About backup disk age: counts from the oldest backup on the disk written to most recently, so it shows how long that disk has stayed in rotation. Consumer USB drives often wear out after about 2.5 years, hence the 913 day default. Applies to every endpoint." data-tip="Counts from the oldest backup on the disk written to most recently, so it shows how long that disk has stayed in rotation. Consumer USB drives often wear out after about 2.5 years, hence the 913 day default. Applies to every endpoint."><i data-icon="info" data-size="15"></i></span></h3>
+                <p class="set-help">Flags an endpoint when its backup disk stays in rotation longer than this.</p>
+                <div class="set-inline">
+                  <input type="number" id="backupDiskAgeDays" class="set-inp set-inp-num" min="1" max="36500" step="1" inputmode="numeric" placeholder="913" aria-describedby="backupDiskAgeYearsHint">
+                  <span class="set-unit">days</span><span class="meta" id="backupDiskAgeYearsHint"></span>
+                </div>
+                <div class="set-actions">
+                  <button type="button" class="btn btn-primary btn-sm" id="saveBackupDiskAge" aria-label="Save backup disk age">Save</button>
+                  <button type="button" class="btn btn-sm" id="resetBackupDiskAge" data-tip="Puts the limit back to 913 days (2.5 years).">Reset to default</button>
+                  <span class="meta" id="backupDiskAgeStatus"></span>
+                </div>
+              </div>
+              <div class="set-blk">
+                <h3 class="set-blk-h">Tab icon and alert chip snooze<span class="set-info" tabindex="0" role="img" aria-label="About the tab icon snooze: dashboard only. Stops the browser tab icon from blinking or turning amber and shows the alert chip as snoozed, for every admin, wherever they are signed in. To stop email or chat, use the Alert types table." data-tip="Dashboard only. Stops the browser tab icon from blinking or turning amber and shows the alert chip as snoozed, for every admin, wherever they are signed in. To stop email or chat, use the Alert types table."><i data-icon="info" data-size="15"></i></span></h3>
+                <p class="set-help">Quiets the tab icon and alert chip for every admin. Email and chat still send.</p>
+                <!-- Compact icon-led snooze chips: bell-with-slash icon plus
+                     the duration, so the row fits on one line. -->
+                <div class="snooze-chips set-inline">
+                  <button class="btn btn-sm snooze-chip" data-snooze-mins="60" data-tip="Stops the tab icon alert and shows the alert chip as snoozed for 1 hour, for every admin. Emails, webhooks and endpoint badges are not affected."><i data-icon="bell-off" data-size="14"></i>1 h</button>
+                  <button class="btn btn-sm snooze-chip" data-snooze-mins="240" data-tip="Stops the tab icon alert and shows the alert chip as snoozed for 4 hours, for every admin. Emails, webhooks and endpoint badges are not affected."><i data-icon="bell-off" data-size="14"></i>4 h</button>
+                  <button class="btn btn-sm snooze-chip" data-snooze-mins="endOfDay" data-tip="Stops the tab icon alert and shows the alert chip as snoozed until midnight tonight, for every admin. Emails, webhooks and endpoint badges are not affected."><i data-icon="bell-off" data-size="14"></i>End of day</button>
+                  <button class="btn btn-sm snooze-chip" data-snooze-mins="tomorrow8am" data-tip="Stops the tab icon alert and shows the alert chip as snoozed until 8 AM tomorrow, for every admin. Emails, webhooks and endpoint badges are not affected."><i data-icon="bell-off" data-size="14"></i>8 AM tomorrow</button>
+                  <button class="btn btn-sm snooze-chip" data-snooze-mins="4320" data-tip="Stops the tab icon alert and shows the alert chip as snoozed for 3 days, for every admin. Emails, webhooks and endpoint badges are not affected."><i data-icon="bell-off" data-size="14"></i>3 days</button>
+                  <button class="btn btn-sm snooze-chip" data-snooze-mins="7200" data-tip="Stops the tab icon alert and shows the alert chip as snoozed for 5 days, for every admin. Emails, webhooks and endpoint badges are not affected."><i data-icon="bell-off" data-size="14"></i>5 days</button>
+                  <button class="btn btn-sm snooze-chip" data-snooze-mins="10080" data-tip="Stops the tab icon alert and shows the alert chip as snoozed for 1 week, for every admin. Emails, webhooks and endpoint badges are not affected."><i data-icon="bell-off" data-size="14"></i>1 week</button>
+                  <button class="btn btn-sm snooze-chip" data-snooze-mins="20160" data-tip="Stops the tab icon alert and shows the alert chip as snoozed for 2 weeks, for every admin. Emails, webhooks and endpoint badges are not affected."><i data-icon="bell-off" data-size="14"></i>2 weeks</button>
+                  <button class="btn btn-sm btn-danger" id="snoozeClearSettingsBtn" hidden>Clear snooze</button>
+                  <span class="meta" id="snoozeStatusText"></span>
+                </div>
+              </div>
             </div>
-          </div>
-          <div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-            <button class="btn btn-sm" id="appearanceResetBtn" data-tip="Sets the theme back to Light and the text size back to Medium.">Reset to defaults</button>
-            <span class="meta" id="appearanceStatus" style="margin-left:6px;"></span>
-          </div>
+          </section>
 
-          <hr style="margin:24px 0;border:0;border-top:1px solid var(--line);">
-
-          <h3 style="margin:0 0 4px;font-size:14px;">Master webhook URL</h3>
-          <p style="margin:0 0 10px;color:var(--ink-soft);font-size:13px;">Webhook events from every endpoint (IP changes, backup failures) are sent as JSON to this URL when webhooks are on for that endpoint (drawer, Config section). Set it once for all endpoints.</p>
-          <input type="url" id="masterWebhookUrl" placeholder="https://your-webhook.example.com/" style="width:100%;max-width:560px;padding:7px 10px;border:1px solid var(--control-line);border-radius:7px;font-size:13.5px;background:var(--surface);">
-          <div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-            <button class="btn btn-primary btn-sm" id="saveMasterWebhook">Save webhook URL</button>
-            <button class="btn btn-sm" id="clearMasterWebhook">Clear webhook URL</button>
-            <button class="btn btn-sm" id="testMasterWebhook" data-tip="Sends a sample event to the URL above through the worker, the same way real alerts go, so you can check it arrives.">Test webhook</button>
-            <button class="btn btn-sm btn-danger" id="resetAllHostsWebhook" data-tip="Removes every per-endpoint webhook URL, so all endpoints send to the master URL above. Asks first.">Reset all endpoints to master URL</button>
-            <span class="meta" id="masterWebhookStatus" style="margin-left:6px;"></span>
-          </div>
-          <div id="testWebhookResult" class="meta" style="margin-top:8px;font-family:var(--mono);font-size:11.5px;word-break:break-all;"></div>
-          <!-- Agent update chat message (0.14.177). Stored as
-               settings/notifications.webhookAgentUpdated, default OFF
-               when missing (unlike the email keys, which default on). -->
-          <div style="display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:14px;max-width:560px;margin-top:16px;">
-            <div style="min-width:0;overflow-wrap:anywhere;">
-              <label for="webhookAgentUpdatedToggle" style="font-size:13.5px;font-weight:600;cursor:pointer;" data-tip="One message per endpoint each time it reports a different agent version, so a release to the whole fleet posts one message per endpoint. Turning this on sends nothing by itself.">Send a chat message when an agent updates</label>
-              <div class="meta" id="webhookAgentUpdatedHint" style="font-size:12.5px;">Posts to the webhook when an endpoint reports a new agent version. Off by default. No email is sent.</div>
+          <section class="panel set-card" id="set-agent" aria-labelledby="setH-agent">
+            <div class="panel-header"><h2 id="setH-agent" tabindex="-1">Agent updates</h2><span class="set-who">Every admin</span></div>
+            <div class="panel-body">
+              <div class="set-blk">
+                <h3 class="set-blk-h">Latest agent version<span class="set-info" tabindex="0" role="img" aria-label="About the latest agent version: Watchtower picks up the newest watchtower-v* GitHub release on its own, for Download installer, the Agent update available badges and auto-update. Pin a version here to hold back a release while you test it." data-tip="Watchtower picks up the newest watchtower-v* GitHub release on its own, for Download installer, the Agent update available badges and auto-update. Pin a version here to hold back a release while you test it."><i data-icon="info" data-size="15"></i></span></h3>
+                <p class="set-help">Leave empty to use the newest GitHub release. Fill in only to pin a version.</p>
+                <div class="set-grid">
+                  <label class="set-lab" for="latestAgentVersion">Version</label>
+                  <input type="text" id="latestAgentVersion" class="set-inp set-inp-mono" spellcheck="false" autocomplete="off" placeholder="e.g. x.x.x">
+                  <label class="set-lab" for="latestAgentUrl">Download URL</label>
+                  <input type="url" id="latestAgentUrl" class="set-inp set-inp-mono" spellcheck="false" autocomplete="off" placeholder="e.g. https://github.com/.../watchtower-vX.X.X/Watchtower-Setup.exe">
+                  <label class="set-lab" for="latestAgentSha">SHA256</label>
+                  <input type="text" id="latestAgentSha" class="set-inp set-inp-mono" spellcheck="false" autocomplete="off" placeholder="e.g. 64-char hex (a1b2c3d4...)" aria-describedby="latestAgentShaHelp">
+                  <label class="set-lab set-lab-top" for="latestAgentNotes">Notes</label>
+                  <textarea id="latestAgentNotes" class="set-inp" rows="2" placeholder="e.g. What changed in this release"></textarea>
+                </div>
+                <p class="set-help" id="latestAgentShaHelp" style="margin:8px 0 0;">The agent checks the downloaded EXE against this SHA256 and refuses to run it if they do not match.</p>
+                <div class="set-actions">
+                  <button type="button" class="btn btn-primary btn-sm" id="saveLatestAgent">Save pin</button>
+                  <button type="button" class="btn btn-sm" id="clearLatestAgent" data-tip="Removes the pin, so Download installer and auto-update use the newest GitHub release again. Also empties Skip versions. Asks first.">Clear pin</button>
+                  <span class="meta" id="latestAgentStatus"></span>
+                </div>
+                <div class="callout" id="latestAgentDriftWarning" hidden style="background:#fef3c7;border:1px solid #fde68a;color:#78350f;padding:10px 12px;border-radius:8px;margin-top:14px;font-size:12.5px;line-height:1.5;">
+                  <b>Pinned version is older than what GitHub has.</b>
+                  <span id="latestAgentDriftDetail"></span>
+                  Pinning is meant for rollback or staging. To ship the newest build, click <b>Clear pin</b>.
+                </div>
+              </div>
+              <!-- Skip-versions blocklist: agent versions the worker's
+                   /latest-version never returns as "latest". A pinned
+                   version above bypasses this list. -->
+              <div class="set-blk">
+                <h3 class="set-blk-h"><label for="skipVersionsInput">Skip versions</label><span class="set-info" tabindex="0" role="img" aria-label="About skip versions: Watchtower leaves these out when it works out the newest version, so endpoints jump past a known-bad release to the next safe one. A pinned version above ignores this list." data-tip="Watchtower leaves these out when it works out the newest version, so endpoints jump past a known-bad release to the next safe one. A pinned version above ignores this list."><i data-icon="info" data-size="15"></i></span></h3>
+                <p class="set-help">Versions auto-update should jump past, separated by commas.</p>
+                <div class="set-inline">
+                  <input type="text" id="skipVersionsInput" class="set-inp set-inp-mono set-inp-wide" spellcheck="false" autocomplete="off" placeholder="e.g. 0.14.30, 0.14.31">
+                  <button type="button" class="btn btn-primary btn-sm" id="saveSkipVersions" aria-label="Save skip versions">Save</button>
+                  <button type="button" class="btn btn-sm" id="clearSkipVersions" aria-label="Clear skip versions">Clear</button>
+                  <span class="meta" id="skipVersionsStatus"></span>
+                </div>
+              </div>
             </div>
-            <label class="switch" data-tip="One message per endpoint each time it reports a different agent version, so a release to the whole fleet posts one message per endpoint. Turning this on sends nothing by itself."><input type="checkbox" id="webhookAgentUpdatedToggle" role="switch"><span class="slider"></span></label>
-          </div>
-          <div class="meta" id="webhookAgentUpdatedStatus" style="margin-top:4px;min-height:1em;"></div>
-          <div class="callout" style="background:var(--info-soft);border:1px solid #bae6fd;color:#075985;padding:10px 12px;border-radius:8px;margin-top:14px;font-size:12.5px;">
-            An endpoint's drawer can set a different URL for that endpoint only. The master URL above is the default for every endpoint. <b>Reset all endpoints to master URL</b> removes every per-endpoint URL at once, which helps after moving from several URLs to one.
-          </div>
+          </section>
 
-          <!-- Endpoint event alerts (0.14.181). Stored as
-               settings/notifications.webhookEndpointEvents and
-               .emailEndpointEvents; both OFF unless exactly true, like
-               webhookAgentUpdated. The worker reads them (0.4.0+). -->
-          <h3 style="margin:28px 0 4px;font-size:14px;">LogMeIn down and unexpected shutdowns</h3>
-          <p style="margin:0 0 10px;color:var(--ink-soft);font-size:13px;max-width:680px;">Every endpoint's Activity tab always records these. Turn a switch on to also be told when one happens. Both are off by default.</p>
-          <div style="display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px 14px;max-width:560px;">
-            <div style="min-width:0;overflow-wrap:anywhere;">
-              <label for="webhookEndpointEventsToggle" style="font-size:13.5px;font-weight:600;cursor:pointer;" data-tip="Sends a message when LogMeIn stops or is disabled on an endpoint, or when an endpoint loses power, is forced off or blue-screens. Not for planned restarts or shutdowns, sleep, network blips, or anything that happened more than 6 hours before Watchtower heard about it. The endpoint's own Config switches and snoozes still apply.">Google Chat message</label>
-              <div class="meta" id="webhookEndpointEventsHint" style="font-size:12.5px;">Posts to the webhook. One message per event, at most three per endpoint at a time.</div>
+          <section class="panel set-card" id="set-appearance" aria-labelledby="setH-appearance">
+            <div class="panel-header"><h2 id="setH-appearance" tabindex="-1">Appearance</h2><span class="set-who">Only your account</span></div>
+            <div class="panel-body">
+              <!-- Theme + text size. Mirrors the header quick toggles, adds
+                   Reset. Saved to localStorage at once and to /users/{uid}
+                   after sign-in, so it follows the admin across browsers. -->
+              <div class="set-ap-grid">
+                <span class="set-lab" id="apThemeLabel">Theme</span>
+                <div class="set-inline" role="group" aria-labelledby="apThemeLabel">
+                  <button class="btn btn-sm appearance-choice" data-appearance-theme="light"><i data-icon="sun" data-size="14"></i>Light</button>
+                  <button class="btn btn-sm appearance-choice" data-appearance-theme="dark"><i data-icon="moon" data-size="14"></i>Dark</button>
+                </div>
+                <span class="set-lab" id="apTextLabel">Text size</span>
+                <div class="set-inline" role="group" aria-labelledby="apTextLabel">
+                  <button class="btn btn-sm appearance-choice" data-appearance-text-size="small">Small</button>
+                  <button class="btn btn-sm appearance-choice" data-appearance-text-size="medium">Medium</button>
+                  <button class="btn btn-sm appearance-choice" data-appearance-text-size="large">Large</button>
+                </div>
+              </div>
+              <div class="set-actions">
+                <button class="btn btn-sm" id="appearanceResetBtn" data-tip="Sets the theme back to Light and the text size back to Medium.">Reset to defaults</button>
+                <span class="meta">Saved to your profile.</span>
+                <span class="meta" id="appearanceStatus"></span>
+              </div>
             </div>
-            <label class="switch" data-tip="Sends a message when LogMeIn stops or is disabled on an endpoint, or when an endpoint loses power, is forced off or blue-screens. Not for planned restarts or shutdowns, sleep, network blips, or anything that happened more than 6 hours before Watchtower heard about it."><input type="checkbox" id="webhookEndpointEventsToggle" role="switch"><span class="slider"></span></label>
-            <div style="min-width:0;overflow-wrap:anywhere;">
-              <label for="emailEndpointEventsToggle" style="font-size:13.5px;font-weight:600;cursor:pointer;" data-tip="Sends an email when LogMeIn stops or is disabled on an endpoint, or when an endpoint loses power, is forced off or blue-screens. Not for planned restarts or shutdowns, sleep, network blips, or anything that happened more than 6 hours before Watchtower heard about it. The endpoint's own Config switches and snoozes still apply.">Email</label>
-              <div class="meta" style="font-size:12.5px;">Sent to the same address as the other alert emails.</div>
-            </div>
-            <label class="switch" data-tip="Sends an email when LogMeIn stops or is disabled on an endpoint, or when an endpoint loses power, is forced off or blue-screens. Not for planned restarts or shutdowns, sleep, network blips, or anything that happened more than 6 hours before Watchtower heard about it."><input type="checkbox" id="emailEndpointEventsToggle" role="switch"><span class="slider"></span></label>
-          </div>
-          <div class="meta" id="endpointEventsStatus" style="margin-top:4px;min-height:1em;"></div>
+          </section>
 
-          <!-- Alert snooze -->
-          <h3 style="margin:28px 0 4px;font-size:14px;">Snooze tab icon alerts</h3>
-          <p style="margin:0 0 10px;color:var(--ink-soft);font-size:13px;">Stops the browser tab icon from blinking red or turning amber, and shows the alert chip as snoozed, until the snooze ends. Emails, webhooks and endpoint badges carry on as usual (to turn those off, use the Config switches in each endpoint's drawer). Applies to every admin, wherever they are signed in.</p>
-          <!-- Compact icon-led snooze chips. Each button shows the bell-
-               with-slash icon + the duration label so the whole row fits
-               on one line. Hover tooltip explains the longer-form
-               meaning (e.g. "Mute alerts for 1 hour" instead of the
-               cramped "1h"). -->
-          <div class="snooze-chips" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-            <button class="btn btn-sm snooze-chip" data-snooze-mins="60" data-tip="Stops the tab icon alert and shows the alert chip as snoozed for 1 hour, for every admin. Emails, webhooks and endpoint badges are not affected."><i data-icon="bell-off" data-size="14"></i>1 h</button>
-            <button class="btn btn-sm snooze-chip" data-snooze-mins="240" data-tip="Stops the tab icon alert and shows the alert chip as snoozed for 4 hours, for every admin. Emails, webhooks and endpoint badges are not affected."><i data-icon="bell-off" data-size="14"></i>4 h</button>
-            <button class="btn btn-sm snooze-chip" data-snooze-mins="endOfDay" data-tip="Stops the tab icon alert and shows the alert chip as snoozed until midnight tonight, for every admin. Emails, webhooks and endpoint badges are not affected."><i data-icon="bell-off" data-size="14"></i>End of day</button>
-            <button class="btn btn-sm snooze-chip" data-snooze-mins="tomorrow8am" data-tip="Stops the tab icon alert and shows the alert chip as snoozed until 8 AM tomorrow, for every admin. Emails, webhooks and endpoint badges are not affected."><i data-icon="bell-off" data-size="14"></i>8 AM tomorrow</button>
-            <button class="btn btn-sm snooze-chip" data-snooze-mins="4320" data-tip="Stops the tab icon alert and shows the alert chip as snoozed for 3 days, for every admin. Emails, webhooks and endpoint badges are not affected."><i data-icon="bell-off" data-size="14"></i>3 days</button>
-            <button class="btn btn-sm snooze-chip" data-snooze-mins="7200" data-tip="Stops the tab icon alert and shows the alert chip as snoozed for 5 days, for every admin. Emails, webhooks and endpoint badges are not affected."><i data-icon="bell-off" data-size="14"></i>5 days</button>
-            <button class="btn btn-sm snooze-chip" data-snooze-mins="10080" data-tip="Stops the tab icon alert and shows the alert chip as snoozed for 1 week, for every admin. Emails, webhooks and endpoint badges are not affected."><i data-icon="bell-off" data-size="14"></i>1 week</button>
-            <button class="btn btn-sm snooze-chip" data-snooze-mins="20160" data-tip="Stops the tab icon alert and shows the alert chip as snoozed for 2 weeks, for every admin. Emails, webhooks and endpoint badges are not affected."><i data-icon="bell-off" data-size="14"></i>2 weeks</button>
-            <button class="btn btn-sm btn-danger" id="snoozeClearSettingsBtn" hidden>Clear snooze</button>
-            <span class="meta" id="snoozeStatusText" style="margin-left:6px;"></span>
-          </div>
-
-          <!-- Backup disk age threshold -->
-          <h3 style="margin:28px 0 4px;font-size:14px;">Backup disk age alert</h3>
-          <p style="margin:0 0 10px;color:var(--ink-soft);font-size:13px;">Flags endpoints whose <b>primary backup disk</b> (the destination written to most recently) has its <i>oldest</i> backup older than this threshold. That means the disk has stayed in rotation that long without being swapped out. Catches drives near the end of their life before they fail. Default <b>2.5 years</b>, since consumer USB drives often degrade after that. Applies to all endpoints.</p>
-          <div style="display:grid;grid-template-columns:100px 1fr;gap:10px 12px;max-width:560px;align-items:center;">
-            <label for="backupDiskAgeDays" style="font-size:12px;text-transform:uppercase;color:var(--ink-faint);font-weight:600;">Threshold</label>
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              <input type="number" id="backupDiskAgeDays" min="1" max="36500" placeholder="913" style="padding:7px 10px;border:1px solid var(--control-line);border-radius:7px;font-size:13.5px;width:120px;">
-              <span style="font-size:13px;color:var(--ink-soft);">days <span class="meta" id="backupDiskAgeYearsHint" style="margin-left:6px;"></span></span>
-            </div>
-          </div>
-          <div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-            <button class="btn btn-primary btn-sm" id="saveBackupDiskAge">Save threshold</button>
-            <button class="btn btn-sm" id="resetBackupDiskAge" data-tip="Puts the threshold back to 913 days (2.5 years).">Reset to default</button>
-            <span class="meta" id="backupDiskAgeStatus" style="margin-left:6px;"></span>
-          </div>
-
-          <hr style="margin:24px 0;border:0;border-top:1px solid var(--line);">
-
-          <!-- Email notification opt-ins. Stored in /settings/notifications.
-               Each key gates the matching email send call in the worker.
-               Defaults to "all enabled" so existing fleets keep their
-               current behavior until the operator explicitly turns
-               something off. -->
-          <h3 style="margin:0 0 4px;font-size:14px;">Email notifications</h3>
-          <p style="margin:0 0 10px;color:var(--ink-soft);font-size:13px;">Choose which alert types send email. Turned-off email types still show on the dashboard and in Activity. Only the email stops. Webhooks are separate (switched per endpoint in the drawer's Config section).</p>
-          <div id="notifPrefsGrid" style="display:grid;grid-template-columns:max-content 1fr;gap:8px 14px;max-width:680px;align-items:start;">
-            <label style="display:flex;gap:8px;align-items:center;font-size:13.5px;cursor:pointer;">
-              <input type="checkbox" data-notif-key="intake" checked style="margin:0;">
-              <span style="font-weight:600;">New endpoint</span>
-            </label>
-            <span class="meta" style="font-size:12.5px;">Sent once when a new endpoint's agent checks in for the first time. Confirms an install worked, but can get noisy during big rollouts.</span>
-
-            <label style="display:flex;gap:8px;align-items:center;font-size:13.5px;cursor:pointer;">
-              <input type="checkbox" data-notif-key="ipChange" checked style="margin:0;">
-              <span style="font-weight:600;">External IP change</span>
-            </label>
-            <span class="meta" style="font-size:12.5px;">An endpoint's public IP changed between check-ins. Helps catch ISP failover, VPN drops or unexpected moves. On home internet lines with changing IPs this can fire weekly.</span>
-
-            <label style="display:flex;gap:8px;align-items:center;font-size:13.5px;cursor:pointer;">
-              <input type="checkbox" data-notif-key="omsaWarning" checked style="margin:0;">
-              <span style="font-weight:600;">Dell OMSA storage warning</span>
-            </label>
-            <span class="meta" style="font-size:12.5px;">A RAID array or physical disk reports a status other than OK. Fires once when it changes from OK to warning, not at every check-in while degraded.</span>
-
-            <label style="display:flex;gap:8px;align-items:center;font-size:13.5px;cursor:pointer;">
-              <input type="checkbox" data-notif-key="diskLow" checked style="margin:0;">
-              <span style="font-weight:600;">C: drive low capacity</span>
-            </label>
-            <span class="meta" style="font-size:12.5px;">The C: drive drops below 10% free or 10 GB free. Fires once when it crosses the line, then stays quiet until the drive recovers and drops again.</span>
-
-            <label style="display:flex;gap:8px;align-items:center;font-size:13.5px;cursor:pointer;">
-              <input type="checkbox" data-notif-key="backupDiskAged" checked style="margin:0;">
-              <span style="font-weight:600;">Backup disk aged out</span>
-            </label>
-            <span class="meta" style="font-size:12.5px;">The primary Windows Server Backup (WSB) disk has been in rotation longer than the threshold above. Fires once per disk. Swapping the disk clears it, and it can fire again later.</span>
-
-            <label style="display:flex;gap:8px;align-items:center;font-size:13.5px;cursor:pointer;">
-              <input type="checkbox" data-notif-key="backupFailure" checked style="margin:0;">
-              <span style="font-weight:600;">Backup failure (WSB)</span>
-            </label>
-            <span class="meta" style="font-size:12.5px;">Windows Server Backup reports a Failed or Error result on a new run. You get one email per failed run, not one per check-in.</span>
-
-            <label style="display:flex;gap:8px;align-items:center;font-size:13.5px;cursor:pointer;">
-              <input type="checkbox" data-notif-key="uninstall" checked style="margin:0;">
-              <span style="font-weight:600;">Agent uninstalled</span>
-            </label>
-            <span class="meta" style="font-size:12.5px;">Fires when the agent is uninstalled through Add/Remove Programs on an endpoint. The dashboard stops receiving data from that endpoint.</span>
-          </div>
-          <div style="margin-top:14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-            <button class="btn btn-primary btn-sm" id="saveNotifPrefs">Save email settings</button>
-            <button class="btn btn-sm" id="enableAllNotifPrefs" data-tip="Turns on every email type and saves. This is the default.">Turn on all</button>
-            <span class="meta" id="notifPrefsStatus" style="margin-left:6px;"></span>
-          </div>
-
-          <hr style="margin:24px 0;border:0;border-top:1px solid var(--line);">
-
-          <h3 style="margin:0 0 4px;font-size:14px;">Latest agent version <span class="meta" style="font-weight:400;text-transform:none;letter-spacing:0;">(optional override)</span></h3>
-          <p style="margin:0 0 10px;color:var(--ink-soft);font-size:13px;">When <code>build.ps1 -Publish</code> uploads a release to GitHub, Watchtower picks up the newest <code>watchtower-v*</code> release on its own. Download installer, the Agent update available badges and auto-update all use it, with nothing to paste. Fill in the fields below only to <b>pin or stage</b> a specific version, for example to hold back a hotfix while you test it. Leave them empty to use the newest GitHub release.</p>
-          <div style="display:grid;grid-template-columns:120px 1fr;gap:10px 12px;max-width:720px;align-items:center;">
-            <label for="latestAgentVersion" style="font-size:12px;text-transform:uppercase;color:var(--ink-faint);font-weight:600;">Version</label>
-            <input type="text" id="latestAgentVersion" placeholder="e.g. x.x.x" style="padding:7px 10px;border:1px solid var(--control-line);border-radius:7px;font-size:13.5px;font-family:var(--mono);">
-
-            <label for="latestAgentUrl" style="font-size:12px;text-transform:uppercase;color:var(--ink-faint);font-weight:600;">Download URL</label>
-            <input type="url" id="latestAgentUrl" placeholder="e.g. https://github.com/.../watchtower-vX.X.X/Watchtower-Setup.exe" style="padding:7px 10px;border:1px solid var(--control-line);border-radius:7px;font-size:12.5px;font-family:var(--mono);">
-
-            <label for="latestAgentSha" style="font-size:12px;text-transform:uppercase;color:var(--ink-faint);font-weight:600;">SHA256</label>
-            <input type="text" id="latestAgentSha" placeholder="e.g. 64-char hex (a1b2c3d4...)" style="padding:7px 10px;border:1px solid var(--control-line);border-radius:7px;font-size:12px;font-family:var(--mono);">
-
-            <label for="latestAgentNotes" style="font-size:12px;text-transform:uppercase;color:var(--ink-faint);font-weight:600;align-self:start;padding-top:7px;">Notes</label>
-            <textarea id="latestAgentNotes" rows="2" placeholder="e.g. What changed in this release" style="padding:7px 10px;border:1px solid var(--control-line);border-radius:7px;font-size:13.5px;font-family:var(--sans);resize:vertical;"></textarea>
-          </div>
-          <div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-            <button class="btn btn-primary btn-sm" id="saveLatestAgent">Save pin</button>
-            <button class="btn btn-sm" id="clearLatestAgent" data-tip="Removes the pin, so Download installer and auto-update use the newest GitHub release again. Also empties Skip versions. Asks first.">Clear pin (use newest GitHub release)</button>
-            <span class="meta" id="latestAgentStatus" style="margin-left:6px;"></span>
-          </div>
-          <div class="callout" id="latestAgentDriftWarning" hidden style="background:#fef3c7;border:1px solid #fde68a;color:#78350f;padding:10px 12px;border-radius:8px;margin-top:14px;font-size:12.5px;line-height:1.5;">
-            <b>Pinned version is older than what GitHub has.</b>
-            <span id="latestAgentDriftDetail"></span>
-            Pinning is meant for rollback or staging. To ship the newest build, click <b>Clear pin</b>.
-          </div>
-          <div class="callout" style="background:var(--info-soft);border:1px solid #bae6fd;color:#075985;padding:10px 12px;border-radius:8px;margin-top:14px;font-size:12.5px;">
-            The agent checks the SHA256 of the downloaded EXE against this value before running it. If they do not match, the install is refused, which protects against tampered uploads.
-          </div>
-
-          <!-- Skip-versions blocklist: comma-separated list of agent
-               versions that the worker's /latest-version should never
-               return as "latest." Used to fence off a known-bad release
-               so endpoints auto-update to the next safe version instead
-               of installing the broken one. The pinned version above
-               (if set) bypasses this list since it's an explicit admin
-               override. -->
-          <div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--line);">
-            <h4 style="margin:0 0 4px;font-size:13px;text-transform:uppercase;letter-spacing:0.04em;color:var(--ink-faint);font-weight:700;">Skip versions <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--ink-soft);">(auto-update blocklist)</span></h4>
-            <p style="margin:0 0 10px;color:var(--ink-soft);font-size:13px;">Agent versions the auto-updater should <b>skip</b>, separated by commas. Watchtower leaves these out when it works out the newest version, so endpoints jump past a known-bad release to the next safe one. Example: <code>0.14.30, 0.14.31</code></p>
-            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-              <input type="text" id="skipVersionsInput" placeholder="e.g. 0.14.30, 0.14.31" style="flex:1 1 320px;min-width:240px;padding:7px 10px;border:1px solid var(--control-line);border-radius:7px;font-size:13px;font-family:var(--mono);">
-              <button class="btn btn-primary btn-sm" id="saveSkipVersions">Save blocklist</button>
-              <button class="btn btn-sm" id="clearSkipVersions">Clear blocklist</button>
-              <span class="meta" id="skipVersionsStatus" style="margin-left:6px;"></span>
-            </div>
-          </div>
         </div>
       </div>
     </div>
@@ -3278,7 +3315,7 @@ const firebaseConfig = {
 // Release chore: also bump the version chip in docs.html (hard-coded
 // there) and the <title> literal at the top of this file, and add the
 // release's entry at the top of changelog.js.
-const APP_VERSION = "0.14.185";
+const APP_VERSION = "0.14.186";
 const ALLOWED_DOMAIN = "umbrellaautomation.com";
 const WORKER_URL = "https://watchtower-worker.umbrelladev.workers.dev";
 
@@ -3369,6 +3406,11 @@ const ICONS = {
   "wifi-off": '<path d="M12 20h.01"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/><path d="M5 12.859a10 10 0 0 1 5.17-2.69"/><path d="M19 12.859a10 10 0 0 0-2.007-1.523"/><path d="M2 8.82a15 15 0 0 1 4.177-2.643"/><path d="M22 8.82a15 15 0 0 0-11.288-3.764"/><path d="m2 2 20 20"/>',
   "cloud": '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9"/>',
   "cloud-off": '<path d="M10.94 5.274A7 7 0 0 1 15.71 10h1.79a4.5 4.5 0 0 1 4.222 6.057"/><path d="M18.796 18.81A4.5 4.5 0 0 1 17.5 19H9A7 7 0 0 1 5.79 5.78"/><path d="m2 2 20 20"/>',
+  // mail, message-square, lock: added v0.14.186 (Settings alert types
+  // table), same Lucide path data as the approved design options page.
+  "mail": '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
+  "message-square": '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  "lock": '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
 };
 // Sizes: 14 in badges, pills and dense cells; 16 in buttons and menus;
 // 18-20 for section headers and panels. Decorative by default
@@ -7156,235 +7198,401 @@ document.getElementById("resetBackupDiskAge").addEventListener("click", async ()
   }
 });
 
-// ============== Notification preferences wiring ==============
-// Mirror of the worker's NOTIF_KEYS list. Each checkbox in the
-// Settings panel writes a single boolean into /settings/notifications.
-// Live subscription paints the saved state into the checkboxes on
-// load (and on changes from other admin sessions).
-const NOTIF_PREF_KEYS = ['intake', 'ipChange', 'omsaWarning', 'diskLow', 'backupDiskAged', 'backupFailure', 'uninstall'];
+// ============== Notifications: alert types table (v0.14.186) ==============
+// Table C from the Settings design options page: one row per alert
+// type, an Off / On pair per channel (Email, Google Chat). Each click
+// writes ONE boolean into /settings/notifications with merge, so the
+// rest of the document (other switches, the audit stamp) stays. Keys
+// and defaults mirror the worker: NOTIF_KEYS (email, missing = on) and
+// WEBHOOK_PREF_KEYS (chat, missing = on for the types that always sent
+// a chat message, off for agent updates and endpoint events). Only a
+// real boolean overrides a default, same as the worker.
+// The design page also had a "Snoozed" state per cell; there is no
+// fleet-wide per-type snooze behind it, so the table offers Off and On.
+const NOTIF_TYPES = [
+  { id: "intake", name: "New endpoint", desc: "First report from a newly installed agent.",
+    email: { key: "intake", dflt: true }, chat: { key: "webhookIntake", dflt: true } },
+  { id: "ipChange", name: "External IP change", desc: "An endpoint's public IP differs from its last check-in.",
+    email: { key: "ipChange", dflt: true }, chat: { key: "webhookIpChange", dflt: true } },
+  { id: "omsa", name: "Dell hardware warning (OMSA)", desc: "Disk, controller or array warning. Repeats weekly while it lasts.",
+    email: { key: "omsaWarning", dflt: true }, chat: { key: "webhookOmsaWarning", dflt: true } },
+  { id: "diskLow", name: "C: drive low", desc: "Free space on C: is under the limit. Repeats weekly.",
+    email: { key: "diskLow", dflt: true }, chat: { key: "webhookDiskLow", dflt: true } },
+  { id: "backupFail", name: "Backup failed", desc: "Windows Server Backup did not succeed. Repeats weekly while it keeps failing.",
+    email: { key: "backupFailure", dflt: true }, chat: { key: "webhookBackupFailure", dflt: true } },
+  { id: "diskAged", name: "Backup disk too old", desc: "The backup disk has been in rotation longer than the limit under Alert rules.",
+    email: { key: "backupDiskAged", dflt: true }, chat: { key: "webhookBackupDiskAged", dflt: true } },
+  { id: "events", name: "LogMeIn down, unexpected shutdown or crash", desc: "From the endpoint's Windows event log. Needs agent 0.14.57 or newer.",
+    email: { key: "emailEndpointEvents", dflt: false }, chat: { key: "webhookEndpointEvents", dflt: false } },
+  { id: "agentUpdated", name: "Agent updated", desc: "An endpoint reports a new agent version. One message per endpoint per update.",
+    email: null, emailNa: { cap: "Chat only", tip: "Watchtower does not email agent updates. Activity records every update either way." },
+    chat: { key: "webhookAgentUpdated", dflt: false } },
+  { id: "uninstall", name: "Agent uninstalled", desc: "The agent was removed from an endpoint.",
+    email: { key: "uninstall", dflt: true },
+    chat: null, chatNa: { cap: "Email only", tip: "No chat message is sent for uninstalls." } },
+];
+const NT_CH = { email: "Email", chat: "Google Chat" };
+const NT_NOUN = { email: "emails", chat: "chat messages" };
+// Keys with a write in flight -> the value being written.
+const _ntBusy = new Map();
+state.notifPrefs = null;
 
-// Live-subscribe to /settings/notifications so checkboxes reflect the
-// saved state on first render AND update if another admin changes
-// them from a different browser session. Started at sign-in (like the
-// other listeners) so it never runs signed out, and re-callable for
-// "Try again".
+function _ntValue(spec) {
+  if (_ntBusy.has(spec.key)) return _ntBusy.get(spec.key);
+  const v = state.notifPrefs ? state.notifPrefs[spec.key] : undefined;
+  return typeof v === "boolean" ? v : spec.dflt;
+}
+function _ntInfo(text, label) {
+  return `<span class="set-info" tabindex="0" role="img" aria-label="${esc(label)}: ${esc(text)}" data-tip="${esc(text)}">${icon("info", { size: 15 })}</span>`;
+}
+function _ntNaCell(t, ch, cap, tip) {
+  return `<div class="nt-ctl"><span class="nt-na" aria-hidden="true">${icon("lock", { size: 15 })}</span>`
+    + `<span class="nt-cap"><span class="sr-only">${esc(NT_CH[ch])} not available for ${esc(t.name)}. </span>${esc(cap)}${_ntInfo(tip, `Why ${NT_CH[ch]} is not available for ${t.name}`)}</span></div>`;
+}
+function _ntSegCell(t, ch) {
+  const spec = t[ch];
+  const on = _ntValue(spec);
+  const busy = _ntBusy.has(spec.key);
+  const capId = `ntcap-${t.id}-${ch}`;
+  const b = (val, ico, lab) => {
+    const sel = (val === "on") === on;
+    return `<button type="button" role="radio" class="nt-${val}" aria-checked="${sel}" tabindex="${sel ? 0 : -1}" aria-label="${lab}"`
+      + `${busy ? ' aria-disabled="true"' : ""} data-nt="${t.id}" data-ch="${ch}" data-v="${val}" data-fk="nt-${t.id}-${ch}-${val}">${icon(ico, { size: 16 })}</button>`;
+  };
+  return `<div class="nt-ctl"><div class="nt-seg" role="radiogroup" aria-label="${esc(t.name)}, ${NT_CH[ch]}" aria-describedby="${capId}"${busy ? ' aria-busy="true"' : ""}>`
+    + b("off", "bell-off", "Off") + b("on", "bell", "On")
+    + `</div><span class="nt-cap" id="${capId}">${busy ? "Saving" : (on ? "On" : "Off")}</span></div>`;
+}
+function _ntCell(t, ch) {
+  const label = `<span class="nt-cell-label" aria-hidden="true">${icon(ch === "email" ? "mail" : "message-square", { size: 15 })}${NT_CH[ch]}</span>`;
+  let inner;
+  if (!t[ch]) {
+    const na = t[ch + "Na"];
+    inner = _ntNaCell(t, ch, na.cap, na.tip);
+  } else if (ch === "chat" && !state.globalWebhookUrl) {
+    inner = _ntNaCell(t, ch, "No URL set", "Save a Google Chat webhook URL under Delivery to turn chat messages on or off here. An endpoint with its own URL keeps sending with the choice saved before.");
+  } else {
+    inner = _ntSegCell(t, ch);
+  }
+  return `<td class="nt-c">${label}${inner}</td>`;
+}
+function renderNotifTable() {
+  const host = document.getElementById("ntHost");
+  if (!host) return;
+  const vs = srcViewState(["notifPrefs", "settingsWebhook"]);
+  let html;
+  if (vs.kind === "loading") html = `<div class="nt-state" role="status">Loading notification choices</div>`;
+  else if (vs.kind === "error") html = `<div class="nt-state">Notification choices did not load. Use Try again at the top of Settings.</div>`;
+  else {
+    html = `<table class="nt" aria-labelledby="ntH">`
+      + `<caption class="sr-only">Email and Google Chat switches for each alert type. Each change saves at once.</caption>`
+      + `<colgroup><col><col class="nt-c-ch"><col class="nt-c-ch"></colgroup>`
+      + `<thead><tr><th scope="col">Notification</th>`
+      + `<th scope="col"><span class="nt-th">${icon("mail", { size: 14 })}Email</span></th>`
+      + `<th scope="col"><span class="nt-th">${icon("message-square", { size: 14 })}Google Chat</span></th></tr></thead><tbody>`
+      + NOTIF_TYPES.map(t => `<tr><th scope="row"><span class="nt-name">${esc(t.name)}</span><span class="nt-desc">${esc(t.desc)}</span></th>${_ntCell(t, "email")}${_ntCell(t, "chat")}</tr>`).join("")
+      + `</tbody></table>`;
+  }
+  if (host._html === html) return;
+  // Keep keyboard focus on the same control across the re-render.
+  const ae = document.activeElement;
+  const fk = ae && host.contains(ae) && ae.dataset ? ae.dataset.fk : null;
+  host.innerHTML = html;
+  host._html = html;
+  if (fk) {
+    const el = host.querySelector(`[data-fk="${fk}"]`);
+    if (el) el.focus({ preventScroll: true });
+  }
+}
+
+async function _ntChoose(btn) {
+  if (btn.getAttribute("aria-disabled") === "true") return;
+  const t = NOTIF_TYPES.find(x => x.id === btn.dataset.nt);
+  const ch = btn.dataset.ch;
+  const spec = t && t[ch];
+  if (!spec || _ntBusy.has(spec.key)) return;
+  const want = btn.dataset.v === "on";
+  if (_ntValue(spec) === want) return;
+  const what = `${t.name} ${NT_NOUN[ch]}`;
+  _ntBusy.set(spec.key, want);
+  renderNotifTable();
+  try {
+    await setDoc(doc(db, "settings", "notifications"), {
+      [spec.key]: want,
+      updatedBy: state.profile && state.profile.email || "unknown",
+      updatedAt: new Date().toISOString(),
+    }, { merge: true });
+    state.notifPrefs = { ...(state.notifPrefs || {}), [spec.key]: want };
+    toast(`${what} turned ${want ? "on" : "off"}`);
+  } catch (e) {
+    toast(`Could not turn ${what} ${want ? "on" : "off"}. It is still ${want ? "off" : "on"}. ${failReason(e)}`, true);
+  } finally {
+    _ntBusy.delete(spec.key);
+    renderNotifTable();
+  }
+}
+// Click (or Space / Enter, which click a button) picks a value. Arrow
+// keys only move focus inside the pair, so walking through the table
+// with the keyboard never saves anything by accident.
+document.getElementById("ntHost").addEventListener("click", (e) => {
+  const btn = e.target.closest && e.target.closest("[data-nt]");
+  if (btn) _ntChoose(btn);
+});
+document.getElementById("ntHost").addEventListener("keydown", (e) => {
+  if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) return;
+  const item = e.target.closest && e.target.closest(".nt-seg > [role=radio]");
+  if (!item) return;
+  const items = Array.from(item.parentElement.querySelectorAll(":scope > [role=radio]"));
+  const i = items.indexOf(item);
+  let n;
+  if (e.key === "ArrowRight" || e.key === "ArrowDown") n = (i + 1) % items.length;
+  else if (e.key === "ArrowLeft" || e.key === "ArrowUp") n = (i - 1 + items.length) % items.length;
+  else n = e.key === "Home" ? 0 : items.length - 1;
+  e.preventDefault();
+  items.forEach(x => { x.tabIndex = -1; });
+  items[n].tabIndex = 0;
+  items[n].focus();
+});
+
+// Live-subscribe to /settings/notifications so the table reflects the
+// saved state on first render AND updates when another admin changes
+// it. Started at sign-in (like the other listeners) so it never runs
+// signed out, and re-callable for "Try again".
 function subscribeNotifPrefs() {
   if (state.unsub.notifPrefs) { state.unsub.notifPrefs(); state.unsub.notifPrefs = null; }
   srcLoading("notifPrefs", "notification settings", subscribeNotifPrefs, renderSettingsState);
   state.unsub.notifPrefs = onSnapshot(doc(db, "settings", "notifications"), (snap) => {
     srcReady("notifPrefs");
+    state.notifPrefs = snap.exists() ? (snap.data() || {}) : {};
     renderSettingsState();
-    _paintNotifPrefs(snap);
   }, err => {
     srcError("notifPrefs", err);
   });
 }
-function _paintNotifPrefs(snap) {
-  const data = snap.exists() ? (snap.data() || {}) : {};
-  for (const key of NOTIF_PREF_KEYS) {
-    const cb = document.querySelector(`[data-notif-key="${key}"]`);
-    if (!cb) continue;
-    // Missing field = default true (matches worker behavior). Only
-    // an explicit false unchecks the box.
-    cb.checked = data[key] !== false;
-  }
-  // webhookAgentUpdated is the one key that defaults OFF: only an
-  // explicit true turns it on (matches the worker's
-  // agentUpdatedPrefFromDoc).
-  state.webhookAgentUpdated = data.webhookAgentUpdated === true;
-  paintAgentUpdatedToggle();
-  // Endpoint event alerts (0.14.181): also off unless exactly true
-  // (matches the worker's prefs read).
-  state.webhookEndpointEvents = data.webhookEndpointEvents === true;
-  state.emailEndpointEvents = data.emailEndpointEvents === true;
-  paintEndpointEventToggles();
+
+// ============== Delivery: webhook URL actions ==============
+function _setWebhookErr(msg) {
+  const err = document.getElementById("masterWebhookErr");
+  const inp = document.getElementById("masterWebhookUrl");
+  if (err) { err.textContent = msg || ""; err.hidden = !msg; }
+  if (inp) { if (msg) inp.setAttribute("aria-invalid", "true"); else inp.removeAttribute("aria-invalid"); }
 }
-
-// Settings switch "Send a chat message when an agent updates". Disabled
-// until a master webhook URL is saved; re-painted from both the
-// notifications listener and the settings/webhook listener.
-const AGENT_UPDATED_HINT = "Posts to the webhook when an endpoint reports a new agent version. Off by default. No email is sent.";
-function paintAgentUpdatedToggle() {
-  const cb = document.getElementById("webhookAgentUpdatedToggle");
-  const hint = document.getElementById("webhookAgentUpdatedHint");
-  if (!cb) return;
-  if (cb.dataset.busy === "1") return;
-  const hasUrl = Boolean(state.globalWebhookUrl);
-  cb.checked = state.webhookAgentUpdated === true;
-  cb.disabled = !hasUrl;
-  if (hint) hint.textContent = hasUrl ? AGENT_UPDATED_HINT : `${AGENT_UPDATED_HINT} Save a webhook URL first.`;
-}
-
-document.getElementById("webhookAgentUpdatedToggle").addEventListener("change", async (ev) => {
-  const cb = ev.currentTarget;
-  const on = cb.checked;
-  const status = document.getElementById("webhookAgentUpdatedStatus");
-  if (status) status.textContent = "Saving";
-  await withBusy(cb, "Saving", async () => {
-    try {
-      // merge: only this field (plus the audit stamp) changes; the email
-      // switches in the same document stay as they are.
-      await setDoc(doc(db, "settings", "notifications"), {
-        webhookAgentUpdated: on,
-        updatedBy: state.profile && state.profile.email || "unknown",
-        updatedAt: new Date().toISOString(),
-      }, { merge: true });
-      state.webhookAgentUpdated = on;
-      toast(on ? "Agent update messages turned on" : "Agent update messages turned off");
-    } catch (e) {
-      cb.checked = !on;
-      toast(`Could not change agent update messages. ${failReason(e)}`, true);
-    }
-  });
-  if (status) status.textContent = "";
-  paintAgentUpdatedToggle();
-});
-
-// Settings switches "LogMeIn down and unexpected shutdowns" (0.14.181),
-// written the same way as the agent-update switch above: one merged
-// field per click, so the email checkboxes in the same document stay.
-// The chat switch is disabled until a master webhook URL is saved.
-const ENDPOINT_EVENTS_CHAT_HINT = "Posts to the webhook. One message per event, at most three per endpoint at a time.";
-function paintEndpointEventToggles() {
-  const chat = document.getElementById("webhookEndpointEventsToggle");
-  const mail = document.getElementById("emailEndpointEventsToggle");
-  const hint = document.getElementById("webhookEndpointEventsHint");
-  const hasUrl = Boolean(state.globalWebhookUrl);
-  if (chat && chat.dataset.busy !== "1") {
-    chat.checked = state.webhookEndpointEvents === true;
-    chat.disabled = !hasUrl;
-  }
-  if (hint) hint.textContent = hasUrl ? ENDPOINT_EVENTS_CHAT_HINT : `${ENDPOINT_EVENTS_CHAT_HINT} Save a webhook URL first.`;
-  if (mail && mail.dataset.busy !== "1") mail.checked = state.emailEndpointEvents === true;
-}
-for (const [id, key, what] of [
-  ["webhookEndpointEventsToggle", "webhookEndpointEvents", "Chat messages for LogMeIn down and unexpected shutdowns"],
-  ["emailEndpointEventsToggle", "emailEndpointEvents", "Emails for LogMeIn down and unexpected shutdowns"],
-]) {
-  document.getElementById(id).addEventListener("change", async (ev) => {
-    const cb = ev.currentTarget;
-    const on = cb.checked;
-    const status = document.getElementById("endpointEventsStatus");
-    if (status) status.textContent = "Saving";
-    await withBusy(cb, "Saving", async () => {
-      try {
-        await setDoc(doc(db, "settings", "notifications"), {
-          [key]: on,
-          updatedBy: state.profile && state.profile.email || "unknown",
-          updatedAt: new Date().toISOString(),
-        }, { merge: true });
-        state[key] = on;
-        toast(`${what} turned ${on ? "on" : "off"}`);
-      } catch (e) {
-        cb.checked = !on;
-        toast(`Could not change ${what.charAt(0).toLowerCase() + what.slice(1)}. ${failReason(e)}`, true);
-      }
-    });
-    if (status) status.textContent = "";
-    paintEndpointEventToggles();
-  });
-}
-
-document.getElementById("saveNotifPrefs").addEventListener("click", async () => {
-  const status = document.getElementById("notifPrefsStatus");
-  const payload = {
-    updatedBy: state.profile && state.profile.email || "unknown",
-    updatedAt: new Date().toISOString(),
-  };
-  for (const key of NOTIF_PREF_KEYS) {
-    const cb = document.querySelector(`[data-notif-key="${key}"]`);
-    payload[key] = !!(cb && cb.checked);
-  }
-  await withBusy(document.getElementById("saveNotifPrefs"), "Saving", async () => {
-    try {
-      // merge (0.14.177): every email key is written anyway; merging keeps
-      // webhookAgentUpdated, which this form does not own.
-      await setDoc(doc(db, "settings", "notifications"), payload, { merge: true });
-      if (status) status.textContent = `Saved.`;
-      setTimeout(() => { if (status) status.textContent = ""; }, 3000);
-    } catch (e) {
-      // The ticked boxes stay as the user left them.
-      if (status) status.textContent = "";
-      toast(`Could not save email notification settings. ${failReason(e)}`, true);
-    }
-  });
-});
-
-document.getElementById("enableAllNotifPrefs").addEventListener("click", async () => {
-  // Tick every box in the UI, then trigger Save so the change persists.
-  for (const key of NOTIF_PREF_KEYS) {
-    const cb = document.querySelector(`[data-notif-key="${key}"]`);
-    if (cb) cb.checked = true;
-  }
-  document.getElementById("saveNotifPrefs").click();
-});
-
 document.getElementById("saveMasterWebhook").addEventListener("click", () => {
   saveMasterWebhook(document.getElementById("masterWebhookUrl").value);
 });
-document.getElementById("clearMasterWebhook").addEventListener("click", () => {
-  document.getElementById("masterWebhookUrl").value = "";
-  saveMasterWebhook("");
+document.getElementById("masterWebhookUrl").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); document.getElementById("saveMasterWebhook").click(); }
 });
-document.getElementById("testMasterWebhook").addEventListener("click", async () => {
+document.getElementById("masterWebhookUrl").addEventListener("input", () => _setWebhookErr(""));
+document.getElementById("testMasterWebhook").addEventListener("click", async (ev) => {
   // Use whatever's currently in the input (not necessarily saved yet) so
   // the operator can test before committing the URL to settings.
   const url = document.getElementById("masterWebhookUrl").value.trim();
   const result = document.getElementById("testWebhookResult");
   if (!url) {
-    if (result) result.innerHTML = `<span style="color:var(--danger);">Enter a webhook URL to test.</span>`;
+    _setWebhookErr("Enter a webhook URL first, then send a test.");
+    document.getElementById("masterWebhookUrl").focus();
     return;
   }
-  if (result) result.innerHTML = `<span class="meta">Sending sample event…</span>`;
-  try {
-    const idToken = await auth.currentUser.getIdToken();
-    const r = await fetch(`${WORKER_URL}/test-webhook`, {
-      method: "POST",
-      headers: { "Authorization": `Bearer ${idToken}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ url }),
-    });
-    const data = await r.json().catch(() => ({}));
-    // Show what shape the worker actually sent so the operator can debug
-    // mismatches between their receiver and what we adapted to.
-    const sentBlock = data.sent
-      ? `<details style="margin-top:6px;"><summary class="meta" style="cursor:pointer;">Show sent payload</summary><pre style="background:#0a1a26;color:#c8e6e6;padding:8px 10px;border-radius:6px;margin:6px 0 0;font-size:11px;white-space:pre-wrap;word-break:break-all;">${esc(JSON.stringify(data.sent, null, 2))}</pre></details>`
-      : "";
-    if (data.ok) {
-      result.innerHTML = `<span style="color:var(--ok);">${icon("shield-check", { size: 14 })} ${esc(String(data.status))} OK</span> &middot; <span class="meta">${esc((data.body || "").slice(0, 200) || "(empty response)")}</span>${sentBlock}`;
-    } else {
-      const status = data.status ? `HTTP ${data.status}` : "Failed";
-      const detail = data.error || data.body || "No details returned";
-      result.innerHTML = `<span style="color:var(--danger);">${icon("x", { size: 14 })} ${esc(status)}</span> &middot; <span class="meta">${esc(String(detail).slice(0, 300))}</span>${sentBlock}`;
+  _setWebhookErr("");
+  if (result) result.innerHTML = "";
+  await withBusy(ev.currentTarget, "Sending", async () => {
+    try {
+      const idToken = await auth.currentUser.getIdToken();
+      const r = await fetch(`${WORKER_URL}/test-webhook`, {
+        method: "POST",
+        headers: { "Authorization": `Bearer ${idToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ url }),
+      });
+      const data = await r.json().catch(() => ({}));
+      // Show what shape the worker actually sent so the operator can debug
+      // mismatches between their receiver and what we adapted to.
+      const sentBlock = data.sent
+        ? `<details style="margin-top:6px;"><summary class="meta" style="cursor:pointer;">Show sent payload</summary><pre style="background:#0a1a26;color:#c8e6e6;padding:8px 10px;border-radius:6px;margin:6px 0 0;font-size:11px;white-space:pre-wrap;word-break:break-all;">${esc(JSON.stringify(data.sent, null, 2))}</pre></details>`
+        : "";
+      if (data.ok) {
+        result.innerHTML = `<span style="color:var(--ok);">${icon("shield-check", { size: 14 })} ${esc(String(data.status))} OK</span> &middot; <span class="meta">${esc((data.body || "").slice(0, 200) || "(empty response)")}</span>${sentBlock}`;
+      } else {
+        const status = data.status ? `HTTP ${data.status}` : "Not sent";
+        const detail = data.error || data.body || "No details returned";
+        result.innerHTML = `<span style="color:var(--danger);">${icon("x", { size: 14 })} ${esc(status)}</span> &middot; <span class="meta">${esc(String(detail).slice(0, 300))}</span>${sentBlock}`;
+      }
+    } catch (e) {
+      if (result) result.innerHTML = `<span style="color:var(--danger);">Could not send the test. ${esc(failReason(e))}</span>`;
     }
-  } catch (e) {
-    if (result) result.innerHTML = `<span style="color:var(--danger);">Could not send the test. ${esc(failReason(e))}</span>`;
-  }
+  });
 });
-document.getElementById("resetAllHostsWebhook").addEventListener("click", async () => {
-  const overrides = state.agents.filter(a => a.config && a.config.webhookUrl);
-  if (overrides.length === 0) {
-    toast("No endpoints have their own webhook URL to reset.");
+
+// "More" menu (Clear URL, Reset all endpoints to this URL), drawn in the
+// shared #badgePopover so it gets the same focus, Escape and
+// click-outside handling as the other small menus.
+document.getElementById("webhookMoreBtn").addEventListener("click", (e) => {
+  e.stopPropagation();
+  const btn = e.currentTarget;
+  const pop = document.getElementById("badgePopover");
+  if (!pop.hidden && btn.getAttribute("aria-expanded") === "true") { _closeBadgePopover(); return; }
+  pop.innerHTML = `<div class="pop-title">Webhook URL</div>
+    <button type="button" class="pop-action" data-wm="clear">Clear URL<span class="pop-hint">Chat alerts stop until a URL is added.</span></button>
+    <div class="pop-divider" role="separator"></div>
+    <button type="button" class="pop-action danger" data-wm="reset">Reset all endpoints to this URL<span class="pop-hint">Removes every per-endpoint URL. Asks first.</span></button>`;
+  pop.style.maxWidth = "300px";
+  pop.hidden = false;
+  btn.setAttribute("aria-expanded", "true");
+  btn.dataset.popTrigger = "1";
+  const r = btn.getBoundingClientRect(), pr = pop.getBoundingClientRect();
+  let top = r.bottom + 6;
+  if (top + pr.height > window.innerHeight - 8) top = Math.max(8, r.top - pr.height - 6);
+  pop.style.top = `${top}px`;
+  pop.style.left = `${Math.max(8, Math.min(window.innerWidth - pr.width - 8, r.left))}px`;
+  pop.querySelectorAll("[data-wm]").forEach(b => b.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    const act = b.dataset.wm;
+    _closeBadgePopover();
+    btn.focus({ preventScroll: true });
+    if (act === "clear") clearMasterWebhook();
+    else resetAllEndpointWebhooks();
+  }));
+});
+
+async function clearMasterWebhook() {
+  if (!state.globalWebhookUrl) {
+    document.getElementById("masterWebhookUrl").value = "";
+    _setWebhookErr("");
+    toast("No webhook URL is saved, so there is nothing to clear.");
     return;
   }
-  const n = overrides.length, hostWord = `endpoint${n === 1 ? "" : "s"}`;
-  let failed = 0;
-  const ok = await askConfirm({
-    title: `Reset webhook on ${n} ${hostWord}?`,
-    message: `The per-endpoint webhook URL on ${n} ${hostWord} is removed, so they all send to the master URL after their next config read. The old per-endpoint URLs are not kept.`,
-    confirmLabel: `Reset ${n} ${hostWord}`, busyLabel: "Resetting",
-    // writeConfig reports each host's own failure in a toast.
+  await saveMasterWebhook("");
+  _webhookMoreRefocus();
+}
+// withBusy disables the More button while it works, which drops focus;
+// put it back so a keyboard user stays where they were.
+function _webhookMoreRefocus() {
+  const b = document.getElementById("webhookMoreBtn");
+  const ae = document.activeElement;
+  if (b && (!ae || ae === document.body)) b.focus({ preventScroll: true });
+}
+
+// Reset all endpoints to this URL: removes every per-endpoint webhookUrl.
+// The dashboard only reads an endpoint's config doc when its drawer is
+// open, so this first reads every endpoint's config (four at a time) to
+// find and count the ones with their own URL, then asks, then writes in
+// batches of 10 with progress on the confirm button.
+async function resetAllEndpointWebhooks() {
+  const moreBtn = document.getElementById("webhookMoreBtn");
+  if (!state.globalWebhookUrl) {
+    toast("Save a webhook URL first, then reset the endpoints to it.", true);
+    return;
+  }
+  const agents = state.agents.filter(a => a && a.id);
+  const found = [];
+  let readFailed = 0, firstReadErr = null;
+  await withBusy(moreBtn, "Checking", async () => {
+    let next = 0, done = 0;
+    const worker = async () => {
+      while (next < agents.length) {
+        const a = agents[next++];
+        try {
+          const snap = await getDoc(doc(db, "agents", a.id, "config", "current"));
+          const c = snap.exists() ? (snap.data() || {}) : {};
+          if (c.webhookUrl) found.push({ id: a.id, name: a.hostname || a.id });
+        } catch (e) { readFailed++; firstReadErr = firstReadErr || e; }
+        done++;
+        if (moreBtn.isConnected) moreBtn.textContent = `Checking ${done} of ${agents.length}`;
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(4, agents.length) }, worker));
+  });
+  _webhookMoreRefocus();
+  if (readFailed) {
+    toast(`Could not read the settings of ${readFailed} endpoint${readFailed === 1 ? "" : "s"}, so nothing was reset. ${failReason(firstReadErr)}`, true);
+    return;
+  }
+  if (!found.length) {
+    toast("No endpoint has its own webhook URL. Every endpoint already uses this one.");
+    return;
+  }
+  found.sort((x, y) => String(x.name).localeCompare(String(y.name)));
+  const n = found.length, word = `endpoint${n === 1 ? "" : "s"}`;
+  const shown = found.slice(0, 8).map(f => f.name);
+  if (n > 8) shown.push(`and ${n - 8} more`);
+  let failed = [];
+  const ok = await askTypedConfirm({
+    title: `Reset ${n} ${word} to this URL?`,
+    message: `${n} ${word} ${n === 1 ? "has its" : "have their"} own webhook URL. Resetting removes it, so ${n === 1 ? "it sends" : "they send"} chat alerts to the URL saved here after the next check-in.`,
+    details: shown,
+    undo: "The old per-endpoint URLs are not kept. To use one again, type it into that endpoint's drawer.",
+    fallback: "reset",
+    confirmLabel: `Reset ${n} ${word}`,
+    busyLabel: "Resetting",
+    failText: "",
     action: async () => {
-      failed = 0;
-      for (const a of overrides) {
-        try { await writeConfig(a.id, "webhookUrl", null); } catch { failed++; }
+      failed = [];
+      let firstErr = null;
+      const okBtn = document.getElementById("askTypedOk");
+      for (let i = 0; i < found.length; i += 10) {
+        const chunk = found.slice(i, i + 10);
+        const res = await Promise.allSettled(chunk.map(f => updateDoc(doc(db, "agents", f.id, "config", "current"), {
+          webhookUrl: null,
+          updatedAt: new Date().toISOString(),
+          updatedBy: state.user && state.user.email || "unknown",
+        })));
+        res.forEach((r, k) => { if (r.status === "rejected") { failed.push(chunk[k]); firstErr = firstErr || r.reason; } });
+        if (okBtn && okBtn.isConnected) okBtn.textContent = `Resetting ${Math.min(i + 10, n)} of ${n}`;
+      }
+      if (failed.length === n) {
+        const e = new Error("reset failed");
+        e.userMessage = `None of the ${n} ${word} were reset. ${failReason(firstErr)}`;
+        throw e;
       }
     },
   });
   if (!ok) return;
-  toast(failed === 0
-    ? `Reset ${n} ${hostWord} to the master URL`
-    : `Reset ${n - failed} of ${n} ${hostWord}. ${failed} failed; try again.`, failed > 0);
+  if (!failed.length) {
+    toast(`Reset ${n} ${word}. They now send chat alerts to this URL.`);
+  } else {
+    const names = failed.slice(0, 5).map(f => f.name).join(", ") + (failed.length > 5 ? ` and ${failed.length - 5} more` : "");
+    toast(`Reset ${n - failed.length} of ${n} ${word}. Not reset: ${names}. Use Reset all endpoints again to retry them.`, true);
+  }
+}
+
+// ============== Settings section list (layout 1) ==============
+// The links jump to a card and move focus to its heading. The address
+// bar is left alone: the hash holds the Endpoints filters. While the
+// Settings tab is showing, the link for the card at the top of the
+// view is marked current.
+let _setSpyLockUntil = 0;
+function _setNavCurrent(id) {
+  document.querySelectorAll(".set-nav a").forEach(a => {
+    if (a.dataset.setNav === id) a.setAttribute("aria-current", "true");
+    else a.removeAttribute("aria-current");
+  });
+}
+document.querySelector(".set-nav").addEventListener("click", (e) => {
+  const a = e.target.closest && e.target.closest("a[data-set-nav]");
+  if (!a) return;
+  e.preventDefault();
+  const id = a.dataset.setNav;
+  const card = document.getElementById(`set-${id}`);
+  if (!card) return;
+  _setSpyLockUntil = Date.now() + 600;
+  _setNavCurrent(id);
+  document.querySelectorAll(".set-card.is-target").forEach(c => c.classList.remove("is-target"));
+  card.classList.add("is-target");
+  card.scrollIntoView({ block: "start" });
+  const h = document.getElementById(`setH-${id}`);
+  if (h) h.focus({ preventScroll: true });
 });
+window.addEventListener("scroll", () => {
+  if (Date.now() < _setSpyLockUntil) return;
+  const pane = document.querySelector('.tab-pane[data-tab="settings"]');
+  if (!pane || pane.hidden || getComputedStyle(document.querySelector(".set-nav")).position !== "sticky") return;
+  const hdr = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--wt-hdr")) || 56;
+  let cur = "notifications";
+  document.querySelectorAll(".set-card").forEach(c => {
+    if (c.getBoundingClientRect().top <= hdr + 60) cur = c.id.replace(/^set-/, "");
+  });
+  _setNavCurrent(cur);
+}, { passive: true });
 document.getElementById("saveLatestAgent").addEventListener("click", saveLatestAgent);
 document.getElementById("clearLatestAgent").addEventListener("click", clearLatestAgent);
 document.getElementById("saveSkipVersions").addEventListener("click", saveSkipVersions);
@@ -7499,6 +7707,7 @@ const SETTINGS_SOURCES = ["settingsWebhook", "notifPrefs", "alertSnooze", "backu
 function renderSettingsState() {
   const slot = document.getElementById("settingsState");
   if (slot) paintSourceState(slot, SETTINGS_SOURCES, "settings");
+  renderNotifTable();
 }
 
 function subscribeAlertSnooze() {
@@ -7977,8 +8186,7 @@ function subscribeSettings() {
     if (input && document.activeElement !== input) {
       input.value = state.globalWebhookUrl;
     }
-    paintAgentUpdatedToggle();
-    paintEndpointEventToggles();
+    renderNotifTable();
     // If the drawer's open for some host, re-render so the "current master
     // URL" hint reflects whatever just changed.
     if (state.openPcId) renderDrawer(state.openPcId);
@@ -9673,12 +9881,15 @@ function renderFeed() {
 
 async function saveMasterWebhook(url) {
   const trimmed = (url || "").trim();
-  const status = document.getElementById("masterWebhookStatus");
-  if (trimmed && !/^https?:\/\//i.test(trimmed)) {
-    if (status) status.textContent = "The URL must start with http:// or https://.";
+  const inp = document.getElementById("masterWebhookUrl");
+  if (trimmed && !/^https?:\/\/\S+$/i.test(trimmed)) {
+    _setWebhookErr("Enter a full URL that starts with https:// or http://, with no spaces.");
+    if (inp) inp.focus();
     return;
   }
-  const btn = document.getElementById(trimmed ? "saveMasterWebhook" : "clearMasterWebhook");
+  _setWebhookErr("");
+  // Clear runs from the More menu, so the More button carries its busy state.
+  const btn = document.getElementById(trimmed ? "saveMasterWebhook" : "webhookMoreBtn");
   await withBusy(btn, trimmed ? "Saving" : "Clearing", async () => {
     try {
       await setDoc(doc(db, "settings", "webhook"), {
@@ -9686,14 +9897,13 @@ async function saveMasterWebhook(url) {
         updatedAt: new Date().toISOString(),
         updatedBy: state.user.email,
       });
-      if (status) status.textContent = trimmed ? "Saved." : "Cleared.";
-      setTimeout(() => { if (status) status.textContent = ""; }, 2500);
+      if (inp) inp.value = trimmed;
+      toast(trimmed ? "Webhook URL saved" : "Webhook URL cleared. Chat alerts stop, except on endpoints with their own URL.");
     } catch (e) {
       // The URL the user typed stays in the field. A failed Clear puts
       // the saved URL back, since it is still the one in use.
-      if (status) status.textContent = "";
-      if (!trimmed) { const inp = document.getElementById("masterWebhookUrl"); if (inp) inp.value = state.globalWebhookUrl || ""; }
-      toast(`Could not save the webhook URL. ${failReason(e)}`, true);
+      if (!trimmed && inp) inp.value = state.globalWebhookUrl || "";
+      toast(`Could not ${trimmed ? "save" : "clear"} the webhook URL. ${failReason(e)}`, true);
     }
   });
 }
@@ -16000,6 +16210,8 @@ function _closeBadgePopover() {
   // or chip that opened it instead of dropping it on <body>.
   const hadFocus = pop.contains(document.activeElement);
   pop.hidden = true; pop.innerHTML = '';
+  // A menu button that opened it (Settings > More) reads as closed again.
+  document.querySelectorAll('[data-pop-trigger][aria-expanded="true"]').forEach(b => b.setAttribute('aria-expanded', 'false'));
   const ret = _popReturn;
   _popReturn = null;
   if (hadFocus) _restoreFocus(ret);

@@ -46,16 +46,29 @@ Worker URL: `https://watchtower-worker.umbrelladev.workers.dev`
 npm test
 ```
 
-Runs `test/agent-updated.test.mjs`, `test/enable-logmein.test.mjs`
-and `test/endpoint-events.test.mjs` with plain node. No install needed.
+Runs `test/agent-updated.test.mjs`, `test/enable-logmein.test.mjs`,
+`test/endpoint-events.test.mjs`, `test/ip-geo.test.mjs` and
+`test/notification-prefs.test.mjs` with plain node. No install needed.
 Covers the agent version change logic, the `agent_updated` webhook
 bodies, Turn LogMeIn on (the request endpoint, exactly-once delivery at
-check-in, and storing the agent's result) and the endpoint event log
+check-in, and storing the agent's result), the endpoint event log
 (auth, sanitizing, no duplicates on resend, the activity mirror, the two
-alert switches, retention). Nothing in them calls the network; Firestore
+alert switches, retention), the ISP and location lookup, and the chat
+switch per alert type (defaults, each type gated by its own switch). Nothing in them calls the network; Firestore
 is an in-memory fake.
 
 ## Changes
+
+- **0.5.0** (dashboard 0.14.186): a chat switch per alert type. Each
+  type that posts a chat message has a boolean in
+  `settings/notifications` beside its email key: `webhookIntake`,
+  `webhookIpChange`, `webhookOmsaWarning`, `webhookDiskLow`,
+  `webhookBackupDiskAged`, `webhookBackupFailure` (missing means on, so
+  nothing changes on deploy), plus the existing `webhookAgentUpdated`
+  and `webhookEndpointEvents` (missing means off). Every chat send goes
+  through one gate, `chatAlertAllowed()`: the type's switch, then the
+  endpoint's own webhook switch and a resolved URL, as before. Email
+  keys are unchanged. Uninstalls still send email only.
 
 - **0.4.0** (agent 0.14.57): endpoint event log. Each endpoint now keeps
   a log of when it started, shut down or restarted (and who started a

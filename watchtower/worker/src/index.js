@@ -1165,7 +1165,7 @@ function decideEndpointEventAlerts(input) {
   const none = { alerts: [], moreCount: 0, email: false, webhook: false };
   if (cfg.enabled === false || i.retired || i.snoozed) return none;
   const email = prefs.emailEndpointEvents === true && cfg.emailEnabled !== false && i.emailReady === true;
-  const webhook = prefs.webhookEndpointEvents === true && cfg.webhookEnabled !== false && Boolean(i.webhookUrl);
+  const webhook = chatAlertAllowed(prefs, cfg, i.webhookUrl, 'endpointEvents');
   if (!email && !webhook) return none;
   const nowMs = Number.isFinite(i.nowMs) ? i.nowMs : Date.now();
   const offTimes = [...(i.batch || []), ...(i.storedNearby || [])]
@@ -1418,7 +1418,7 @@ async function processEndpointEvents(env, accessToken, ctx, opts) {
       const ac = await opts.alertContext();
       const config = ac.config || {};
       const prefs = ac.notifPrefs || {};
-      const anySwitch = prefs.webhookEndpointEvents === true || prefs.emailEndpointEvents === true;
+      const anySwitch = webhookTypeOn(prefs, 'endpointEvents') || prefs.emailEndpointEvents === true;
       let storedNearby = [];
       const lmi = candidates.filter((ev) => ev.kind === 'lmi_down');
       if (anySwitch && lmi.length) {
@@ -3165,7 +3165,7 @@ async function handleCheckin(request, env, ctx) {
       prevVer,
       newVer: agentVersion,
       forced: config.forceUpdate === true,
-      prefOn: notifPrefs.webhookAgentUpdated === true,
+      prefOn: webhookTypeOn(notifPrefs, 'agentUpdated'),
       webhookUrl: effectiveWebhookUrl,
       config,
       retired: isRetired,
@@ -3248,7 +3248,7 @@ async function handleCheckin(request, env, ctx) {
         }).catch((e) => console.error('Intake email failed:', e))
       );
     }
-    if (config.webhookEnabled !== false && effectiveWebhookUrl) {
+    if (chatAlertAllowed(notifPrefs, config, effectiveWebhookUrl, 'intake')) {
       // Match the shape of the other event webhooks (event + pcId + hostname
       // + client + when + relevant extras). humanSummary() in postWebhook
       // turns event='host_onboarded' into a readable line for chat receivers.
@@ -3299,11 +3299,11 @@ async function handleCheckin(request, env, ctx) {
         }).catch((e) => console.error('Resend email failed:', e))
       );
     }
-    // Default-on when a URL exists: webhookEnabled === false is the only
-    // way to silence webhooks on a host that has an effective URL. null
-    // (never explicitly set) reads as "on" so a new master URL starts
-    // firing across the fleet immediately.
-    if (config.webhookEnabled !== false && effectiveWebhookUrl) {
+    // Default-on when a URL exists: null webhookEnabled (never set)
+    // reads as "on" so a new master URL starts firing across the fleet
+    // immediately. Silenced by webhookEnabled === false on the endpoint
+    // or by this type's chat switch in Settings (chatAlertAllowed).
+    if (chatAlertAllowed(notifPrefs, config, effectiveWebhookUrl, 'ipChange')) {
       ctx.waitUntil(
         postWebhook(effectiveWebhookUrl, {
           event: 'external_ip_changed',
@@ -3355,11 +3355,11 @@ async function handleCheckin(request, env, ctx) {
         }).catch((e) => console.error('OMSA email failed:', e))
       );
     }
-    // Default-on when a URL exists: webhookEnabled === false is the only
-    // way to silence webhooks on a host that has an effective URL. null
-    // (never explicitly set) reads as "on" so a new master URL starts
-    // firing across the fleet immediately.
-    if (config.webhookEnabled !== false && effectiveWebhookUrl) {
+    // Default-on when a URL exists: null webhookEnabled (never set)
+    // reads as "on" so a new master URL starts firing across the fleet
+    // immediately. Silenced by webhookEnabled === false on the endpoint
+    // or by this type's chat switch in Settings (chatAlertAllowed).
+    if (chatAlertAllowed(notifPrefs, config, effectiveWebhookUrl, 'omsaWarning')) {
       ctx.waitUntil(
         postWebhook(effectiveWebhookUrl, {
           event: 'omsa_warning',
@@ -3415,7 +3415,7 @@ async function handleCheckin(request, env, ctx) {
         }).catch((e) => console.error('Disk-low email failed:', e))
       );
     }
-    if (config.webhookEnabled !== false && effectiveWebhookUrl) {
+    if (chatAlertAllowed(notifPrefs, config, effectiveWebhookUrl, 'diskLow')) {
       ctx.waitUntil(
         postWebhook(effectiveWebhookUrl, {
           event: 'disk_low',
@@ -3477,7 +3477,7 @@ async function handleCheckin(request, env, ctx) {
         }).catch((e) => console.error('Backup-disk-aged email failed:', e))
       );
     }
-    if (config.webhookEnabled !== false && effectiveWebhookUrl) {
+    if (chatAlertAllowed(notifPrefs, config, effectiveWebhookUrl, 'backupDiskAged')) {
       ctx.waitUntil(
         postWebhook(effectiveWebhookUrl, {
           event: 'backup_disk_aged',
@@ -3550,11 +3550,11 @@ async function handleCheckin(request, env, ctx) {
         }).catch((e) => console.error('WSB failure email failed:', e))
       );
     }
-    // Default-on when a URL exists: webhookEnabled === false is the only
-    // way to silence webhooks on a host that has an effective URL. null
-    // (never explicitly set) reads as "on" so a new master URL starts
-    // firing across the fleet immediately.
-    if (config.webhookEnabled !== false && effectiveWebhookUrl) {
+    // Default-on when a URL exists: null webhookEnabled (never set)
+    // reads as "on" so a new master URL starts firing across the fleet
+    // immediately. Silenced by webhookEnabled === false on the endpoint
+    // or by this type's chat switch in Settings (chatAlertAllowed).
+    if (chatAlertAllowed(notifPrefs, config, effectiveWebhookUrl, 'backupFailure')) {
       ctx.waitUntil(
         postWebhook(effectiveWebhookUrl, {
           event: 'wsb_backup_failed',
@@ -5449,29 +5449,76 @@ async function getServiceAccountToken(env) {
 // ─────────────────────────────────────────────────────────────────────
 const NOTIF_KEYS = ['intake', 'ipChange', 'omsaWarning', 'diskLow', 'backupDiskAged', 'backupFailure', 'uninstall'];
 
-async function readNotificationPrefs(env, accessToken) {
-  // Default everything to enabled -- preserves pre-feature behavior
-  // when the settings doc has never been written.
+// Chat (webhook) switch per alert type (worker 0.5.0, dashboard
+// 0.14.186), stored in the same document beside the email keys:
+//   alert type -> [field in settings/notifications, value when missing]
+// Every type that already posted a chat message defaults ON, so a
+// deploy changes nothing until someone turns one off. Agent updates and
+// endpoint events keep their existing OFF default. Uninstalls have no
+// chat message, so they have no entry (and webhookTypeOn says false).
+const WEBHOOK_PREF_KEYS = {
+  intake: ['webhookIntake', true],
+  ipChange: ['webhookIpChange', true],
+  omsaWarning: ['webhookOmsaWarning', true],
+  diskLow: ['webhookDiskLow', true],
+  backupDiskAged: ['webhookBackupDiskAged', true],
+  backupFailure: ['webhookBackupFailure', true],
+  agentUpdated: ['webhookAgentUpdated', false],
+  endpointEvents: ['webhookEndpointEvents', false],
+};
+
+// Pure: settings/notifications document (Firestore REST shape, or null)
+// -> plain prefs object with every default filled in. Only a real
+// boolean overrides a default.
+function notificationPrefsFromDoc(doc) {
   const out = {};
+  // Email keys default ON -- preserves pre-feature behavior when the
+  // settings doc has never been written.
   for (const k of NOTIF_KEYS) out[k] = true;
-  // webhookAgentUpdated is the one key that defaults OFF (chat message
-  // when an endpoint reports a new agent version). Kept out of
-  // NOTIF_KEYS on purpose so the default-true loop never touches it.
-  out.webhookAgentUpdated = false;
-  // Endpoint event alerts (worker 0.4.0): also default OFF, read the same
-  // way (only an explicit boolean true turns them on).
-  out.webhookEndpointEvents = false;
+  for (const [field, dflt] of Object.values(WEBHOOK_PREF_KEYS)) out[field] = dflt;
+  // Endpoint event email (worker 0.4.0): default OFF, only an explicit
+  // true turns it on.
   out.emailEndpointEvents = false;
+  const f = doc && doc.fields;
+  if (!f) return out;
+  for (const k of NOTIF_KEYS) {
+    const v = f[k]?.booleanValue;
+    if (typeof v === 'boolean') out[k] = v;
+  }
+  for (const [field] of Object.values(WEBHOOK_PREF_KEYS)) {
+    const v = f[field]?.booleanValue;
+    if (typeof v === 'boolean') out[field] = v;
+  }
+  out.webhookAgentUpdated = agentUpdatedPrefFromDoc(doc);
+  out.emailEndpointEvents = f.emailEndpointEvents?.booleanValue === true;
+  return out;
+}
+
+// The one place that reads a chat switch. prefs is the object from
+// readNotificationPrefs / notificationPrefsFromDoc; a missing or
+// non-boolean field falls back to the type's default.
+function webhookTypeOn(prefs, type) {
+  const entry = WEBHOOK_PREF_KEYS[type];
+  if (!entry) return false;
+  const v = prefs ? prefs[entry[0]] : undefined;
+  return typeof v === 'boolean' ? v : entry[1];
+}
+
+// Every chat message goes through this gate: the alert type's switch
+// in Settings, the endpoint's own webhook switch (only an explicit
+// false turns it off), and a resolved URL (endpoint URL, else master).
+function chatAlertAllowed(prefs, config, webhookUrl, type) {
+  return webhookTypeOn(prefs, type)
+    && (config || {}).webhookEnabled !== false
+    && Boolean(webhookUrl);
+}
+
+async function readNotificationPrefs(env, accessToken) {
+  // Defaults first, so a read failure below still has every key.
+  let out = notificationPrefsFromDoc(null);
   try {
     const doc = await firestoreGetDoc(env, accessToken, 'settings/notifications');
-    if (!doc || !doc.fields) return out;
-    for (const k of NOTIF_KEYS) {
-      const v = doc.fields[k]?.booleanValue;
-      if (typeof v === 'boolean') out[k] = v;
-    }
-    out.webhookAgentUpdated = agentUpdatedPrefFromDoc(doc);
-    out.webhookEndpointEvents = doc.fields.webhookEndpointEvents?.booleanValue === true;
-    out.emailEndpointEvents = doc.fields.emailEndpointEvents?.booleanValue === true;
+    out = notificationPrefsFromDoc(doc);
   } catch (e) {
     // Read failure is non-fatal -- fall back to defaults rather than
     // suppressing notifications because Firestore had a hiccup.
