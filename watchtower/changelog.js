@@ -9,7 +9,7 @@
 // fixes). Patch-level no-op bumps don't need entries -- only stuff a
 // human reader would want to know about.
 export const CHANGELOG = [
-  { version: "0.14.181", date: "2026-12-11", changes: [
+  { version: "0.14.183", date: "2026-12-11", changes: [
     "When an endpoint went offline, or LogMeIn stopped working, there was no way to see what happened on it. Each endpoint panel now has an Activity tab. It lists, newest first, when Windows started, shut down or restarted and who or what asked for it, when it went down without a clean shutdown or blue-screened, when LogMeIn stopped or started, and when the endpoint could not reach Watchtower. Changes made from Watchtower, like agent updates and Turn LogMeIn on, sit in the same list.",
     "Chips narrow the list to Power, LogMeIn, Connection or Admin. Laptops connect and disconnect from networks many times a day, so those rows stay hidden until you tick Show network changes. A restart that came straight back, and a lost connection that recovered, each read as one line. The PDF, CSV and Excel exports include the rows the tab has loaded.",
     "Events arrive as they happen when the endpoint is online, and otherwise as soon as it is back. A power cut or a dropped network cannot be reported while it is happening. It needs agent 0.14.57 or newer, and the list goes back 90 days. If the database rules for it are not deployed yet, the tab says so instead of showing an empty list.",
@@ -17,17 +17,29 @@ export const CHANGELOG = [
     "Activity, the Feed and the TV wall now show LogMeIn stopping and starting, unexpected shutdowns and blue screens across the fleet, at the time they happened.",
     "Fixed: the Defender section showed [object Object] instead of the date for Definitions updated and Last full scan. The PDF and spreadsheet exports had the same problem with those dates and with the Veeam last job time.",
   ]},
-  { version: "0.14.180", date: "2026-12-11", changes: [
+  { version: "0.14.182", date: "2026-12-11", changes: [
     "When LogMeIn is stopped or disabled, a technician cannot get in to fix it. The endpoint panel now has a Turn LogMeIn on button in its LogMeIn section. After you confirm, the endpoint sets the LogMeIn service to start automatically and starts it at its next check-in. That can take up to 24 hours, or less if someone at the endpoint chooses Check now on the Watchtower tray icon.",
     "It runs once. While it waits, the panel says who asked and when, and Cancel request withdraws it. About 5 minutes after the endpoint acts, a line says whether it worked. If it failed, you get the reason and the steps the endpoint tried. Activity, the Feed and the TV wall list the request, any cancel and the outcome.",
     "It needs agent 0.14.56 or newer. On an older agent the button is greyed out and says to update the agent first. The LogMeIn section also gains a Starts row (Automatically, Manually or Disabled) on agents that report it.",
     "Not yet tested against the switch in LogMeIn Central that turns a host off. The button changes the Windows service only.",
   ]},
-  { version: "0.14.179", date: "2026-12-11", changes: [
+  { version: "0.14.181", date: "2026-12-11", changes: [
     "The purple LMI pill used to show whenever LogMeIn was installed, even if its Windows service was off. A technician would only find out when the connection failed. The pill now shows the service as the agent saw it at the last check-in.",
     "Running keeps the purple pill with a small pulse. Stopped fades the pill and gives it a dashed edge. Disabled fades it and adds stripes, because a disabled service will not start again on its own. If the agent could not read the service, the pill turns grey. Point at the pill to read the state in words. Running means the service is up; it does not promise that LogMeIn Central can reach the endpoint.",
-    "To find the endpoints you cannot reach, pick LogMeIn down in the Status filter. The LogMeIn choice under Filter by now splits into running, stopped, disabled and unknown. There is also an optional LogMeIn column (Columns button) that sorts disabled and stopped first.",
+    "To find the endpoints you cannot reach, tick LogMeIn down under Needs attention in the filter panel. The panel's LogMeIn group narrows to running, stopped, disabled or unknown. There is also an optional LogMeIn column (Columns button) that sorts disabled and stopped first.",
     "The endpoint panel shows the LogMeIn service as a colored badge. The Stats tab's Remote access card counts LogMeIn down, and a click lists those endpoints. The TV wall adds them at the bottom of Needs attention, after Old report. The CSV and Excel exports gain a LogMeIn service column.",
+  { version: "0.14.180", date: "2026-12-11", changes: [
+    "A Reports tab with ready-made answers you can print or hand to a client: which agents are behind, backup health, security gaps, hardware, disk space, and a summary per client. Out of date agents were easy to miss before; the Agent versions report lists every endpoint that is behind and can check whether each one will update on its own.",
+    "Every report has the same frame: a one-line question it answers, a client picker, the time it was built, a headline with the numbers that matter, and a table you can sort. When everything is fine it says so in plain words.",
+    "Print and PDF give a clean, light page with the Umbrella Automation heading and page numbers. Excel and CSV hold exactly the rows on screen, in the same order. Open in Endpoints shows the same endpoints in the filter panel.",
+    "Reports use the same rules as the Endpoints tab, the Stats tab and the TV wall, so the numbers agree. Star the ones you use most; the address keeps the report and client, so a bookmark reopens it. Tokens, webhook addresses and passwords are never in a report.",
+  ] },
+  { version: "0.14.179", date: "2026-12-11", changes: [
+    "A filter panel beside the Endpoints table so you can cut the fleet down by status, client, agent version, backup and more in a couple of clicks, and save the views you use. Tick values in a group to see those endpoints; ticks in one group add up, and ticks in different groups narrow each other. The number beside each value says how many endpoints you would see if you ticked it.",
+    "The panel replaces the Client, Status and Filter by menus, and keeps everything they could do: the old Status choices are under Status, Needs attention, Agent version and Lifecycle, and the Filter by properties are groups of their own. Decommissioned endpoints stay hidden until you tick them under Lifecycle.",
+    "Ready-made views (Needs attention, Out of date agents, Backup problems, Not seen in 7 days) sit at the top of the panel, and Save current filters as a view keeps your own in this browser. Filters that are on show as chips above the table, each with a cross to remove it, plus Clear all.",
+    "The filters are part of the page address, so a filtered table can be bookmarked or sent to a colleague. Clients appear in it by id, never by name, and the search text is left out.",
+    "The panel folds to a narrow strip when you want the room for the table, and on phones it opens from a Filters button. CSV and Excel now always hold exactly the rows in the table; before, a search that matched nothing exported every endpoint.",
   ]},
   { version: "0.14.178", date: "2026-12-11", changes: [
     "Decommissioning an endpoint is hard to undo, so it now asks you to type the hostname first. The red button stays off until the text matches, capital letters do not matter, and the window says exactly what will happen: the endpoint leaves the active list, the agent uninstalls itself at its next check-in, and its history stays. If the change cannot be saved, the window stays open and says why.",

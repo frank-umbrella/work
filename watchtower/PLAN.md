@@ -505,6 +505,99 @@ chat and email alerts are opt-in.
   machine; 7036's binary format ("KeyName/StateCode"), 7031, 42,
   Power-Troubleshooter 1, the 6008 layout on older builds and Firestore
   `batchWrite` status codes come from documentation and memory.
+## Endpoints filter panel (v0.14.179)
+
+Owner ask: a collapsible left panel like Darkroom's to drill the table
+down. Interaction taken from Darkroom (fold to a rail, collapsible
+groups with counts, removable chips, sheet under 900px); colours are
+Watchtower's own tokens.
+
+- **One system.** The Client / Status / Filter by selects are gone; the
+  panel is the only filter UI besides the search box. State is
+  `state.filter = { search, sel: { group: Set }, viewId }`. Every old
+  Status option maps to a group value (Needs attention, Agent version,
+  Lifecycle); every FLEET_PROP_FILTERS property is a group
+  (`_propGroup`). No filter state was persisted before, so there was
+  nothing to migrate.
+- **Groups** are `FILTER_GROUPS` (short key, `of(agent)` -> value keys).
+  OR within a group, AND across groups. `_applyEndpointFilters` makes
+  one pass: rows, faceted counts (an endpoint failing exactly one group
+  counts toward that group's values) and the value lists. The panel DOM
+  is rebuilt only when its shape changes; otherwise counts and ticks
+  update in place. Search is debounced 150 ms.
+- **Lifecycle default** is Active + Retired (the old "All active"). It
+  is not shown as a chip and not written to the URL unless changed.
+- **URL**: `#st=stale,dead&cl=<clientId>&av=upd`. Clients by id (a
+  name without an id becomes a short hash); search text never in the
+  URL. The ?pc= deep-link cleanup keeps the hash; the TV wall ignores it.
+- **Storage**: `wt.filters.collapsed` (unset = folded under 1280px),
+  `wt.filters.open`, `wt.filters.views` (`[{id, name, sel}]`, filters
+  only). Built-in views live in `FILTER_VIEWS_BUILTIN`.
+- **Exports** read `_endpointsVisible` (filtered, sorted). Before, they
+  read the table DOM and an empty result exported every endpoint.
+- **Fit ladder**: unchanged; it measures `#endpointsWrap`, so the
+  ResizeObserver re-fits when the panel opens or folds (also called
+  directly on toggle).
+- **Skipped facets**: Dell warranty (fetched per endpoint in the drawer,
+  not in the fleet list). Veeam last result (only WSB has a health
+  rollup; Backup result is WSB only). Monitoring off only counts
+  endpoints whose drawer loaded `config` this session, same as before.
+
+## Reports tab (v0.14.180)
+
+Owner ask: "a reports tab", after finding many agents out of date, plus
+a per-client "runbook" to hand over. A report shelf: list left, the
+chosen report right as a calm document. Code in `reports.js`, imported
+on first open (`import("./reports.js?v=" + APP_VERSION)`, like
+changelog.js), so index.html only carries the markup, CSS, the
+`_reportsApi()` hand-over and the hooks.
+
+- **No second set of rules.** Reports call the dashboard's own
+  functions through `_reportsApi()`: `statusOf`, `computeEndpointHealth`,
+  `backupHealthOf`, `wallModel` (Needs attention = the wall's list),
+  `updateAvailableFor`, and the filter engine's `FILTER_GROUPS[...].of()`
+  for every bucket the filter panel also has (type, server or
+  workstation, backup tool, Defender, SentinelOne). Backup problems use
+  the Stats / wall rule (WSB failing or no recent backup, WSB monitoring
+  not off).
+- **Registry.** `REPORTS` in reports.js, one object per report: `id,
+  group, title, desc, sources, retired, wide, build(ctx)`. `build`
+  returns `{ summary, sections, equiv, equivNote }`; a section is
+  `{ id, title, columns, rows, empty: { text, good }, note, kind, tools,
+  equiv, unit }`. The header comment in reports.js is the reference.
+- **Adding a report**: write one object and push it onto `REPORTS`
+  (pick a `group` from `GROUP_ORDER`). Columns with `type: "time"` hold
+  epoch ms (sorted as times, real dates in Excel); `type: "num"` right
+  aligns. Give `equiv` (filter panel selection) when the Endpoints tab
+  can list the same endpoints; client and lifecycle are added for you.
+  Exports, print, PDF, sort, cards, loading and error states come free.
+- **Client summary** is built from `CLIENT_SECTIONS` (functions of the
+  client context). The per-client documentation pack grows by adding
+  functions there.
+- **Scope**: client (by id) and Include retired; decommissioned never.
+  Activity adds range, type and custom dates. Hash:
+  `#rp=<id>&rc=<clientKey>&rr=1&ra=&rt=&rf=&ru=`; keys do not clash
+  with the filter keys. The report owns the hash while its tab shows;
+  leaving the tab writes the filter hash back. A pasted `#rp=` link
+  opens the tab.
+- **Storage**: `wt.reports.favorites` (ids), `wt.reports.last`, through
+  `_lsKey` so sample mode never touches real choices.
+- **Data not in the fleet list**, loaded only on request, read only,
+  with progress and Cancel: auto-update / force update (each behind
+  endpoint's `config/current`, 4 at a time) and Dell warranty (worker
+  `/warranty`, 3 at a time, shares the drawer's sessionStorage cache).
+- **Print** is `@media print` on `body.rp-active` (chrome hidden, light
+  tokens, lockup, repeating headers, rows kept whole); `doPrint()` adds
+  the landscape `@page` and page-number margin boxes. **PDF** renders
+  `buildPrintHtml()` in an iframe through the existing html2pdf loader
+  and stamps page numbers and the confidentiality line with jsPDF.
+  **Excel/CSV** are built from the sorted rows on screen.
+- **Left out on purpose**: tokens, webhook URLs, passwords (no column
+  reads them); scheduled or emailed reports; a custom builder; charts
+  other than the agent version bars (the existing `_statBars`).
+- **Reduced**: Backup health judges WSB only (other tools show their last
+  result). Disk space has no Endpoints equivalent (the filter knows C:
+  only). Activity covers the newest `ACTIVITY_LIMIT` (200) events.
 
 ## Open questions (deferred)
 

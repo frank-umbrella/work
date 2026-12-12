@@ -1,0 +1,1227 @@
+// Watchtower Reports tab (v0.14.180).
+//
+// Lazily imported by index.html the first time the Reports tab opens:
+// import(`./reports.js?v=${APP_VERSION}`). Everything a report reads
+// comes from the dashboard through init(api): the same live state,
+// status and health functions (statusOf, computeEndpointHealth,
+// backupHealthOf, wallModel ...), the Endpoints filter engine and the
+// export helpers. Nothing here recomputes a status its own way, so a
+// report always agrees with the Endpoints tab, the Stats tab and the
+// TV wall.
+//
+// ADDING A REPORT: push one object onto REPORTS.
+//   id       short, stable; used in the URL hash (#rp=<id>) and file names
+//   group    heading it is listed under in the report list
+//   title    sentence case
+//   desc     one plain sentence: the question the report answers
+//   sources  the data sources it needs (srcViewState names); the report
+//            shows the shared loading / error panel until they are ready
+//   retired  true = show the "Include retired" toggle
+//   wide     true = print and PDF in landscape
+//   build(ctx) -> {
+//     summary,     headline sentence (2 to 4 numbers)
+//     sections,    [{ id, title, columns, rows, empty, note, kind, tools, equiv }]
+//                  kind "bars" draws the one bar breakdown (rows: label, n)
+//     equiv,       Endpoints filter selection ({ group: [keys] }) that lists
+//                  the same endpoints, or null; client and lifecycle are added
+//     equivNote,   set when the Endpoints view is close but not identical
+//   }
+//   ctx = { agents (in scope), scope, now, clientName }
+// Column: { key, label, type "text" | "num" | "time", tip, role
+//   "host" | "client" | "status" (card layout), sortKey, html(row), text(row) }
+// Rows are plain objects; the exports read text(row) (or the raw value),
+// time columns become real dates in Excel.
+//
+// Never put install tokens, SentinelOne site tokens, webhook URLs or
+// passwords in a column: everything on screen goes into the exports.
+
+let A = null;
+const S = { id: "", client: "", retired: false, range: "7d", type: "", from: "", to: "" };
+let _out = null;            // the report on screen (exports read it)
+let _observed = [];
+const _cfg = new Map();     // endpoint id -> { autoUpdate, forceUpdate } | { error: true }
+const _warr = new Map();    // service tag -> warranty answer from the worker
+let _job = null;            // { kind, done, total, cancelled }
+let _announce = "";
+const DAY = 86400000;
+const LS_FAV = "wt.reports.favorites";
+const LS_LAST = "wt.reports.last";
+
+// ---------- small helpers ----------
+const esc = (s) => A.esc(s);
+const hostOf = (a) => a.hostname || a.id;
+const clientOf = (a) => a.client || "No client yet";
+const plural = (n, one, many) => `${n} ${n === 1 ? one : (many || one + "s")}`;
+const pad = (n) => String(n).padStart(2, "0");
+function stamp(ms) {
+  if (ms == null || !Number.isFinite(ms)) return "";
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+function day(ms) { return ms == null ? "" : stamp(ms).slice(0, 10); }
+function of(group, a) {
+  try { return A.FILTER_GROUP[group].of(a); } catch { return []; }
+}
+function valueLabel(group, key) {
+  const g = A.FILTER_GROUP[group];
+  const hit = g && g.values && g.values.find(([k]) => k === key);
+  return hit ? hit[1] : key;
+}
+function pill(kind, label) {
+  const ico = { ok: "shield-check", warn: "triangle-alert", bad: "x", muted: "minus" }[kind] || "minus";
+  return `<span class="badge ${kind}">${A.icon(ico, { size: 14 })}${esc(label)}</span>`;
+}
+function lsJson(key, fallback) {
+  try { const v = JSON.parse(A.lsGet(A.lsKey(key))); return v == null ? fallback : v; } catch { return fallback; }
+}
+function favs() { const f = lsJson(LS_FAV, []); return Array.isArray(f) ? f.filter(id => REPORTS.some(r => r.id === id)) : []; }
+function osName(a) { return ((a.report && a.report.system && a.report.system.os && a.report.system.os.name) || "").replace(/^Microsoft\s+/i, ""); }
+function typeLabel(a) { return valueLabel("ty", of("ty", a)[0]); }
+function lastMs(a) { return A.toMs(a.lastCheckin); }
+
+// Endpoints in scope: decommissioned never; retired only when asked; one
+// client or all. The client key is the client id (never the name).
+function scoped(scope) {
+  return (A.state.agents || []).filter(a => a.decommissioned !== true
+    && (scope.retired || a.lifecycle !== "retired")
+    && (!scope.client || A.clientKey(a) === scope.client));
+}
+function clientChoices() {
+  const out = new Map();
+  for (const c of A.state.clients || []) out.set(c.id, c.name || "Unnamed client");
+  for (const a of A.state.agents || []) {
+    if (a.decommissioned === true) continue;
+    const k = A.clientKey(a);
+    if (!out.has(k)) out.set(k, a.client || "No client yet");
+  }
+  return Array.from(out.entries()).sort((x, y) => (x[0] === "none") - (y[0] === "none") || x[1].localeCompare(y[1]));
+}
+function clientNameFor(key) {
+  if (!key) return "All clients";
+  const hit = clientChoices().find(([k]) => k === key);
+  return hit ? hit[1] : "A client with no endpoints";
+}
+
+// ---------- common columns ----------
+const C_HOST = { key: "host", label: "Endpoint", role: "host", tip: "Select the name to open the endpoint's details.",
+  html: r => r._id ? `<button type="button" class="rp-host" data-rp-pc="${esc(r._id)}">${esc(r.host)}</button>` : esc(r.host) };
+const C_CLIENT = { key: "client", label: "Client", role: "client" };
+const C_LAST = { key: "last", label: "Last check-in", type: "time", tip: "When the agent last checked in." };
+const C_STATUS = { key: "status", label: "Status", role: "status", sortKey: "statusRank",
+  html: r => pill(r.statusKind, r.status), tip: "Healthy, Stale, Dead, Never checked in or Monitoring off: the same status as the Endpoints tab." };
+const STATUS_RANK = { bad: 0, warn: 1, muted: 2, disabled: 3, ok: 4 };
+function statusFields(a) {
+  const st = A.statusOf(a);
+  return { status: st.label, statusKind: st.kind === "disabled" ? "muted" : st.kind, statusRank: STATUS_RANK[st.kind] ?? 5 };
+}
+function base(a) { return { _id: a.id, host: hostOf(a), client: clientOf(a), last: lastMs(a) }; }
+
+// ---------- the reports ----------
+function wsbMutedHealth(a) { return a.monitorWsb === false ? null : A.backupHealthOf(a); }
+function backupStatus(a) {
+  const r = a.report || {};
+  const wsb = r.wsb;
+  if (wsb && wsb.installed) {
+    if (a.monitorWsb === false) return { label: "Not monitored", kind: "muted", rank: 4 };
+    const f = A.backupHealthOf(a);
+    if (!f) return { label: "Not set up", kind: "muted", rank: 3 };
+    if (f.kind === "ok") return { label: "Healthy", kind: "ok", rank: 5 };
+    if (f.kind === "warn") return { label: "Failing recently", kind: "warn", rank: 1 };
+    if (/no backup on record/i.test(f.label)) return { label: "No backup on record", kind: "bad", rank: 0 };
+    return { label: "No backup 3+ days", kind: "bad", rank: 0 };
+  }
+  return { label: "Not checked by Watchtower", kind: "muted", rank: 6 };
+}
+function backupTools(a) {
+  const r = a.report || {};
+  const t = [];
+  if (r.wsb && r.wsb.installed) t.push("Windows Server Backup");
+  if (r.veeam && r.veeam.installed) t.push("Veeam");
+  if (r.carbonite && r.carbonite.installed) t.push("Carbonite");
+  if (r.ibackup && r.ibackup.installed) t.push("IBackup");
+  return t;
+}
+// Last result and last success from whichever tool reports one: WSB
+// first, then Veeam sessions, Carbonite, IBackup.
+function backupLast(a) {
+  const r = a.report || {};
+  if (r.wsb && r.wsb.installed && (r.wsb.lastBackupResult || r.wsb.lastSuccessfulBackup)) {
+    return { result: r.wsb.lastBackupResult || "", ok: A.toMs(r.wsb.lastSuccessfulBackup) };
+  }
+  if (r.veeam && r.veeam.installed) {
+    const sess = [];
+    for (const p of r.veeam.products || []) {
+      for (const s of p.recentSessions || []) sess.push(s);
+      if (p.lastJob && p.lastJob.endTime) sess.push(p.lastJob);
+    }
+    const done = sess.filter(s => s.endTime).sort((x, y) => (A.toMs(y.endTime) || 0) - (A.toMs(x.endTime) || 0));
+    const good = done.find(s => s.result === "Success");
+    if (done.length) return { result: done[0].result || "", ok: good ? A.toMs(good.endTime) : null };
+  }
+  for (const k of ["carbonite", "ibackup"]) {
+    const p = r[k];
+    if (p && p.installed && (p.lastBackupResult || p.lastBackupAt)) {
+      return { result: p.lastBackupResult || "", ok: p.lastBackupResult === "Success" ? A.toMs(p.lastBackupAt) : null };
+    }
+  }
+  return { result: "", ok: null };
+}
+function backupRows(ctx) {
+  return ctx.agents.filter(a => !of("bt", a).includes("none")).map(a => {
+    const st = backupStatus(a);
+    const last = backupLast(a);
+    const f = a.monitorWsb === false ? null : A.backupDiskAgeFinding(a);
+    return {
+      ...base(a), tools: backupTools(a).join(", "), bstatus: st.label, bkind: st.kind, brank: st.rank,
+      result: last.result, ok: last.ok,
+      disk: f && f.exceeds ? `Past replacement age (${(Math.round(f.ageDays / 365.25 * 10) / 10)} years)` : "",
+    };
+  }).sort((x, y) => x.brank - y.brank || (x.ok ?? Infinity) - (y.ok ?? Infinity) || x.host.localeCompare(y.host));
+}
+const BACKUP_COLS = [C_HOST, C_CLIENT,
+  { key: "tools", label: "Backup tools" },
+  { key: "bstatus", label: "Status", role: "status", sortKey: "brank", html: r => pill(r.bkind, r.bstatus),
+    tip: "Windows Server Backup health, the same as the Backup badge on the Endpoints tab. Other tools are listed but Watchtower does not judge their health." },
+  { key: "result", label: "Last result" },
+  { key: "ok", label: "Last success", type: "time", tip: "The newest backup that finished successfully. A long time ago means no good backup since then." },
+  { key: "disk", label: "Backup disk", tip: "Flags a Windows Server Backup disk past the replacement age set in Settings." },
+];
+
+function securityRow(a) {
+  const df = of("df", a)[0], s1 = of("s1", a)[0];
+  const gaps = [];
+  const s1Running = s1 === "run";
+  if (s1 === "miss") gaps.push("No SentinelOne");
+  if (s1 === "stop") gaps.push("SentinelOne service stopped");
+  if (s1 === "unk") gaps.push("SentinelOne state unknown");
+  // Defender steps back to passive mode when SentinelOne runs: not a gap.
+  if (df === "off" && !s1Running) gaps.push("Defender real-time protection off");
+  if (df === "na" && !s1Running) gaps.push("Defender not reported");
+  const unprotected = !s1Running && df !== "on";
+  const admins = a.report && a.report.localAdmins;
+  const findings = admins && !admins._error && Array.isArray(admins.members) ? A.computeAdminVulnerabilities(admins).length : null;
+  return {
+    ...base(a), defender: valueLabel("df", df), s1: valueLabel("s1", s1),
+    gaps: gaps.join("; "), rank: unprotected ? 0 : gaps.length ? 1 : 2, admins: findings,
+    _gapS1: s1 !== "run", _gapDf: df === "off" && !s1Running, _unprot: unprotected,
+  };
+}
+const SECURITY_COLS = [C_HOST, C_CLIENT,
+  { key: "gaps", label: "Gaps", sortKey: "rank", html: r => r.gaps ? esc(r.gaps) : `<span class="rp-okword">${A.icon("circle-check", { size: 14 })}None</span>`, text: r => r.gaps || "None",
+    tip: "Sorted with endpoints that have no active protection at all first." },
+  { key: "defender", label: "Defender" },
+  { key: "s1", label: "SentinelOne" },
+  { key: "admins", label: "Admin findings", type: "num", tip: "Findings in the local Administrators group, as in the endpoint's drawer. Blank when the agent does not report the group." },
+];
+
+function wuRow(a) {
+  const wu = (a.report && a.report.windowsUpdates) || {};
+  const crit = (wu.severityBreakdown && wu.severityBreakdown.Critical) || 0;
+  const critUpd = (wu.updates || []).filter(u => u.severity === "Critical").map(u => A.toMs(u.releaseDate)).filter(v => v != null);
+  const boot = a.report && a.report.system && a.report.system.os && A.parseCimDate(a.report.system.os.lastBoot);
+  return { ...base(a), crit, pending: typeof wu.pendingCount === "number" ? wu.pendingCount : null,
+    oldest: critUpd.length ? Math.min(...critUpd) : null, reboot: wu.rebootRequired === true ? "Yes" : "No",
+    boot: boot ? boot.getTime() : null };
+}
+
+function diskRows(ctx) {
+  const rows = [];
+  let muted = 0;
+  for (const a of ctx.agents) {
+    if (a.monitorDisk === false) { muted++; continue; }
+    const vols = (a.report && a.report.storage && Array.isArray(a.report.storage.volumes)) ? a.report.storage.volumes : [];
+    const list = vols.filter(v => (!v.type || v.type === "Local Disk") && v.letter && Number(v.sizeGB) > 0)
+      .map(v => ({ letter: v.letter, label: v.label || "", size: Number(v.sizeGB), free: Number(v.freeGB) }));
+    // C: uses the same numbers as the Endpoints tab and the alerts.
+    if (typeof a.cDriveFreePct === "number" || typeof a.cDriveFreeGB === "number") {
+      const c = list.find(v => /^c:?$/i.test(v.letter));
+      const entry = { letter: "C:", label: c ? c.label : "", size: a.cDriveSizeGB ?? (c ? c.size : null), free: a.cDriveFreeGB ?? (c ? c.free : null), pct: a.cDriveFreePct };
+      if (c) Object.assign(c, entry); else list.unshift(entry);
+    }
+    for (const v of list) {
+      const pct = v.pct != null ? v.pct : (v.size ? Math.round((v.free / v.size) * 1000) / 10 : null);
+      const crit = (pct != null && pct < 5) || (v.free != null && v.free < 5);
+      const low = (pct != null && pct < 10) || (v.free != null && v.free < 10);
+      if (!low) continue;
+      rows.push({ ...base(a), vol: v.label ? `${v.letter} (${v.label})` : v.letter, size: v.size, free: v.free, pct,
+        level: crit ? "Critical" : "Low", levelKind: crit ? "bad" : "warn", levelRank: crit ? 0 : 1 });
+    }
+  }
+  rows.sort((x, y) => (x.pct ?? 999) - (y.pct ?? 999) || x.host.localeCompare(y.host));
+  return { rows, muted };
+}
+
+// Patch versions between an endpoint's agent and the target, counted from
+// the version numbers (a skipped version still counts). null when the
+// major or minor number differs.
+function versionsBehind(v, target) {
+  const p = String(v).split(".").map(n => parseInt(n, 10) || 0);
+  const q = String(target).split(".").map(n => parseInt(n, 10) || 0);
+  if (p[0] !== q[0] || p[1] !== q[1]) return null;
+  return Math.max(0, (q[2] || 0) - (p[2] || 0));
+}
+function cfgText(id, field) {
+  const c = _cfg.get(id);
+  if (!c) return "Not loaded";
+  if (c.error) return "Could not load";
+  if (field === "autoUpdate") return c.autoUpdate === false ? "Off" : "On";
+  return c.forceUpdate === true ? "Queued" : "No";
+}
+
+function warrantyText(r) {
+  if (!r.tag || !r.dell || r.vm) return "";
+  const w = _warr.get(r.tag);
+  if (!w) return "Not loaded";
+  if (w.error) return "Could not load";
+  if (w.unavailable) return "Lookup not available";
+  if (w.notFound) return "Not found at Dell";
+  const end = w.endDate ? String(w.endDate).slice(0, 10) : "";
+  if (w.status === "active") return `Active until ${end}`;
+  if (w.status === "expired") return `Expired ${end}`;
+  return end ? `Ends ${end}` : "Unknown";
+}
+function warrantyKey(tag) { return `${A.SAMPLE_MODE ? "sample:" : ""}warranty:${tag}`; }
+function readWarrantyCache(tag) {
+  if (_warr.has(tag)) return;
+  try { const v = sessionStorage.getItem(warrantyKey(tag)); if (v) _warr.set(tag, JSON.parse(v)); } catch {}
+}
+
+const CLIENT_SECTIONS = [
+  // A client's one-page overview is built from these, in order. Each
+  // takes the built client context and returns a section (or null).
+  // Later documentation-pack sections go here.
+  (ctx) => {
+    const types = [["phy", "Physical"], ["hyp", "Hyper-V host"], ["vm", "Virtual machine"], ["unk", "Type not reported"]];
+    const sts = [["ok", "Healthy"], ["warn", "Stale"], ["bad", "Dead"], ["muted", "Never checked in"], ["disabled", "Monitoring off"]];
+    const rows = types.map(([k, label]) => {
+      const list = ctx.agents.filter(a => of("ty", a)[0] === k);
+      const row = { type: label, total: list.length };
+      for (const [sk] of sts) row[sk] = list.filter(a => A.statusOf(a).kind === sk).length;
+      return row;
+    }).filter(r => r.total > 0);
+    return { id: "types", title: "Endpoints by type and status", unit: "type",
+      columns: [{ key: "type", label: "Type" }, ...sts.map(([k, l]) => ({ key: k, label: l, type: "num" })), { key: "total", label: "Total", type: "num" }],
+      rows, empty: { text: "This client has no endpoints yet." } };
+  },
+  (ctx) => {
+    const rows = [];
+    const hosts = ctx.agents.filter(a => of("ty", a)[0] === "hyp");
+    const seen = new Set();
+    for (const h of hosts) {
+      const vms = A.findGuestVms(h).filter(v => v.decommissioned !== true);
+      if (!vms.length) rows.push({ _hid: h.id, hostName: hostOf(h), vm: "", vmStatus: "", note: "No virtual machines report this host" });
+      for (const v of vms) { seen.add(v.id); rows.push({ hostName: hostOf(h), _id: v.id, vm: hostOf(v), vmStatus: A.statusOf(v).label, note: "" }); }
+    }
+    for (const v of ctx.agents.filter(a => of("ty", a)[0] === "vm" && !seen.has(a.id))) {
+      const ph = v.physicalHost || (v.report && v.report.system && v.report.system.physicalHost && v.report.system.physicalHost.name) || "";
+      rows.push({ hostName: ph || "Host not reported", _id: v.id, vm: hostOf(v), vmStatus: A.statusOf(v).label, note: ph ? "Host is not monitored by Watchtower" : "" });
+    }
+    return { id: "hyperv", title: "Hyper-V hosts and their virtual machines", unit: "row",
+      columns: [{ key: "hostName", label: "Host" },
+        { key: "vm", label: "Virtual machine", html: r => r._id ? `<button type="button" class="rp-host" data-rp-pc="${esc(r._id)}">${esc(r.vm)}</button>` : A.NO_VALUE },
+        { key: "vmStatus", label: "Status" }, { key: "note", label: "Note" }],
+      rows, empty: { text: "No Hyper-V hosts or virtual machines at this client." } };
+  },
+  (ctx) => {
+    const rows = backupRows(ctx);
+    const noTool = ctx.agents.filter(a => of("bt", a).includes("none") && of("rl", a)[0] === "srv");
+    return { id: "backup", title: "Backup", columns: BACKUP_COLS.filter(c => c.key !== "client"), rows,
+      note: noTool.length ? `${plural(noTool.length, "server")} with no backup tool: ${noTool.map(hostOf).join(", ")}.` : "",
+      empty: { text: "No endpoint at this client reports a backup tool." } };
+  },
+  (ctx) => {
+    const rows = ctx.agents.map(securityRow).sort((x, y) => x.rank - y.rank || x.host.localeCompare(y.host));
+    const gaps = rows.filter(r => r.rank < 2).length;
+    return { id: "security", title: "Security", columns: SECURITY_COLS.filter(c => c.key !== "client"), rows,
+      note: gaps ? `${plural(gaps, "endpoint")} with a security gap.` : "Every endpoint has SentinelOne running and Defender reporting.",
+      empty: { text: "This client has no endpoints yet." } };
+  },
+  (ctx) => {
+    const att = byId("attention").build(ctx).sections[0];
+    return { ...att, id: "attention", title: "Needs attention", columns: att.columns.filter(c => c.key !== "client") };
+  },
+  (ctx) => {
+    const c = (A.state.clients || []).find(x => x.id === ctx.scope.client);
+    const notes = c && c.notes ? String(c.notes) : "";
+    return { id: "notes", title: "Client notes", kind: "text", text: notes, empty: { text: "No notes for this client. Add them on the Clients tab." } };
+  },
+];
+
+const REPORTS = [
+  { id: "attention", group: "Fleet health", title: "Needs attention", sources: ["agents"], retired: false,
+    desc: "Which endpoints have a problem right now, worst first? The same list the TV wall shows.",
+    build(ctx) {
+      const m = A.wallModel();
+      const byIdMap = new Map(ctx.agents.map(a => [a.id, a]));
+      const rows = m.rows.filter(r => byIdMap.has(r.id)).map((r, i) => {
+        const a = byIdMap.get(r.id);
+        const list = A.computeEndpointHealth(a).issues
+          .filter(x => x.kind === "bad" || x.kind === "warn")
+          .map(x => (x.label === "Dead" || x.label === "Stale") ? "No check-in" : x.label);
+        const ah = A.adminHealthOf(a);
+        if (ah === "bad") list.push("Risky admin group member");
+        else if (ah === "warn") list.push("Admin group warning");
+        const problems = list.length ? Array.from(new Set(list)) : [r.problem];
+        return { ...base(a), order: i, sev: r.word, sevKind: r.kind === "bad" ? "bad" : "warn", problems: problems.join("; "),
+          since: r.since, sinceText: r.since != null ? A.wallSpan(ctx.now - r.since) : "" };
+      });
+      const crit = rows.filter(r => r.sevKind === "bad").length;
+      const snoozed = ctx.agents.filter(a => a.alertsSnoozeUntil && A.toMs(a.alertsSnoozeUntil) > ctx.now && A.statusOf(a).kind !== "disabled").length;
+      return {
+        summary: rows.length
+          ? `${plural(rows.length, "endpoint")} ${rows.length === 1 ? "needs" : "need"} attention: ${crit} critical, ${plural(rows.length - crit, "warning")}.${snoozed ? ` ${plural(snoozed, "snoozed endpoint")} left out.` : ""}`
+          : `Nothing needs attention.${snoozed ? ` ${plural(snoozed, "snoozed endpoint")} left out.` : ""}`,
+        sections: [{ id: "list", title: "Endpoints with a problem", rows,
+          columns: [C_HOST, C_CLIENT,
+            { key: "sev", label: "Severity", role: "status", sortKey: "order", html: r => pill(r.sevKind, r.sev), tip: "Dead, Critical, Warning, Stale or Old report, in the TV wall's order." },
+            { key: "problems", label: "Problems" },
+            { key: "since", label: "For", type: "time", html: r => r.sinceText ? esc(r.sinceText) : A.NO_VALUE, text: r => r.since != null ? r.sinceText : "",
+              tip: "How long the main problem has lasted, where Watchtower knows when it started." },
+            C_LAST],
+          empty: { good: true, text: "Every endpoint is checking in and its checks are clean." } }],
+        equiv: { na: ["crit", "warn"] },
+        equivNote: "The Endpoints view also lists snoozed endpoints and pending reboots, so it can show more.",
+      };
+    } },
+
+  { id: "silent", group: "Fleet health", title: "Not checking in", sources: ["agents"], retired: true,
+    desc: "Which endpoints have gone quiet: Stale, Dead or never checked in?",
+    build(ctx) {
+      const rows = ctx.agents.filter(a => ["warn", "bad", "muted"].includes(A.statusOf(a).kind)).map(a => {
+        const lm = A.toMs(a.lastCheckin || a.installedAt);
+        return { ...base(a), ...statusFields(a), last: A.toMs(a.lastCheckin),
+          days: lm != null && a.lastCheckin ? Math.floor((ctx.now - lm) / DAY) : null,
+          ext: a.externalIp || "", int: a.internalIp || "" };
+      }).sort((x, y) => x.statusRank - y.statusRank || (x.last ?? 0) - (y.last ?? 0));
+      const n = k => rows.filter(r => r.statusKind === k).length;
+      return {
+        summary: rows.length
+          ? `${plural(rows.length, "endpoint")} ${rows.length === 1 ? "is" : "are"} not checking in: ${n("bad")} dead, ${n("warn")} stale, ${n("muted")} never checked in.`
+          : "Every endpoint checked in within the last 30 hours.",
+        sections: [{ id: "list", title: "Endpoints not checking in", rows,
+          columns: [C_HOST, C_CLIENT, C_STATUS,
+            { ...C_LAST, html: r => r.last != null ? null : "Never", text: r => r.last != null ? stamp(r.last) : "Never" },
+            { key: "days", label: "Days silent", type: "num" },
+            { key: "ext", label: "Last external IP" }, { key: "int", label: "Last internal IP" }],
+          empty: { good: true, text: "Every endpoint checked in within the last 30 hours." } }],
+        equiv: { st: ["stale", "dead", "never"] },
+      };
+    } },
+
+  { id: "agents", group: "Agent", title: "Agent versions", sources: ["agents"], retired: true,
+    desc: "Which endpoints are behind the current agent version, and will they update on their own?",
+    build(ctx) {
+      const target = A.state.latestAgent && A.state.latestAgent.version;
+      const counts = new Map();
+      for (const a of ctx.agents) { const v = a.agentVersion || "Not reported"; counts.set(v, (counts.get(v) || 0) + 1); }
+      const bars = Array.from(counts.entries()).map(([label, n]) => ({ label, n, share: Math.round((n / Math.max(1, ctx.agents.length)) * 100) }))
+        .sort((x, y) => (x.label === "Not reported") - (y.label === "Not reported") || A.cmpVer(y.label, x.label));
+      const barSec = { id: "versions", title: "Versions in use", kind: "bars", rows: bars, total: ctx.agents.length,
+        columns: [{ key: "label", label: "Agent version" }, { key: "n", label: "Endpoints", type: "num" }, { key: "share", label: "Share (%)", type: "num" }],
+        empty: { text: "No endpoints in this scope." } };
+      if (!target) {
+        return { summary: "The current agent version is not known yet, so no endpoint can be marked as behind.",
+          sections: [barSec, { id: "behind", title: "Behind the current version", kind: "text", text: "",
+            empty: { text: "Watchtower could not find the current agent version: no version is pinned in Settings and GitHub did not answer. Pin a version in Settings, then come back." } }],
+          equiv: null };
+      }
+      const behind = ctx.agents.filter(a => A.updateAvailableFor(a)).map(a => ({
+        ...base(a), ...statusFields(a), ver: a.agentVersion, verSort: a.agentVersion, by: versionsBehind(a.agentVersion, target),
+        auto: cfgText(a.id, "autoUpdate"), force: cfgText(a.id, "forceUpdate"),
+      })).sort((x, y) => A.cmpVer(x.ver, y.ver) || x.host.localeCompare(y.host));
+      const loaded = behind.filter(r => _cfg.has(r._id) && !_cfg.get(r._id).error).length;
+      const off = behind.filter(r => r.auto === "Off").length;
+      const unknown = ctx.agents.filter(a => !a.agentVersion).length;
+      let tail = "";
+      if (behind.length) {
+        tail = loaded === behind.length ? ` ${off} of them ${off === 1 ? "has" : "have"} auto-update off.`
+          : loaded ? ` ${off} of the ${loaded} loaded so far ${off === 1 ? "has" : "have"} auto-update off.`
+          : " Auto-update settings are not loaded yet: use Load update settings.";
+      }
+      const job = _job && _job.kind === "cfg" ? _job : null;
+      const tools = behind.length ? (job
+        ? `<span class="rp-job" role="status">Loading update settings: ${job.done} of ${job.total}</span><button type="button" class="btn btn-sm" data-rp-act="cancel">Cancel</button>`
+        : `<button type="button" class="btn btn-sm" data-rp-act="load-cfg" data-tip="Reads the auto-update and force update settings of each endpoint below, ${Math.min(4, behind.length)} at a time. Read only: nothing is changed.">${loaded === behind.length ? "Reload update settings" : "Load update settings"}</button>`) : "";
+      return {
+        summary: behind.length
+          ? `${behind.length} of ${plural(ctx.agents.length, "endpoint")} ${behind.length === 1 ? "is" : "are"} behind the current agent version ${target}.${tail}`
+          : `Every endpoint is on the current agent version ${target}.`,
+        sections: [barSec, { id: "behind", title: `Behind ${target}`, rows: behind, tools,
+          note: unknown ? `${plural(unknown, "endpoint")} did not report a version and ${unknown === 1 ? "is" : "are"} not counted as behind.` : "",
+          columns: [C_HOST, C_CLIENT,
+            { key: "ver", label: "Version", sortKey: "verSort" },
+            { key: "by", label: "Behind by", type: "num", text: r => r.by == null ? "Older minor version" : String(r.by),
+              html: r => r.by == null ? "Older minor version" : esc(plural(r.by, "version")),
+              tip: "Counted from the version numbers. A version that was skipped still counts." },
+            { key: "auto", label: "Auto-update", tip: "The endpoint's Auto-install updates switch. Off means it stays on its version until you force an update." },
+            { key: "force", label: "Force update", tip: "Queued means a forced update waits for the next check-in." },
+            C_LAST, C_STATUS],
+          empty: { good: true, text: "Every endpoint is on the current agent version." } }],
+        equiv: { av: ["upd"] },
+      };
+    } },
+
+  { id: "backup", group: "Backup", title: "Backup health", sources: ["agents"], retired: true,
+    desc: "Is every endpoint with a backup tool backing up, and which servers have no backup at all?",
+    build(ctx) {
+      const rows = backupRows(ctx);
+      // Same count as the Stats tab and the TV wall: failing or no recent
+      // Windows Server Backup, unless WSB monitoring is off.
+      const problems = ctx.agents.filter(a => { const f = wsbMutedHealth(a); return f && (f.kind === "warn" || f.kind === "bad"); }).length;
+      const none = ctx.agents.filter(a => of("bt", a).includes("none"));
+      const servers = none.filter(a => of("rl", a)[0] === "srv").map(a => ({ ...base(a), os: osName(a), type: typeLabel(a) }))
+        .sort((x, y) => x.client.localeCompare(y.client) || x.host.localeCompare(y.host));
+      const ws = none.filter(a => of("rl", a)[0] !== "srv").length;
+      return {
+        summary: `${problems ? `${plural(problems, "endpoint")} with a backup problem` : "No backup problems"} among ${plural(rows.length, "endpoint")} with a backup tool. ${servers.length ? `${plural(servers.length, "server")} ${servers.length === 1 ? "has" : "have"} no backup tool.` : "Every server has a backup tool."}`,
+        sections: [
+          { id: "tools", title: "Endpoints with a backup tool", rows, columns: BACKUP_COLS,
+            empty: { text: "No endpoint in this scope reports a backup tool." } },
+          { id: "none", title: "No backup detected (servers)", rows: servers,
+            columns: [C_HOST, C_CLIENT, { key: "os", label: "Operating system" }, { key: "type", label: "Type" }, C_LAST],
+            note: ws ? `${plural(ws, "workstation")} also ${ws === 1 ? "has" : "have"} no backup tool detected (not listed).` : "",
+            empty: { good: true, text: "Every server has a backup tool." }, equiv: { bt: ["none"], rl: ["srv"] } },
+        ],
+        equiv: { bt: ["veeam", "wsb", "other"] },
+      };
+    } },
+
+  { id: "security", group: "Security", title: "Security coverage", sources: ["agents"], retired: true,
+    desc: "Does every endpoint have SentinelOne running and Defender protecting it?",
+    build(ctx) {
+      const rows = ctx.agents.map(securityRow).sort((x, y) => x.rank - y.rank || x.client.localeCompare(y.client) || x.host.localeCompare(y.host));
+      const gaps = rows.filter(r => r.rank < 2).length;
+      const s1 = rows.filter(r => r._gapS1).length, df = rows.filter(r => r._gapDf).length, un = rows.filter(r => r._unprot).length;
+      return {
+        summary: gaps
+          ? `${gaps} of ${plural(rows.length, "endpoint")} ${gaps === 1 ? "has" : "have"} a security gap: ${s1} without SentinelOne running, ${df} of them with Defender real-time protection off too${un ? `, ${un} with no active protection reported` : ""}.`
+          : rows.length ? "Every endpoint has SentinelOne running and Defender reporting." : "No endpoints in this scope.",
+        sections: [{ id: "list", title: "Endpoints, gaps first", rows, columns: SECURITY_COLS,
+          empty: { text: "No endpoints in this scope." } }],
+        equiv: {},
+      };
+    } },
+
+  { id: "updates", group: "Security", title: "Windows updates", sources: ["agents"], retired: true,
+    desc: "Which endpoints have critical Windows updates waiting to install?",
+    build(ctx) {
+      const all = ctx.agents.map(a => ({ a, r: wuRow(a) }));
+      const rows = all.filter(x => x.r.crit > 0).map(x => x.r).sort((x, y) => y.crit - x.crit || (x.oldest ?? Infinity) - (y.oldest ?? Infinity));
+      const rebootOnly = all.filter(x => x.r.crit === 0 && x.r.reboot === "Yes").length;
+      const failed = ctx.agents.filter(a => a.report && a.report.windowsUpdates && a.report.windowsUpdates._error).length;
+      const total = rows.reduce((s, r) => s + r.crit, 0);
+      return {
+        summary: (rows.length
+          ? `${plural(rows.length, "endpoint")} ${rows.length === 1 ? "has" : "have"} critical updates waiting (${plural(total, "update")} in all).`
+          : "No endpoint has critical updates waiting.")
+          + (rebootOnly ? ` ${plural(rebootOnly, "other endpoint")} ${rebootOnly === 1 ? "is" : "are"} waiting on a reboot.` : "")
+          + (failed ? ` ${plural(failed, "endpoint")} could not check for updates.` : ""),
+        sections: [{ id: "list", title: "Endpoints with critical updates", rows,
+          columns: [C_HOST, C_CLIENT,
+            { key: "crit", label: "Critical", type: "num" },
+            { key: "pending", label: "All pending", type: "num" },
+            { key: "oldest", label: "Oldest critical", type: "time", html: r => r.oldest != null ? esc(day(r.oldest)) : A.NO_VALUE, text: r => day(r.oldest),
+              tip: "Release date of the oldest critical update still waiting." },
+            { key: "reboot", label: "Reboot pending" },
+            { key: "boot", label: "Last boot", type: "time" }],
+          empty: { good: true, text: "No endpoint has critical updates waiting." } }],
+        equiv: { na: ["wu"] },
+      };
+    } },
+
+  { id: "hardware", group: "Hardware", title: "Hardware inventory", sources: ["agents"], retired: true, wide: true,
+    desc: "What hardware does each endpoint run on? A list to file or hand to a client.",
+    build(ctx) {
+      const rows = ctx.agents.map(a => {
+        const s = (a.report && a.report.system) || {};
+        const inst = s.os && A.parseCimDate(s.os.installDate);
+        const vm = !!s.isVirtual;
+        const tag = vm ? "" : (s.serviceTag || "");
+        const r = { ...base(a), type: typeLabel(a), mfr: s.manufacturer || "", model: s.model || "", tag, vm,
+          dell: A.isDellHost(s.manufacturer), os: osName(a), ram: (s.memory && s.memory.totalGB) || null, inst: inst ? inst.getTime() : null };
+        if (r.tag && r.dell) readWarrantyCache(r.tag);
+        r.warranty = warrantyText(r);
+        return r;
+      }).sort((x, y) => x.client.localeCompare(y.client) || x.host.localeCompare(y.host));
+      const eligible = rows.filter(r => r.tag && r.dell && !r.vm);
+      const anyLoaded = eligible.some(r => _warr.has(r.tag));
+      const cnt = k => rows.filter(r => r.type === valueLabel("ty", k)).length;
+      const job = _job && _job.kind === "warranty" ? _job : null;
+      const tools = eligible.length ? (job
+        ? `<span class="rp-job" role="status">Loading warranty dates: ${job.done} of ${job.total}</span><button type="button" class="btn btn-sm" data-rp-act="cancel">Cancel</button>`
+        : `<button type="button" class="btn btn-sm" data-rp-act="load-warranty" data-tip="Asks Dell for the warranty of each Dell endpoint below with a service tag, 3 at a time. Nothing loads until you select this.">${anyLoaded ? "Reload warranty dates" : "Load warranty dates"}</button>`) : "";
+      const cols = [C_HOST, C_CLIENT, { key: "type", label: "Type" }, { key: "mfr", label: "Manufacturer" }, { key: "model", label: "Model" },
+        { key: "tag", label: "Service tag" }, { key: "os", label: "Operating system" },
+        { key: "ram", label: "RAM (GB)", type: "num" },
+        { key: "inst", label: "Windows installed", type: "time", html: r => r.inst != null ? esc(day(r.inst)) : A.NO_VALUE, text: r => day(r.inst) }];
+      if (anyLoaded || job) cols.push({ key: "warranty", label: "Warranty", tip: "Dell warranty end date, loaded on request. Blank for other makes and virtual machines." });
+      return {
+        summary: `${plural(rows.length, "endpoint")}: ${cnt("phy")} physical, ${plural(cnt("hyp"), "Hyper-V host")}, ${plural(cnt("vm"), "virtual machine")}.`,
+        sections: [{ id: "list", title: "Endpoints", rows, columns: cols, tools,
+          note: eligible.length ? "" : "Warranty dates are only available for Dell endpoints with a service tag.",
+          empty: { text: "No endpoints in this scope." } }],
+        equiv: {},
+      };
+    } },
+
+  { id: "disk", group: "Hardware", title: "Disk space", sources: ["agents"], retired: true,
+    desc: "Which drives are running out of space? Same limits as the C: drive alerts: under 10% or 10 GB free is low, under 5% or 5 GB is critical.",
+    build(ctx) {
+      const { rows, muted } = diskRows(ctx);
+      const crit = rows.filter(r => r.levelKind === "bad").length;
+      const hosts = new Set(rows.map(r => r._id)).size;
+      return {
+        summary: (rows.length
+          ? `${plural(rows.length, "drive")} on ${plural(hosts, "endpoint")} ${rows.length === 1 ? "is" : "are"} low on space, ${crit} critical.`
+          : "No drive is low on space.") + (muted ? ` ${plural(muted, "endpoint")} with disk alerts turned off ${muted === 1 ? "is" : "are"} left out.` : ""),
+        sections: [{ id: "list", title: "Drives low on space, lowest first", rows, unit: "drive",
+          columns: [C_HOST, C_CLIENT, { key: "vol", label: "Drive" },
+            { key: "size", label: "Size (GB)", type: "num" }, { key: "free", label: "Free (GB)", type: "num" },
+            { key: "pct", label: "Free (%)", type: "num" },
+            { key: "level", label: "Level", role: "status", sortKey: "levelRank", html: r => pill(r.levelKind, r.level) }],
+          empty: { good: true, text: "No drive is low on space." } }],
+        equiv: null,
+      };
+    } },
+
+  { id: "client", group: "Clients", title: "Client summary", sources: ["agents", "clients"], retired: true,
+    desc: "A one-page overview of a client: endpoints, Hyper-V hosts, backup, security and what needs attention. Pick a client in the scope bar.",
+    build(ctx) {
+      if (ctx.scope.client) {
+        const sections = CLIENT_SECTIONS.map(fn => fn(ctx)).filter(Boolean);
+        const att = sections.find(s => s.id === "attention");
+        const bk = ctx.agents.filter(a => { const f = wsbMutedHealth(a); return f && f.kind !== "ok"; }).length;
+        return {
+          summary: `${clientNameFor(ctx.scope.client)}: ${plural(ctx.agents.length, "endpoint")}, ${att ? att.rows.length : 0} ${att && att.rows.length === 1 ? "needs" : "need"} attention, ${plural(bk, "backup problem")}.`,
+          sections, equiv: {},
+        };
+      }
+      const wall = A.wallModel();
+      const worst = new Map(wall.rows.map(r => [r.id, r.kind]));
+      const rows = clientChoices().map(([key, name]) => {
+        const list = ctx.agents.filter(a => A.clientKey(a) === key);
+        const att = list.filter(a => worst.has(a.id));
+        const kind = att.some(a => worst.get(a.id) === "bad") ? "bad" : att.length ? "warn" : list.length ? "ok" : "muted";
+        return { client: name, total: list.length,
+          srv: list.filter(a => of("rl", a)[0] === "srv").length, ws: list.filter(a => of("rl", a)[0] === "ws").length,
+          healthy: list.filter(a => A.statusOf(a).kind === "ok").length, att: att.length,
+          worst: { bad: "Critical", warn: "Warning", ok: "Healthy", muted: "No endpoints" }[kind], worstKind: kind,
+          worstRank: { bad: 0, warn: 1, ok: 2, muted: 3 }[kind] };
+      }).sort((x, y) => x.worstRank - y.worstRank || x.client.localeCompare(y.client));
+      const bad = rows.filter(r => r.worstKind === "bad").length, warn = rows.filter(r => r.worstKind === "warn").length;
+      return {
+        summary: rows.length ? `${plural(rows.length, "client")}: ${bad} with a critical problem, ${warn} with a warning. Pick a client above for its one-page summary.` : "No clients yet.",
+        sections: [{ id: "clients", title: "Clients, worst first", rows, unit: "client",
+          columns: [{ key: "client", label: "Client", role: "host" },
+            { key: "total", label: "Endpoints", type: "num" }, { key: "srv", label: "Servers", type: "num" }, { key: "ws", label: "Workstations", type: "num" },
+            { key: "healthy", label: "Healthy", type: "num", tip: "Endpoints checking in on time." },
+            { key: "att", label: "Need attention", type: "num", tip: "Endpoints on the Needs attention list (the TV wall's list)." },
+            { key: "worst", label: "Worst status", role: "status", sortKey: "worstRank", html: r => pill(r.worstKind, r.worst) }],
+          empty: { text: "No clients yet. Add one on the Clients tab." } }],
+        equiv: null,
+      };
+    } },
+
+  { id: "activity", group: "Activity", title: "Activity log", sources: ["activity"], retired: false,
+    desc: "What happened, and when? Events from agents and admin actions, filtered by date, type and client.",
+    build(ctx) {
+      const list = A.state.activity || [];
+      const now = ctx.now;
+      let from = 0, to = Infinity;
+      const r = ctx.scope.range;
+      if (r === "24h") from = now - DAY;
+      else if (r === "7d") from = now - 7 * DAY;
+      else if (r === "30d") from = now - 30 * DAY;
+      else if (r === "custom") {
+        if (ctx.scope.from) from = new Date(`${ctx.scope.from}T00:00:00`).getTime() || 0;
+        if (ctx.scope.to) to = (new Date(`${ctx.scope.to}T00:00:00`).getTime() || 0) + DAY;
+      }
+      const ckey = ctx.scope.client;
+      const cname = ckey ? clientNameFor(ckey) : "";
+      const agentsById = new Map((A.state.agents || []).map(a => [a.id, a]));
+      const inClient = (e) => {
+        if (!ckey) return true;
+        const t = e.target || {};
+        if (t.type === "client") return t.id === ckey;
+        if (t.type === "host" && agentsById.has(t.id)) return A.clientKey(agentsById.get(t.id)) === ckey;
+        return !!e.client && e.client === cname;
+      };
+      const rows = list.filter(e => {
+        const t = A.toMs(e.ts);
+        return t != null && t >= from && t < to && (!ctx.scope.type || e.type === ctx.scope.type) && inClient(e);
+      }).map(e => {
+        const t = e.target || {};
+        const actor = e.actor || {};
+        return { when: A.toMs(e.ts), event: A.activityWords(e),
+          target: t.label || "", _id: t.type === "host" && agentsById.has(t.id) ? t.id : null,
+          client: e.client || (t.type === "client" ? t.label || "" : ""),
+          by: actor.type === "admin" ? `Admin: ${actor.id || ""}` : actor.type === "agent" ? "Agent" : (actor.type || "") };
+      });
+      const agentN = rows.filter(x => x.by === "Agent").length;
+      const oldest = list.length ? A.toMs(list[list.length - 1].ts) : null;
+      const limitNote = list.length >= A.ACTIVITY_LIMIT
+        ? `Watchtower loads the most recent ${A.ACTIVITY_LIMIT} events. The oldest loaded event is from ${stamp(oldest)}, so anything earlier is not in this report.`
+        : `All ${plural(list.length, "event")} in the log ${list.length === 1 ? "is" : "are"} loaded.`;
+      return {
+        summary: rows.length ? `${plural(rows.length, "event")} in this range: ${agentN} from agents, ${rows.length - agentN} from admins.` : "No events in this range.",
+        sections: [{ id: "list", title: "Events, newest first", rows, note: limitNote, unit: "event",
+          columns: [{ key: "when", label: "When", type: "time" }, { key: "event", label: "Event" },
+            { key: "target", label: "Endpoint or client", role: "host", html: r => r._id ? `<button type="button" class="rp-host" data-rp-pc="${esc(r._id)}">${esc(r.target)}</button>` : (r.target ? esc(r.target) : A.NO_VALUE) },
+            { key: "client", label: "Client" }, { key: "by", label: "By" }],
+          empty: { text: "No events in this range. Pick a longer range or another type." } }],
+        equiv: null,
+      };
+    } },
+];
+function byId(id) { return REPORTS.find(r => r.id === id) || REPORTS[0]; }
+const GROUP_ORDER = ["Fleet health", "Agent", "Backup", "Security", "Hardware", "Clients", "Activity"];
+
+// ---------- hash (ids only, never names) ----------
+// #rp=<report>&rc=<client key>&rr=1&ra=<range>&rt=<type>&rf=<date>&ru=<date>
+// The keys never clash with the Endpoints filter keys (st, na, cl ...).
+function readHash() {
+  const p = new URLSearchParams(String(location.hash || "").replace(/^#/, ""));
+  if (!p.get("rp")) return false;
+  S.id = REPORTS.some(r => r.id === p.get("rp")) ? p.get("rp") : REPORTS[0].id;
+  S.client = p.get("rc") || "";
+  S.retired = p.get("rr") === "1";
+  S.range = ["24h", "7d", "30d", "custom"].includes(p.get("ra")) ? p.get("ra") : "7d";
+  S.type = p.get("rt") || "";
+  S.from = /^\d{4}-\d{2}-\d{2}$/.test(p.get("rf") || "") ? p.get("rf") : "";
+  S.to = /^\d{4}-\d{2}-\d{2}$/.test(p.get("ru") || "") ? p.get("ru") : "";
+  return true;
+}
+function hashFor() {
+  const parts = [`rp=${encodeURIComponent(S.id)}`];
+  if (S.client) parts.push(`rc=${encodeURIComponent(S.client)}`);
+  if (S.retired) parts.push("rr=1");
+  if (S.id === "activity") {
+    if (S.range !== "7d") parts.push(`ra=${S.range}`);
+    if (S.type) parts.push(`rt=${encodeURIComponent(S.type)}`);
+    if (S.range === "custom" && S.from) parts.push(`rf=${S.from}`);
+    if (S.range === "custom" && S.to) parts.push(`ru=${S.to}`);
+  }
+  return parts.join("&");
+}
+function writeHash() {
+  if (A.wallOn()) return;
+  const u = new URL(location.href);
+  u.hash = hashFor();
+  if (u.href !== location.href) { try { history.replaceState(history.state, "", u.href); } catch {} }
+}
+
+// ---------- building ----------
+export function build(id = S.id, scope = S) {
+  const rep = byId(id);
+  const sc = { ...scope, client: scope.client || "", retired: rep.retired ? !!scope.retired : false };
+  const ctx = { agents: scoped(sc), scope: sc, now: Date.now(), clientName: clientNameFor };
+  // No endpoints at all in scope: say so plainly instead of good news.
+  const none = rep.sources.includes("agents") && !ctx.agents.length && !(rep.id === "client" && !sc.client);
+  const out = none ? {
+    summary: sc.client ? "This client has no endpoints in this scope." : "No endpoints are reporting yet.",
+    sections: [{ id: "none", title: "Endpoints", kind: "text", text: "",
+      empty: { text: sc.client ? "Install the agent with this client's install token, or include retired endpoints." : "Create a client on the Clients tab and run the installer on an endpoint. Reports fill in after the first check-in." } }],
+    equiv: null,
+  } : rep.build(ctx);
+  out.report = rep;
+  out.scope = sc;
+  out.now = ctx.now;
+  out.agentsInScope = ctx.agents;
+  for (const sec of out.sections) sec._sorted = sortRows(rep, sec);
+  return out;
+}
+function sortKeyFor(rep, sec) { return `rp-${rep.id}-${sec.id}`; }
+function colValue(col, row, key) {
+  const c = col && col.key === key ? col : null;
+  if (c && c.sortKey) return row[c.sortKey];
+  return row[key];
+}
+function sortRows(rep, sec) {
+  if (!sec.rows || sec.kind === "bars" || sec.kind === "text") return sec.rows || [];
+  const key = sortKeyFor(rep, sec);
+  const st = A.state.sort[key] || (A.state.sort[key] = { key: null, dir: "asc" });
+  return A.applySort(sec.rows, st, (r, k) => colValue(sec.columns.find(c => c.key === k), r, k));
+}
+function cellText(col, row) {
+  if (col.text) return col.text(row);
+  const v = row[col.key];
+  if (v == null || v === "") return "";
+  if (col.type === "time") return stamp(v);
+  return String(v);
+}
+function scopeText(out) {
+  const parts = [`Client: ${clientNameFor(out.scope.client)}`];
+  if (out.report.retired) parts.push(out.scope.retired ? "Retired endpoints included" : "Retired endpoints left out");
+  if (out.report.id === "activity") {
+    const r = { "24h": "Last 24 hours", "7d": "Last 7 days", "30d": "Last 30 days" }[out.scope.range]
+      || `From ${out.scope.from || "the start"} to ${out.scope.to || "today"}`;
+    parts.push(r);
+    if (out.scope.type) parts.push(`Type: ${A.activityWords({ type: out.scope.type })}`);
+  }
+  return parts.join(". ") + ".";
+}
+function asOfText(out) {
+  if (out.report.id === "activity") {
+    const t = (A.state.activity || []).map(e => A.toMs(e.ts)).filter(v => v != null);
+    return `As of ${stamp(out.now)}. Newest event ${t.length ? A.fmtAge(Math.max(...t)) : "none loaded"}.`;
+  }
+  const t = out.agentsInScope.map(lastMs).filter(v => v != null);
+  return `As of ${stamp(out.now)}. Newest check-in ${t.length ? A.fmtAge(Math.max(...t)) : "none yet"}; each endpoint's data is from its own last check-in.`;
+}
+
+// ---------- exports ----------
+function exportTables(out) {
+  const blocks = [];
+  for (const sec of out.sections) {
+    if (sec.kind === "text") { blocks.push({ title: sec.title, header: null, rows: [[sec.text || sec.empty.text]] }); continue; }
+    const rows = sec._sorted || [];
+    const cols = sec.columns;
+    blocks.push({ title: sec.title, cols, header: cols.map(c => c.label), raw: rows,
+      rows: rows.length ? rows.map(r => cols.map(c => cellText(c, r))) : [[sec.empty.text]], note: sec.note || "" });
+  }
+  return blocks;
+}
+function fileName(out, ext) {
+  const client = out.scope.client ? A.slugKey(clientNameFor(out.scope.client)) : "all";
+  return `watchtower-${out.report.id}-${client}-${day(out.now)}.${ext}`;
+}
+export function buildCsv(out = _out) {
+  const lines = [["Report", out.report.title], ["Scope", scopeText(out)], ["As of", stamp(out.now)], ["Summary", out.summary], []];
+  for (const b of exportTables(out)) {
+    lines.push([b.title]);
+    if (b.header) lines.push(b.header);
+    for (const r of b.rows) lines.push(r);
+    if (b.note) lines.push([b.note]);
+    lines.push([]);
+  }
+  return A.rowsToCsv(lines);
+}
+export function buildAoa(out = _out) {
+  const aoa = [["Report", out.report.title], ["Scope", scopeText(out)], ["As of", new Date(out.now)], ["Summary", out.summary], []];
+  for (const b of exportTables(out)) {
+    aoa.push([b.title]);
+    if (b.header) {
+      aoa.push(b.header);
+      if (b.raw && b.raw.length) {
+        for (const r of b.raw) aoa.push(b.cols.map(c => {
+          if (c.type === "time" && !c.text) { const v = r[c.key]; return v != null ? new Date(v) : ""; }
+          if (c.type === "num" && !c.text) { const v = r[c.key]; return v == null || v === "" ? "" : Number(v); }
+          return cellText(c, r);
+        }));
+      } else aoa.push([b.rows[0][0]]);
+    } else aoa.push(b.rows[0]);
+    if (b.note) aoa.push([b.note]);
+    aoa.push([]);
+  }
+  return aoa;
+}
+async function doCsv() {
+  A.downloadBlob("﻿" + buildCsv(_out), fileName(_out, "csv"), "text/csv;charset=utf-8");
+  A.toast(`Saved ${fileName(_out, "csv")}`);
+}
+async function doXlsx(btn) {
+  await A.withBusy(btn, "Building", async () => {
+    try {
+      await A.loadXlsx();
+      const XLSX = window.XLSX;
+      const ws = XLSX.utils.aoa_to_sheet(buildAoa(_out), { cellDates: true, dateNF: "yyyy-mm-dd hh:mm" });
+      ws["!cols"] = Array.from({ length: 10 }, (_, i) => ({ wch: i === 0 ? 30 : 20 }));
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, _out.report.title.slice(0, 31));
+      XLSX.writeFile(wb, fileName(_out, "xlsx"));
+      A.toast(`Saved ${fileName(_out, "xlsx")}`);
+    } catch (e) {
+      A.toast(`Could not build the Excel file. Check your connection and try again, or use CSV. (${e.message || e})`, true);
+    }
+  });
+}
+
+// The document behind PDF: light colours whatever the theme, the
+// Umbrella Automation / Watchtower lockup, title, scope, as-of time,
+// summary and the tables in the on-screen order. Self-contained so the
+// PDF library sees only these styles.
+export function buildPrintHtml(out = _out) {
+  const wide = !!out.report.wide;
+  const blocks = exportTables(out).map(b => {
+    const note = b.note ? `<p class="note">${esc(b.note)}</p>` : "";
+    if (!b.header) return `<h2>${esc(b.title)}</h2><p>${esc(b.rows[0][0])}</p>`;
+    if (!b.raw || !b.raw.length) return `<h2>${esc(b.title)}</h2><p class="empty">${esc(b.rows[0][0])}</p>${note}`;
+    return `<h2>${esc(b.title)}</h2><table><thead><tr>${b.header.map(h => `<th>${esc(h)}</th>`).join("")}</tr></thead>
+      <tbody>${b.rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>${note}`;
+  }).join("");
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(out.report.title)}</title><style>
+  html, body { margin: 0; background: #ffffff; color: #1a1f2b; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: ${wide ? 10 : 11}px; line-height: 1.45; }
+  .doc { width: ${wide ? 1000 : 720}px; padding: 24px 28px; box-sizing: border-box; }
+  .lockup { font-size: 13px; font-weight: 700; color: #0a6b6b; text-align: left; margin: 0 0 14px; }
+  .lockup span { color: #475063; font-weight: 600; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .meta { color: #475063; margin: 0 0 2px; }
+  .summary { font-size: 13px; font-weight: 600; margin: 12px 0 6px; }
+  h2 { font-size: 13px; margin: 18px 0 6px; }
+  table { width: 100%; border-collapse: collapse; table-layout: auto; }
+  th { text-align: left; background: #f1f3f7; color: #475063; font-size: ${wide ? 9 : 10}px; text-transform: uppercase; letter-spacing: 0.04em; padding: 5px 6px; border-bottom: 1px solid #c9cfdb; }
+  td { padding: 5px 6px; border-bottom: 1px solid #e3e6ec; vertical-align: top; overflow-wrap: anywhere; }
+  tr { page-break-inside: avoid; break-inside: avoid; }
+  .note, .empty { color: #475063; }
+  </style></head><body><div class="doc">
+  <p class="lockup">Umbrella Automation <span>/ Watchtower</span></p>
+  <h1>${esc(out.report.title)}</h1>
+  <p class="meta">${esc(scopeText(out))}</p>
+  <p class="meta">${esc(asOfText(out))}</p>
+  <p class="summary">${esc(out.summary)}</p>
+  ${blocks}
+  </div></body></html>`;
+}
+async function doPdf(btn) {
+  await A.withBusy(btn, "Building PDF", async () => {
+    try { await A.loadHtml2Pdf(); } catch { }
+    if (!window.html2pdf) {
+      btn.dataset.tip = "The PDF tool could not be downloaded. Use Print and choose Save as PDF instead.";
+      A.toast("The PDF tool did not load. Check your connection, or use Print and choose Save as PDF.", true);
+      return;
+    }
+    const wide = !!_out.report.wide;
+    const frame = document.createElement("iframe");
+    frame.setAttribute("aria-hidden", "true");
+    frame.style.cssText = `position:fixed;left:-12000px;top:0;width:${wide ? 1000 : 720}px;height:2000px;border:0;background:#fff;`;
+    frame.srcdoc = buildPrintHtml(_out);
+    document.body.appendChild(frame);
+    try {
+      await new Promise(res => { frame.addEventListener("load", res, { once: true }); setTimeout(res, 1500); });
+      const el = frame.contentDocument && frame.contentDocument.querySelector(".doc");
+      if (!el) throw new Error("the report did not render");
+      const name = fileName(_out, "pdf");
+      await window.html2pdf().set({
+        margin: [28, 24, 36, 24], filename: name, image: { type: "jpeg", quality: 0.95 },
+        html2canvas: { scale: 2, backgroundColor: "#ffffff", logging: false },
+        jsPDF: { unit: "pt", format: "letter", orientation: wide ? "landscape" : "portrait" },
+        pagebreak: { mode: ["css"], avoid: "tr" },
+      }).from(el).toPdf().get("pdf").then(pdf => {
+        const n = pdf.internal.getNumberOfPages();
+        const w = pdf.internal.pageSize.getWidth(), h = pdf.internal.pageSize.getHeight();
+        for (let i = 1; i <= n; i++) {
+          pdf.setPage(i);
+          pdf.setFontSize(8);
+          pdf.setTextColor(71, 80, 99);
+          pdf.text("Confidential. Prepared by Umbrella Automation.", 24, h - 16);
+          pdf.text(`Page ${i} of ${n}`, w - 24, h - 16, { align: "right" });
+        }
+      }).save();
+      A.toast(`Saved ${name}`);
+    } catch (e) {
+      A.toast(`Could not build the PDF. Try again, or use Print and choose Save as PDF. (${e.message || e})`, true);
+    } finally {
+      frame.remove();
+    }
+  });
+}
+function doPrint() {
+  const wide = !!_out.report.wide;
+  let st = document.getElementById("rpPageStyle");
+  if (!st) { st = document.createElement("style"); st.id = "rpPageStyle"; document.head.appendChild(st); }
+  st.textContent = `@media print { @page { size: letter ${wide ? "landscape" : "portrait"}; margin: 12mm 12mm 16mm;
+    @bottom-left { content: "Confidential. Prepared by Umbrella Automation."; font: 8pt sans-serif; color: #475063; }
+    @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 8pt sans-serif; color: #475063; } } }`;
+  const done = () => { st.textContent = ""; window.removeEventListener("afterprint", done); };
+  window.addEventListener("afterprint", done);
+  window.print();
+}
+
+// ---------- on-demand loaders (read only) ----------
+async function runPool(kind, items, limit, work) {
+  const job = _job = { kind, done: 0, total: items.length, cancelled: false };
+  render({});
+  let i = 0;
+  const next = async () => {
+    while (!job.cancelled && i < items.length) {
+      const it = items[i++];
+      try { await work(it); } catch (e) { if (e && e.stop) { job.cancelled = true; throw e; } }
+      job.done++;
+      scheduleRender();
+    }
+  };
+  try { await Promise.all(Array.from({ length: Math.min(limit, items.length) }, next)); }
+  finally {
+    const cancelled = job.cancelled;
+    if (_job === job) _job = null;
+    render({});
+    if (cancelled) A.toast(`Stopped after ${job.done} of ${job.total}.`);
+  }
+}
+async function loadCfg() {
+  const behind = (_out.sections.find(s => s.id === "behind") || {}).rows || [];
+  await runPool("cfg", behind.map(r => r._id), 4, async (id) => {
+    try {
+      const snap = await A.getDoc(A.doc(A.db, "agents", id, "config", "current"));
+      const c = snap.exists() ? snap.data() : {};
+      _cfg.set(id, { autoUpdate: c.autoUpdate !== false, forceUpdate: c.forceUpdate === true });
+    } catch { _cfg.set(id, { error: true }); }
+  }).catch(() => {});
+  const errs = behind.filter(r => (_cfg.get(r._id) || {}).error).length;
+  if (errs) A.toast(`Could not read the update settings of ${plural(errs, "endpoint")}. Check your connection, then select Reload update settings.`, true);
+}
+async function loadWarranty() {
+  const sec = _out.sections[0];
+  const tags = Array.from(new Set(sec.rows.filter(r => r.tag && r.dell && !r.vm).map(r => r.tag)));
+  let notConfigured = false;
+  await runPool("warranty", tags, 3, async (tag) => {
+    try {
+      const data = await A.fetchWarranty(tag);
+      if (data.notConfigured) { notConfigured = true; _warr.set(tag, { unavailable: true }); const e = new Error("not configured"); e.stop = true; throw e; }
+      _warr.set(tag, data);
+      if (!data.notFound) { try { sessionStorage.setItem(warrantyKey(tag), JSON.stringify(data)); } catch {} }
+    } catch (e) { if (e.stop) throw e; _warr.set(tag, { error: true }); }
+  }).catch(() => {});
+  if (notConfigured) A.toast("The Dell warranty lookup is not set up on the Watchtower worker, so warranty dates are not available.", true);
+}
+
+// ---------- painting ----------
+let _renderQueued = false;
+function scheduleRender() {
+  if (_renderQueued) return;
+  _renderQueued = true;
+  setTimeout(() => { _renderQueued = false; render({}); }, 150);
+}
+function navHtml() {
+  const f = favs();
+  const cur = S.id;
+  const item = (r) => `<li><button type="button" class="rp-item" data-rp-id="${r.id}"${r.id === cur ? ' aria-current="page"' : ""}>
+    <span>${esc(r.title)}</span>${f.includes(r.id) ? `<span class="rp-fav">${A.icon("star", { size: 14 })}<span class="sr-only">, starred</span></span>` : ""}</button></li>`;
+  let html = "";
+  if (f.length) html += `<h3 class="rp-grp" id="rpGrpFav">Starred</h3><ul aria-labelledby="rpGrpFav">${f.map(id => item(byId(id))).join("")}</ul>`;
+  for (const g of GROUP_ORDER) {
+    const list = REPORTS.filter(r => r.group === g && !f.includes(r.id));
+    if (!list.length) continue;
+    const gid = "rpGrp" + g.replace(/\W+/g, "");
+    html += `<h3 class="rp-grp" id="${gid}">${esc(g)}</h3><ul aria-labelledby="${gid}">${list.map(item).join("")}</ul>`;
+  }
+  return html;
+}
+function pickHtml() {
+  const f = favs();
+  let html = f.length ? `<optgroup label="Starred">${f.map(id => `<option value="${id}">${esc(byId(id).title)}</option>`).join("")}</optgroup>` : "";
+  for (const g of GROUP_ORDER) {
+    const list = REPORTS.filter(r => r.group === g && !f.includes(r.id));
+    if (list.length) html += `<optgroup label="${esc(g)}">${list.map(r => `<option value="${r.id}">${esc(r.title)}</option>`).join("")}</optgroup>`;
+  }
+  return html;
+}
+function scopeHtml(rep) {
+  const opts = clientChoices().map(([k, n]) => `<option value="${esc(k)}"${k === S.client ? " selected" : ""}>${esc(n)}</option>`).join("");
+  let html = `<label class="rp-field"><span>Client</span><select id="rpClient"><option value="">All clients</option>${opts}</select></label>`;
+  if (rep.retired) html += `<label class="rp-check"><input type="checkbox" id="rpRetired"${S.retired ? " checked" : ""}> Include retired</label>`;
+  if (rep.id === "activity") {
+    const types = Array.from(new Set((A.state.activity || []).map(e => e.type).filter(Boolean)))
+      .map(t => [t, A.activityWords({ type: t })]).sort((x, y) => x[1].localeCompare(y[1]));
+    if (S.type && !types.some(([t]) => t === S.type)) types.unshift([S.type, A.activityWords({ type: S.type })]);
+    html += `<label class="rp-field"><span>Date range</span><select id="rpRange">
+      ${[["24h", "Last 24 hours"], ["7d", "Last 7 days"], ["30d", "Last 30 days"], ["custom", "Custom dates"]].map(([v, l]) => `<option value="${v}"${S.range === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>`;
+    if (S.range === "custom") {
+      html += `<label class="rp-field"><span>From</span><input type="date" id="rpFrom" value="${esc(S.from)}"></label>
+        <label class="rp-field"><span>To</span><input type="date" id="rpTo" value="${esc(S.to)}"></label>`;
+    }
+    html += `<label class="rp-field"><span>Type</span><select id="rpType"><option value="">All types</option>${types.map(([t, l]) => `<option value="${esc(t)}"${S.type === t ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
+  }
+  return html;
+}
+function tableHtml(rep, sec) {
+  const key = sortKeyFor(rep, sec);
+  const rows = sec._sorted;
+  const head = sec.columns.map(c => `<th scope="col" data-sort="${esc(c.key)}"${c.tip ? ` data-col-tip="${esc(c.tip)}"` : ""}${c.type === "num" ? ' class="num"' : ""}>${esc(c.label)}</th>`).join("");
+  const body = rows.map(r => `<tr>${sec.columns.map(c => {
+    let inner = c.html ? c.html(r) : null;
+    if (inner == null) {
+      const v = r[c.key];
+      if (v == null || v === "") inner = A.NO_VALUE;
+      else if (c.type === "time") inner = `<span class="rp-rel" title="${esc(stamp(v))}">${esc(A.fmtAge(v))}</span><span class="rp-abs">${esc(stamp(v))}</span>`;
+      else inner = esc(v);
+    }
+    return `<td data-label="${esc(c.label)}"${c.role ? ` data-card="${c.role}"` : ""}${c.type === "num" ? ' class="num"' : ""}>${inner}</td>`;
+  }).join("")}</tr>`).join("");
+  return `<div class="rp-wrap" id="${key}Wrap">
+    <div class="card-sort"><label for="${key}CardSortKey">Sort by</label><select id="${key}CardSortKey"><option value="">Default order</option></select>
+      <button type="button" class="btn btn-sm" id="${key}CardSortDir" disabled>Ascending ${A.icon("arrow-up", { size: 14 })}</button></div>
+    <table class="rp-table sortable" data-sort-table="${key}">
+      <caption class="sr-only">${esc(sec.title)}: ${plural(rows.length, "row")}</caption>
+      <thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+}
+function sectionHtml(rep, sec, out) {
+  const hid = `rpSec-${rep.id}-${sec.id}`;
+  let inner;
+  if (sec.kind === "text") {
+    inner = sec.text ? `<p class="rp-text">${esc(sec.text)}</p>` : `<p class="rp-empty">${esc(sec.empty.text)}</p>`;
+  } else if (!sec.rows.length) {
+    inner = sec.empty.good
+      ? `<p class="rp-empty rp-good">${A.icon("circle-check", { size: 18 })}<span>${esc(sec.empty.text)}</span></p>`
+      : `<p class="rp-empty">${esc(sec.empty.text)}</p>`;
+  } else if (sec.kind === "bars") {
+    const said = sec.rows.map(r => `${r.label} on ${plural(r.n, "endpoint")}`).join(", ");
+    inner = `<div class="rp-bars" aria-hidden="true">${A.statBars(sec.rows.map(r => ({ label: r.label, count: r.n })), sec.total, 50)}</div>
+      <p class="sr-only">Versions in use: ${esc(said)}.</p>`;
+  } else inner = tableHtml(rep, sec);
+  const count = sec.kind === "bars" || sec.kind === "text" || !sec.rows.length ? "" : `<span class="rp-count">${plural(sec.rows.length, sec.unit || "endpoint")}</span>`;
+  const link = sec.equiv && sec.rows.length ? `<button type="button" class="btn btn-sm rp-tools" data-rp-act="open-sec" data-rp-sec="${esc(sec.id)}">${A.icon("external-link", { size: 14 })} Open in Endpoints</button>` : "";
+  return `<section class="rp-sec" aria-labelledby="${hid}">
+    <div class="rp-sec-head"><h3 id="${hid}">${esc(sec.title)}</h3>${count}<span class="rp-tools">${sec.tools || ""}</span>${link}</div>
+    ${inner}${sec.note ? `<p class="rp-note">${esc(sec.note)}</p>` : ""}</section>`;
+}
+function equivPlain(sel, out) {
+  const plain = { ...sel };
+  if (out.scope.client) plain.cl = [out.scope.client];
+  if (!out.scope.retired) plain.lc = ["active"];
+  return plain;
+}
+
+export function render(opts = {}) {
+  const body = document.getElementById("rpBody");
+  if (!body || !A) return;
+  if (opts.open) {
+    if (!readHash()) {
+      const last = A.lsGet(A.lsKey(LS_LAST));
+      if (last && REPORTS.some(r => r.id === last) && last !== S.id) S.id = last;
+      if (!S.id) S.id = (favs()[0]) || REPORTS[0].id;
+    }
+    A.lsSet(A.lsKey(LS_LAST), S.id);
+    writeHash();
+  }
+  const rep = byId(S.id);
+  const nav = document.getElementById("rpNavList");
+  if (nav) { const h = navHtml(); if (nav._html !== h) { nav._html = h; const keep = A.keepFocusAcross(nav); nav.innerHTML = h; keep(); } }
+  const pick = document.getElementById("rpPick");
+  if (pick) { const h = pickHtml(); if (pick._html !== h) { pick._html = h; pick.innerHTML = h; } pick.value = rep.id; }
+
+  const vs = A.srcViewState(rep.sources);
+  const ready = vs.kind === "ready" || vs.kind === "stale";
+  let out = null;
+  if (ready) {
+    try { out = build(rep.id, S); } catch (e) { console.error("[reports]", rep.id, e); out = null; }
+  }
+  _out = out;
+  const isFav = favs().includes(rep.id);
+  const dis = out ? "" : " disabled";
+  const equiv = out && out.equiv ? out.equiv : null;
+  const stateHtml = vs.kind === "loading" ? A.srcLoadingHtml("the report data", vs.slow)
+    : vs.kind === "error" ? A.srcErrorHtml(vs, vs.src.label || "the report data")
+    : vs.kind === "stale" ? A.srcStaleHtml(vs)
+    : (ready && !out ? `<div class="src-state src-error" role="alert"><h3>Could not build this report</h3><p>Something in the data did not fit. Reload the page; if it keeps happening, tell the Watchtower maintainer which report and client.</p></div>` : "");
+  const html = `<div id="rpDoc" class="rp-doc">
+    <p class="rp-print-only rp-lockup">Umbrella Automation <span>/ Watchtower</span></p>
+    <div class="rp-head">
+      <div class="rp-titles">
+        <h2 id="rpTitle" tabindex="-1">${esc(rep.title)}</h2>
+        <button type="button" class="rp-star" id="rpStar" aria-pressed="${isFav}" aria-label="Star this report" data-tip="${isFav ? "Starred: listed at the top. Select to unstar." : "Star this report to list it at the top."}">${A.icon("star", { size: 18 })}</button>
+      </div>
+      <div class="rp-actions" role="group" aria-label="Print and export">
+        <button type="button" class="btn btn-sm" id="rpPrint"${dis} data-tip="Prints the report in light colours with the Umbrella Automation header.">${A.icon("printer", { size: 14 })} Print</button>
+        <button type="button" class="btn btn-sm" id="rpPdf"${dis} data-tip="Saves the report as a PDF file.">PDF</button>
+        <button type="button" class="btn btn-sm" id="rpXlsx"${dis} data-tip="Saves the rows on screen, in this order, as an Excel workbook.">Excel</button>
+        <button type="button" class="btn btn-sm" id="rpCsv"${dis} data-tip="Saves the rows on screen, in this order, as a CSV file.">CSV</button>
+        <button type="button" class="btn btn-sm" id="rpOpen"${out && equiv ? "" : " disabled"} data-tip="${!out ? "Available when the report has loaded." : !equiv ? "The Endpoints tab has no filter for this report." : esc(out.equivNote || "Opens the Endpoints tab with the same endpoints filtered.")}">${A.icon("external-link", { size: 14 })} Open in Endpoints</button>
+      </div>
+    </div>
+    <p class="rp-desc">${esc(rep.desc)}</p>
+    <div class="rp-scope" role="group" aria-label="Scope">${scopeHtml(rep)}</div>
+    ${out ? `<p class="rp-print-only rp-meta">${esc(scopeText(out))}</p><p class="rp-asof">${esc(asOfText(out))}</p>` : ""}
+    <div class="src-slot" ${stateHtml ? "" : "hidden"}>${stateHtml}</div>
+    ${out ? `<p class="rp-summary">${esc(out.summary)}</p>
+      ${out.sections.map(s => sectionHtml(rep, s, out)).join("")}
+      <p class="rp-print-only rp-foot">Confidential. Prepared by Umbrella Automation.</p>` : ""}
+  </div>`;
+  if (body._html !== html) {
+    const keep = A.keepFocusAcross(body);
+    for (const el of _observed) A.unobserve(el);
+    _observed = [];
+    body._html = html;
+    body.innerHTML = html;
+    keep();
+    if (out) {
+      for (const sec of out.sections) {
+        const key = sortKeyFor(rep, sec);
+        const sel = `table[data-sort-table="${key}"]`;
+        if (!document.querySelector(sel)) continue;
+        A.wireSortableHeaders(sel, key, () => render({}));
+        A.wireCardSort(key, () => render({}));
+        const wrap = document.getElementById(`${key}Wrap`);
+        if (wrap) { A.observe(wrap); _observed.push(wrap); A.fitOrStack(wrap); }
+      }
+    }
+  }
+  // Sort cues every time: a sort that keeps the same row order leaves
+  // the markup unchanged, but the header still has to show it.
+  if (out) {
+    for (const sec of out.sections) {
+      const key = sortKeyFor(rep, sec);
+      const sel = `table[data-sort-table="${key}"]`;
+      if (!document.querySelector(sel)) continue;
+      A.paintSortHeaders(sel, A.state.sort[key]);
+      A.paintCardSort(key, sec.columns.map(c => [c.key, c.label]));
+    }
+  }
+  // Polite read-out of the summary when the report or scope changes, not
+  // on every live data update.
+  const live = document.getElementById("rpLive");
+  const say = out ? `${rep.title}. ${out.summary}` : "";
+  const sig = `${hashFor()}|${say}`;
+  if (live && opts.announce && sig !== _announce) { _announce = sig; live.textContent = say; }
+  if (opts.focus) { const h = document.getElementById("rpTitle"); if (h) h.focus({ preventScroll: false }); }
+}
+
+function select(id, focus) {
+  if (!REPORTS.some(r => r.id === id)) return;
+  S.id = id;
+  A.lsSet(A.lsKey(LS_LAST), id);
+  writeHash();
+  render({ focus, announce: true });
+}
+function setScope(patch) {
+  Object.assign(S, patch);
+  writeHash();
+  render({ announce: true });
+}
+
+export function init(api) {
+  A = api;
+  const nav = document.getElementById("rpNavList");
+  nav.addEventListener("click", e => { const b = e.target.closest("[data-rp-id]"); if (b) select(b.dataset.rpId, true); });
+  document.getElementById("rpPick").addEventListener("change", e => select(e.target.value, true));
+  const body = document.getElementById("rpBody");
+  body.addEventListener("change", e => {
+    const t = e.target;
+    if (t.id === "rpClient") setScope({ client: t.value });
+    else if (t.id === "rpRetired") setScope({ retired: t.checked });
+    else if (t.id === "rpRange") setScope({ range: t.value });
+    else if (t.id === "rpType") setScope({ type: t.value });
+    else if (t.id === "rpFrom") setScope({ from: t.value });
+    else if (t.id === "rpTo") setScope({ to: t.value });
+  });
+  body.addEventListener("click", e => {
+    const t = e.target.closest("button");
+    if (!t || t.disabled) return;
+    if (t.dataset.rpPc) { A.openDrawer(t.dataset.rpPc); return; }
+    if (t.id === "rpStar") {
+      const f = favs();
+      const next = f.includes(S.id) ? f.filter(x => x !== S.id) : [...f, S.id];
+      A.lsSet(A.lsKey(LS_FAV), JSON.stringify(next));
+      render({});
+      A.toast(next.includes(S.id) ? "Starred. The report is listed at the top." : "Unstarred.");
+      return;
+    }
+    if (!_out) return;
+    if (t.id === "rpPrint") doPrint();
+    else if (t.id === "rpPdf") doPdf(t);
+    else if (t.id === "rpXlsx") doXlsx(t);
+    else if (t.id === "rpCsv") doCsv();
+    else if (t.id === "rpOpen" && _out.equiv) A.openEndpointsWith(equivPlain(_out.equiv, _out));
+    else if (t.dataset.rpAct === "open-sec") {
+      const sec = _out.sections.find(s => s.id === t.dataset.rpSec);
+      if (sec && sec.equiv) A.openEndpointsWith(equivPlain(sec.equiv, _out));
+    }
+    else if (t.dataset.rpAct === "load-cfg" && !_job) loadCfg();
+    else if (t.dataset.rpAct === "load-warranty" && !_job) loadWarranty();
+    else if (t.dataset.rpAct === "cancel" && _job) _job.cancelled = true;
+  });
+}
+
+// For checks in the browser console and the release verification.
+export const _test = { S, REPORTS, get out() { return _out; }, equivPlain, scopeText, fileName };

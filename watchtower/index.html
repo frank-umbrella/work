@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- The version in this title is also set from APP_VERSION at boot; bump both. -->
-<title>Watchtower v0.14.181 &middot; Umbrella Automation</title>
+<title>Watchtower v0.14.183 &middot; Umbrella Automation</title>
 <meta name="description" content="Internal monitoring dashboard for Umbrella Automation client endpoints.">
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -828,6 +828,100 @@
      a div so the mobile rule below can flow them into a two-column grid
      on phone widths without having to target each button individually. */
   .filters .filter-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+  /* ---------------------------------------------------------------
+     Endpoints filter panel (v0.14.179). Wide windows: a 260px column
+     left of the table that folds to a 44px rail (state in
+     wt.filters.collapsed). Under 900px: a sheet from the left, opened by
+     the Filters button in the bar. The table's fit ladder measures its
+     own wrapper, so it re-runs on its own when the panel opens or folds.
+     No width animation: the fold is instant (MOTION 1).
+     --------------------------------------------------------------- */
+  .ep-layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 16px; align-items: start; }
+  .ep-layout.is-collapsed { grid-template-columns: 44px minmax(0, 1fr); }
+  .ep-layout.is-collapsed > .fpanel { display: none; }
+  .ep-layout:not(.is-collapsed) > .fp-rail { display: none; }
+  .ep-layout > .ep-main { min-width: 0; }
+  .fpanel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); min-width: 0; display: flex; flex-direction: column;
+    position: sticky; top: calc(var(--wt-hdr, 56px) + 12px); max-height: calc(100vh - var(--wt-hdr, 56px) - 24px); }
+  .fp-head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 8px 14px; border-bottom: 1px solid var(--line); }
+  .fp-head h2 { font-size: 15px; margin: 0 auto 0 0; font-weight: 700; }
+  .fp-icon { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 30px; padding: 4px 6px; }
+  #epFiltersClose, .fp-foot, .fp-open { display: none; }
+  .fp-body { overflow-y: auto; overscroll-behavior: contain; padding: 4px 8px 10px; min-height: 0; }
+  .fp-foot { padding: 10px 14px max(12px, env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); }
+  .fp-foot .btn { width: 100%; min-height: 44px; }
+  .fp-sub { font-size: 12px; font-weight: 700; color: var(--ink-faint); margin: 10px 6px 4px; }
+  .fp-views { padding-bottom: 8px; }
+  .fp-viewlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+  .fp-viewlist li { display: flex; align-items: stretch; gap: 2px; }
+  .fp-view { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; min-height: 34px; padding: 4px 8px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--ink); font-size: 13.5px; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+  .fp-view:hover { background: var(--surface-2); }
+  .fp-view[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  .fp-mod { font-size: 12px; font-weight: 400; font-style: italic; margin-left: auto; white-space: nowrap; }
+  .fp-view-menu { flex: none; width: 34px; border: 0; border-radius: 7px; background: transparent; color: var(--ink-soft); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+  .fp-view-menu:hover { background: var(--surface-2); color: var(--ink); }
+  .fp-save { margin: 6px 4px 0; display: inline-flex; align-items: center; gap: 4px; }
+  .fp-group { border-top: 1px solid var(--line); }
+  .fp-gh { margin: 0; font-size: 13.5px; }
+  .fp-gh button { width: 100%; display: flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 6px; border: 0; border-radius: 7px; background: none; color: var(--ink); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+  .fp-gh button:hover { background: var(--surface-2); }
+  .fp-gh button .ico { color: var(--ink-faint); }
+  .fp-gh button[aria-expanded="false"] .ico { transform: rotate(-90deg); }
+  .fp-gl { flex: 1; min-width: 0; }
+  .fp-gc { background: var(--accent-soft); color: var(--accent-ink); border-radius: 999px; min-width: 20px; padding: 0 6px; font-size: 12px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+  .fp-gc[hidden] { display: none; }
+  .fp-gb { display: flex; flex-direction: column; gap: 1px; padding: 0 0 8px; }
+  .fp-gb[hidden] { display: none; }
+  .fp-find { margin: 0 4px 4px; padding: 6px 9px; border: 1px solid var(--control-line); border-radius: 7px; font-size: 13.5px; background: var(--surface); min-width: 0; }
+  .fp-find:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: var(--accent); }
+  .fp-item { display: flex; align-items: flex-start; gap: 8px; min-height: 32px; padding: 6px 8px 5px 6px; border-radius: 7px; cursor: pointer; font-size: 13.5px; color: var(--ink); line-height: 1.35; }
+  .fp-item:hover { background: var(--surface-2); }
+  .fp-item input { margin: 1px 0 0; width: 16px; height: 16px; flex: none; accent-color: var(--accent); cursor: pointer; }
+  .fp-item:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .fp-item input:focus-visible { outline: none; }
+  .fp-il { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .fp-item.is-on .fp-il { font-weight: 600; }
+  .fp-n { flex: none; color: var(--ink-soft); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .fp-item.is-zero .fp-il, .fp-item.is-zero .fp-n { color: var(--ink-faint); }
+  .fp-item[hidden] { display: none; }
+  .fp-none { font-size: 13px; color: var(--ink-faint); padding: 2px 8px 4px; margin: 0; }
+  .fp-more { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 4px; }
+  /* Folded: a slim strip with the panel's surface, so it reads as the
+     panel minimised. One button: expand icon, active count, the word. */
+  .fp-rail { position: sticky; top: calc(var(--wt-hdr, 56px) + 12px); }
+  .fp-rail-btn { width: 44px; min-height: 180px; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 10px 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); color: var(--ink); cursor: pointer; }
+  .fp-rail-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .fp-rail-word { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 13px; font-weight: 600; }
+  .fp-badge { background: var(--accent); color: var(--on-accent); border-radius: 999px; min-width: 20px; height: 20px; padding: 0 6px; font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
+  .fp-badge[hidden] { display: none; }
+  .fp-open { align-items: center; gap: 6px; }
+  .fp-scrim { position: fixed; inset: 0; background: rgba(20,25,40,0.35); z-index: 57; }
+  .fp-scrim[hidden] { display: none; }
+  /* Active filters above the table, each removable. */
+  .fchips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 0 18px 12px; margin-top: -4px; }
+  .fchips[hidden] { display: none; }
+  .fchip { display: inline-flex; align-items: center; gap: 2px; min-height: 28px; padding: 0 2px 0 10px; border-radius: 7px; background: var(--accent-soft); color: var(--accent-ink); font-size: 12.5px; max-width: 100%; overflow-wrap: anywhere; }
+  .fchip button { width: 26px; height: 26px; flex: none; border: 0; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+  .fchip button:hover { background: var(--surface); }
+  @media (max-width: 899.98px) {
+    .ep-layout, .ep-layout.is-collapsed { display: block; }
+    .ep-layout > .fp-rail, .ep-layout.is-collapsed > .fp-rail { display: none; }
+    .fp-open { display: inline-flex; }
+    .ep-layout > .fpanel, .ep-layout.is-collapsed > .fpanel { display: none; position: fixed; top: 0; bottom: 0; left: 0; width: min(380px, 100vw); max-height: none; border-radius: 0; border-width: 0 1px 0 0; z-index: 58; box-shadow: var(--shadow-lift);
+      padding-top: env(safe-area-inset-top, 0px); padding-left: env(safe-area-inset-left, 0px); }
+    .ep-layout > .fpanel.is-open { display: flex; }
+    #epFiltersHide { display: none; }
+    #epFiltersClose { display: inline-flex; }
+    .fp-foot { display: block; }
+  }
+  @media (pointer: coarse) {
+    .fp-item, .fp-view, .fp-gh button { min-height: 44px; align-items: center; }
+    .fp-view-menu { width: 44px; }
+    .fp-icon { min-width: 44px; min-height: 44px; }
+    .fchip { min-height: 44px; }
+    .fchip button { width: 40px; height: 40px; }
+  }
 
   /* fleet table */
   /* border-collapse: SEPARATE (not collapse) is the critical fix for
@@ -2300,6 +2394,126 @@
   /* "No value" marker (NO_VALUE in the script). */
   .no-value { color: var(--ink-soft); }
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+
+  /* ---------------------------------------------------------------
+     Reports tab (v0.14.180). A report shelf: list on the left, the
+     chosen report on the right as a calm document (title, one-line
+     question, scope bar, as-of line, headline, tables). Painted by
+     reports.js. Under 900px the list becomes a select above the report.
+     --------------------------------------------------------------- */
+  .rp-layout { display: grid; grid-template-columns: 236px minmax(0, 1fr); gap: 16px; align-items: start; }
+  .rp-nav { padding: 12px 10px 14px; position: sticky; top: calc(var(--wt-hdr, 56px) + 12px); max-height: calc(100vh - var(--wt-hdr, 56px) - 24px); overflow-y: auto; min-width: 0; }
+  .rp-nav-title { font-size: 15px; font-weight: 700; margin: 2px 8px 6px; }
+  .rp-grp { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 700; color: var(--ink-faint); margin: 14px 8px 4px; }
+  .rp-nav ul { list-style: none; margin: 0; padding: 0; }
+  .rp-item { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; background: none; border: 0; border-radius: 7px; padding: 7px 8px; font: inherit; font-size: 13.5px; color: var(--ink); cursor: pointer; }
+  .rp-item:hover { background: var(--surface-2); }
+  .rp-item[aria-current="page"] { background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; }
+  .rp-item > span:first-child { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .rp-fav { color: var(--warn); display: inline-flex; }
+  .rp-fav .ico, .rp-star[aria-pressed="true"] .ico { fill: currentColor; }
+  .rp-pick { display: none; }
+  .rp-main { padding: 18px 22px 24px; min-width: 0; }
+  .rp-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px 16px; }
+  .rp-titles { display: flex; align-items: center; gap: 6px; flex: 1 1 260px; min-width: 0; }
+  .rp-titles h2 { font-size: 19px; font-weight: 700; margin: 0; overflow-wrap: anywhere; }
+  .rp-titles h2:focus { outline: none; }
+  .rp-titles h2:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+  .rp-star { background: none; border: 1px solid transparent; border-radius: 7px; padding: 4px; color: var(--ink-faint); cursor: pointer; display: inline-flex; min-width: 32px; min-height: 32px; align-items: center; justify-content: center; }
+  .rp-star:hover { border-color: var(--control-line); color: var(--ink); }
+  .rp-star[aria-pressed="true"] { color: var(--warn); }
+  .rp-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  .rp-desc { color: var(--ink-soft); margin: 6px 0 12px; max-width: 72ch; }
+  .rp-scope { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; padding: 10px 12px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; }
+  .rp-field { display: flex; flex-direction: column; gap: 3px; font-size: 12px; font-weight: 600; color: var(--ink-soft); min-width: 0; max-width: 100%; }
+  .rp-field select, .rp-field input { padding: 6px 10px; border: 1px solid var(--control-line); border-radius: 7px; font-size: 13.5px; background: var(--surface); color: var(--ink); min-width: 0; max-width: min(100%, 360px); }
+  .rp-field select#rpClient { min-width: 200px; }
+  .rp-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink); padding-bottom: 7px; cursor: pointer; }
+  .rp-check input { margin: 0; accent-color: var(--accent); }
+  .rp-asof { font-size: 12.5px; color: var(--ink-faint); margin: 10px 0 0; }
+  .rp-summary { font-size: 15.5px; font-weight: 600; color: var(--ink); margin: 14px 0 4px; max-width: 80ch; font-variant-numeric: tabular-nums; }
+  .rp-sec { margin-top: 22px; }
+  .rp-sec-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 8px; }
+  .rp-sec-head h3 { font-size: 14px; font-weight: 700; margin: 0; }
+  .rp-count { font-size: 12.5px; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+  .rp-tools { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .rp-tools:empty { display: none; }
+  .rp-job { font-size: 12.5px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+  .rp-note { font-size: 12.5px; color: var(--ink-soft); margin: 8px 0 0; }
+  .rp-text { white-space: pre-wrap; margin: 0; max-width: 80ch; overflow-wrap: anywhere; }
+  .rp-empty { margin: 0; padding: 14px 16px; border: 1px dashed var(--line-strong); border-radius: 8px; color: var(--ink-soft); }
+  .rp-empty.rp-good { display: flex; align-items: center; gap: 10px; color: var(--ink); border-style: solid; border-color: var(--line); background: var(--surface-2); }
+  .rp-empty.rp-good .ico { color: var(--ok); flex: 0 0 auto; }
+  .rp-okword { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-soft); }
+  .rp-okword .ico { color: var(--ok); }
+  .rp-bars { max-width: 560px; }
+  .rp-host { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: var(--accent); cursor: pointer; text-align: left; overflow-wrap: anywhere; }
+  .rp-host:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .rp-abs, .rp-print-only { display: none; }
+  table.rp-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.rp-table th { position: relative; text-align: left; padding: 9px 12px; font-size: 11px; text-transform: uppercase; color: var(--ink-faint); letter-spacing: 0.06em; font-weight: 700; border-bottom: 1px solid var(--line); background: var(--surface-2); white-space: nowrap; }
+  table.rp-table td { padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  table.rp-table td.num, table.rp-table th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  table.rp-table td.num .no-value { display: inline-block; }
+  @media screen {
+    .rp-wrap.is-stacked table.rp-table tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; margin: 0 0 10px; background: var(--surface); }
+    .rp-wrap.is-stacked table.rp-table td { display: block; padding: 0; border: 0; min-width: 0; overflow-wrap: anywhere; text-align: left; }
+    .rp-wrap.is-stacked table.rp-table td::before { content: attr(data-label); display: block; font-size: 11.5px; font-weight: 600; color: var(--ink-faint); margin-bottom: 2px; }
+    .rp-wrap.is-stacked table.rp-table td[data-card="host"], .rp-wrap.is-stacked table.rp-table td[data-card="client"], .rp-wrap.is-stacked table.rp-table td[data-card="status"] { grid-column: 1 / -1; }
+    .rp-wrap.is-stacked table.rp-table td[data-card="host"] { order: -3; font-size: 15px; }
+    .rp-wrap.is-stacked table.rp-table td[data-card="client"] { order: -2; color: var(--ink-soft); }
+    .rp-wrap.is-stacked table.rp-table td[data-card="status"] { order: -1; }
+    .rp-wrap.is-stacked table.rp-table td[data-card]::before { display: none; }
+    .rp-wrap.is-stacked > .card-sort { padding: 2px 0 12px; }
+  }
+  @media (max-width: 899.98px) {
+    .rp-layout { display: block; }
+    .rp-nav { display: none; }
+    .rp-pick { display: flex; flex-direction: column; gap: 4px; margin: 0 0 12px; font-size: 12px; font-weight: 600; color: var(--ink-soft); }
+    .rp-pick select { padding: 8px 10px; border: 1px solid var(--control-line); border-radius: 7px; font-size: 14px; background: var(--surface); color: var(--ink); max-width: 100%; }
+  }
+  @media (max-width: 639.98px) {
+    .rp-main { padding: 14px 12px 18px; }
+    .rp-wrap.is-stacked table.rp-table tr { grid-template-columns: minmax(0, 1fr); }
+    .rp-field, .rp-field select, .rp-field select#rpClient { width: 100%; min-width: 0; max-width: 100%; }
+  }
+  /* Print (the Print button, or Ctrl+P on the Reports tab): only the
+     report, in light colours whatever the theme, with the Umbrella
+     Automation / Watchtower lockup on top. Table headers repeat on each
+     page and rows do not split. Landscape and the page-number margin
+     boxes come from reports.js (doPrint) for wide reports. */
+  @media print {
+    @page { margin: 12mm; }
+    body.rp-active > *:not(#app), body.rp-active #app > *:not(main), body.rp-active main > *:not(.tab-pane[data-tab="reports"]) { display: none !important; }
+    body.rp-active .rp-nav, body.rp-active .rp-pick, body.rp-active .rp-actions, body.rp-active .rp-scope, body.rp-active .rp-tools,
+    body.rp-active .rp-star, body.rp-active .card-sort, body.rp-active .sort-ico, body.rp-active .src-slot .btn { display: none !important; }
+    html[data-theme], html { --bg: #fff; --surface: #fff; --surface-2: #f1f3f7; --ink: #1a1f2b; --ink-soft: #475063; --ink-faint: #475063; --line: #c9cfdb; --line-strong: #9aa3b2; --accent: #0a6b6b; --accent-soft: #e6f4f4; --ok: #12833b; --warn: #986803; color-scheme: light; }
+    body.rp-active { background: #fff; color: #1a1f2b; }
+    body.rp-active main, body.rp-active .tab-pane { padding: 0; margin: 0; }
+    body.rp-active .rp-layout { display: block; }
+    body.rp-active .panel { border: 0; box-shadow: none; background: #fff; }
+    body.rp-active .rp-main { padding: 0; }
+    body.rp-active .rp-print-only { display: block; }
+    body.rp-active .rp-lockup { font-size: 12pt; font-weight: 700; color: #0a6b6b; text-align: left; margin: 0 0 10pt; }
+    body.rp-active .rp-lockup span { color: #475063; font-weight: 600; }
+    body.rp-active .rp-meta { color: #475063; margin: 4pt 0 0; }
+    body.rp-active .rp-foot { margin-top: 16pt; font-size: 9pt; color: #475063; }
+    body.rp-active .rp-rel { display: none; }
+    body.rp-active .rp-abs { display: inline; }
+    body.rp-active .rp-host { color: inherit; font-weight: 600; }
+    body.rp-active .rp-sec-head { break-after: avoid; }
+    body.rp-active .rp-wrap.is-stacked > table { display: table !important; }
+    body.rp-active .rp-wrap.is-stacked > table > thead { display: table-header-group !important; }
+    body.rp-active .rp-wrap.is-stacked > table > tbody { display: table-row-group !important; }
+    body.rp-active table.rp-table { font-size: 9pt; }
+    body.rp-active table.rp-table thead { display: table-header-group; }
+    body.rp-active table.rp-table tr { break-inside: avoid; page-break-inside: avoid; }
+    body.rp-active table.rp-table th { white-space: normal; padding: 4pt 5pt; background: #f1f3f7; color: #475063; }
+    body.rp-active table.rp-table td { padding: 4pt 5pt; overflow-wrap: anywhere; }
+    body.rp-active .badge { background: none !important; color: #1a1f2b !important; padding: 0; }
+    body.rp-active .stat-bars .row .label { background: #f1f3f7; }
+    body.rp-active .stat-bars .row .label .fill { background: #cfe8e8; }
+  }
 </style>
 </head>
 <body>
@@ -2417,6 +2631,7 @@
         <button class="tab active" data-tab="endpoints" data-tip="Every endpoint that reports in, with its health.">Endpoints</button>
         <button class="tab" data-tab="clients" data-tip="Clients, their install tokens and per-client settings.">Clients</button>
         <button class="tab" data-tab="stats" data-tip="Charts and counts across all endpoints.">Stats</button>
+        <button class="tab" data-tab="reports" data-tip="Ready-made answers to print, save or hand to a client: agents behind, backup health, security gaps, hardware and more.">Reports</button>
         <button class="tab" data-tab="activity" data-tip="A log of what agents reported and what admins changed.">Activity</button>
         <button class="tab" data-tab="settings" data-tip="Settings shared by every admin: webhooks, tab icon alert snooze, email alerts and the agent version.">Settings</button>
       </div>
@@ -2426,56 +2641,34 @@
     </div>
 
     <div class="tab-pane" data-tab="endpoints">
-      <div class="panel">
+      <!-- v0.14.179: filter panel beside the table. Wide windows: a
+           column that folds to a 44px rail. Under 900px: a sheet opened
+           from the Filters button in the bar. Painted by renderFilterPanel();
+           the old Client / Status / Filter by selects live here as groups. -->
+      <div class="fp-scrim" id="epFiltersScrim" hidden></div>
+      <div class="ep-layout" id="epLayout">
+        <aside class="fpanel" id="epFilters" aria-labelledby="epFiltersTitle">
+          <div class="fp-head">
+            <h2 id="epFiltersTitle">Filters</h2>
+            <button type="button" class="btn btn-sm fp-icon" id="epFiltersHide" aria-label="Hide filters" data-tip="Folds the filter panel to a narrow strip so the table gets the room. Your filters stay on."><i data-icon="panel-left-close" data-size="16"></i></button>
+            <button type="button" class="btn btn-sm fp-icon" id="epFiltersClose" aria-label="Close filters" data-tip="Closes the filter panel. Your filters stay on."><i data-icon="x" data-size="16"></i></button>
+          </div>
+          <div class="fp-body" id="epFiltersBody"></div>
+          <div class="fp-foot">
+            <button type="button" class="btn btn-primary" id="epFiltersShow">Show endpoints</button>
+          </div>
+        </aside>
+        <div class="fp-rail" id="epFiltersRail">
+          <button type="button" class="fp-rail-btn" id="epFiltersExpand" aria-label="Show filters" data-tip="Opens the filter panel.">
+            <i data-icon="panel-left-open" data-size="18"></i>
+            <span class="fp-badge" id="epFiltersRailCount" hidden></span>
+            <span class="fp-rail-word" aria-hidden="true">Filters</span>
+          </button>
+        </div>
+      <div class="panel ep-main">
         <div class="filters">
+          <button type="button" class="btn btn-sm fp-open" id="epFiltersOpen" aria-haspopup="dialog" data-tip="Opens the filter panel: status, client, agent version, backup and more."><i data-icon="funnel" data-size="14"></i> Filters <span class="fp-badge" id="epFiltersOpenCount" hidden></span></button>
           <input type="search" id="search" placeholder="Search hostname, IP, client..." aria-label="Search endpoints" data-tip="Narrows the table to endpoints whose hostname, IP address or client contains what you type.">
-          <label>Client</label>
-          <select id="clientFilter" data-tip="Shows only one client's endpoints."><option value="">All</option></select>
-          <label>Status</label>
-          <select id="statusFilter" data-tip="Shows only endpoints in one state, for example Stale: no check-in for over 30 hours. Decommissioned endpoints are hidden unless you pick them here.">
-            <option value="">All active</option>
-            <option value="ok">Healthy</option>
-            <option value="stale">Stale (no check-in for 30 h)</option>
-            <option value="dead">Dead (no check-in for 7 days)</option>
-            <option value="disabled">Monitoring off</option>
-            <option value="backup-failing">Backup failing</option>
-            <option value="omsa-warning">OMSA warning</option>
-            <option value="omsa-blind">OMSA sees no disks</option>
-            <option value="update-available">Agent update available</option>
-            <option value="critical-updates">Critical Windows updates pending</option>
-            <option value="reboot-pending">Reboot pending</option>
-            <option value="disk-low">C: drive low</option>
-            <option value="lmi-down">LogMeIn down</option>
-            <option value="decommissioned">Decommissioned only</option>
-            <option value="all-with-decom">All, including decommissioned</option>
-          </select>
-          <!-- Property filter: a two-step "pick the attribute, then pick the
-               value" filter. Lets the operator narrow the table to e.g.
-               "every host with Defender real-time OFF" or "every host on
-               Windows Server 2019" without having to add a per-attribute
-               dropdown. The second dropdown is populated dynamically from
-               whichever property is selected. -->
-          <label>Filter by</label>
-          <select id="propFilter" data-tip="Filter by a property, then pick a value in the box that appears, for example Defender, then Off.">
-            <option value="">Pick a property</option>
-            <option value="defender">Defender</option>
-            <option value="backup">Backup tool</option>
-            <option value="os">Operating system</option>
-            <option value="manufacturer">Hardware manufacturer</option>
-            <option value="virt">Virtualization</option>
-            <option value="hypervisor">Hypervisor</option>
-            <option value="domain">Domain membership</option>
-            <option value="ram">RAM tier</option>
-            <option value="cFree">C: drive headroom</option>
-            <option value="logmein">LogMeIn</option>
-            <option value="idrac">Dell iDRAC iSM</option>
-            <option value="sentinelone">SentinelOne (EDR)</option>
-            <option value="omsaState">OMSA state</option>
-            <option value="agentVersion">Agent version</option>
-          </select>
-          <select id="propValueFilter" hidden>
-            <option value="">All</option>
-          </select>
           <span class="spacer"></span>
           <span class="count" id="endpointsCount"></span>
           <div class="filter-actions">
@@ -2486,6 +2679,9 @@
             <button class="btn btn-sm" id="endpointsExportXlsx" data-tip="Downloads the rows you can see now (after filters) as an Excel workbook.">Excel</button>
           </div>
         </div>
+        <!-- Active filters as removable chips + Clear all (renderFilterChips). -->
+        <div class="fchips" id="epChips" hidden></div>
+        <p class="sr-only" id="epResultLive" aria-live="polite"></p>
         <!-- Loading / error panel or "live updates stopped" bar
              (paintSourceState). aria-live so the slow-load line and
              state changes are read out. -->
@@ -2512,6 +2708,7 @@
           <button type="button" class="btn btn-sm" data-clear-filters="endpoints">Clear filters</button>
         </div>
       </div>
+      </div>
     </div>
 
     <!-- Stats tab -- fleet-wide aggregates rendered as inline SVG charts.
@@ -2537,6 +2734,27 @@
           <p>Stats appear here after the first endpoint checks in.</p>
           <button type="button" class="btn btn-primary btn-sm" data-goto-tab="clients">Go to the Clients tab</button>
         </div>
+      </div>
+    </div>
+
+    <!-- Reports tab (v0.14.180): list of reports + the chosen report.
+         reports.js (lazily imported) paints #rpNavList, #rpPick and
+         #rpBody. The report and its scope live in the URL hash as
+         #rp=<id>&rc=<client id>..., ids only. -->
+    <div class="tab-pane" data-tab="reports" hidden>
+      <div class="rp-layout">
+        <nav class="panel rp-nav" aria-labelledby="rpNavTitle">
+          <h2 class="rp-nav-title" id="rpNavTitle">Reports</h2>
+          <div id="rpNavList"></div>
+        </nav>
+        <div class="rp-pick">
+          <label for="rpPick">Report</label>
+          <select id="rpPick"></select>
+        </div>
+        <section class="panel rp-main" aria-labelledby="rpTitle">
+          <div id="rpBody"><div class="src-state src-loading" role="status"><p class="src-line"><span class="src-spin" aria-hidden="true"></span>Loading reports</p></div></div>
+          <p class="sr-only" id="rpLive" aria-live="polite"></p>
+        </section>
       </div>
     </div>
 
@@ -3060,7 +3278,7 @@ const firebaseConfig = {
 // Release chore: also bump the version chip in docs.html (hard-coded
 // there) and the <title> literal at the top of this file, and add the
 // release's entry at the top of changelog.js.
-const APP_VERSION = "0.14.181";
+const APP_VERSION = "0.14.183";
 const ALLOWED_DOMAIN = "umbrellaautomation.com";
 const WORKER_URL = "https://watchtower-worker.umbrelladev.workers.dev";
 
@@ -3131,6 +3349,16 @@ const ICONS = {
   "server": '<rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/>',
   // monitor: added v0.14.176 (TV wall button), checked against main.
   "monitor": '<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>',
+  // funnel, panel-left-close, panel-left-open, ellipsis: added v0.14.179
+  // (Endpoints filter panel), checked against main @ bc3f401.
+  "funnel": '<path d="M10 20a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .517-1.341L21.74 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.742 1.67l7.225 7.989A2 2 0 0 1 10 14z"/>',
+  "panel-left-close": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/>',
+  "panel-left-open": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/>',
+  "ellipsis": '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+  // star, printer: added v0.14.180 (Reports tab), checked against main
+  // (icons/star.svg, icons/printer.svg).
+  "star": '<path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z"/>',
+  "printer": '<path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6"/><rect x="6" y="14" width="12" height="8" rx="1"/>',
   "hard-drive": '<path d="M10 16h.01"/><path d="M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><path d="M21.946 12.013H2.054"/><path d="M6 16h.01"/>',
   // Added v0.14.181 for the endpoint Activity list, checked against
   // lucide-icons/lucide main (icons/*.svg).
@@ -3513,7 +3741,10 @@ const state = {
   globalWebhookUrl: "",
   latestAgent: { version: "", downloadUrl: "", sha256: "", notes: "" },
   expandedClientId: null,
-  filter: { search: "", client: "", status: "", propKey: "", propValue: "" },
+  // Endpoints filters (v0.14.179): search text plus the filter panel's
+  // ticked values, group key -> Set of value keys (see FILTER_GROUPS).
+  // viewId = the saved view last applied, if any.
+  filter: { search: "", sel: {}, viewId: null },
   feed: { search: "", agentOnly: true, activeSubtab: "activity", collapsed: new Set() },
   // Click-to-sort state per table. `key` = which data-sort attribute is
   // active, `dir` = "asc" or "desc". null = use the table's natural
@@ -4641,7 +4872,8 @@ onAuthStateChanged(auth, async (user) => {
     // bookmarks it.
     try {
       const cleanUrl = window.location.origin + window.location.pathname + (SAMPLE_MODE ? `?demo=${_SAMPLE_VARIANT}` : "")
-        + (_wall.on ? `${SAMPLE_MODE ? "&" : "?"}wall=1` : "");
+        + (_wall.on ? `${SAMPLE_MODE ? "&" : "?"}wall=1` : "")
+        + location.hash;  // the filter panel's filters (v0.14.179)
       window.history.replaceState({}, '', cleanUrl);
     } catch {}
   }
@@ -4789,6 +5021,7 @@ function updateFaviconForEndpointsState() {
 
 // Everything that reads state.agents, for loading / error changes.
 function _renderAgentViews() {
+  _reportsRefresh();
   renderEndpoints();
   renderAlertChip();
   renderClients();
@@ -4804,7 +5037,6 @@ function subscribeAgents() {
   state.unsub.agents = onSnapshot(q, snap => {
     srcReady("agents");
     state.agents = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-    rebuildClientFilter();
     renderEndpoints();
     updateFaviconForEndpointsState();
     renderAlertChip();
@@ -4815,6 +5047,7 @@ function subscribeAgents() {
       const statsPane = document.querySelector('.tab-pane[data-tab="stats"]');
       if (statsPane && !statsPane.hidden) renderStats();
     }
+    _reportsRefresh();
     // If a drawer is open, refresh its content too.
     if (state.openPcId) renderDrawer(state.openPcId);
     // Handle URL-deep-link navigation now that we have the agent list.
@@ -4863,27 +5096,6 @@ function subscribeAgents() {
   }, err => {
     srcError("agents", err);
   });
-}
-
-function rebuildClientFilter() {
-  const clients = Array.from(new Set(state.agents.map(a => a.client).filter(Boolean))).sort();
-  const sel = $("#clientFilter");
-  const current = sel.value;
-  sel.innerHTML = '<option value="">All</option>' + clients.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
-  if (clients.includes(current)) {
-    sel.value = current;
-  } else {
-    // The previously selected client no longer has any hosts (e.g. their
-    // only host was just reassigned to another client). Programmatic
-    // sel.value = '' doesn't fire a 'change' event, so without this
-    // reset state.filter.client stays pointing at the old name and
-    // renderEndpoints filters out EVERY remaining host -- the bug that made
-    // a reassigned host look like it disappeared from the table.
-    sel.value = "";
-    if (state.filter.client !== "") {
-      state.filter.client = "";
-    }
-  }
 }
 
 // ============== Endpoints table column chooser ==============
@@ -5357,6 +5569,7 @@ function renderEndpoints() {
   // table, and the count shows a neutral word instead of "0 hosts".
   if (!paintSourceState($("#endpointsState"), ["agents"], "endpoints")) {
     $("#endpointsCount").textContent = srcGet("agents").status === "error" ? "Not loaded" : "Loading";
+    _endpointsVisible = [];
     $("#endpointsBody").innerHTML = "";
     $("#endpointsWrap").hidden = true;
     $("#endpointsEmpty").hidden = true;
@@ -5364,91 +5577,10 @@ function renderEndpoints() {
     return;
   }
 
-  // Keep the property-filter value dropdown in sync with state.agents.
-  // Matters for dynamic-options properties (OS, agent version, etc.)
-  // where new check-ins can introduce values we haven't seen before.
-  // Cheap: walks state.agents once. Skipped when no prop is selected.
-  if (state.filter.propKey && typeof _refreshPropValueFilter === "function") {
-    _refreshPropValueFilter();
-  }
-
-  const q = state.filter.search.toLowerCase().trim();
-  const cf = state.filter.client;
-  const sf = state.filter.status;
-
-  const rows = state.agents.filter(a => {
-    if (cf && a.client !== cf) return false;
-    // Decommissioned hosts are hidden from every default view (sf=""/healthy/
-    // stale/etc) so the active fleet stays clean. They're visible only when
-    // explicitly requested via the "Decommissioned only" or "All + decommissioned"
-    // filter options. This way clients who keep a steady churn of retired
-    // machines don't see them every time they open the dashboard.
-    const isDecom = a.decommissioned === true;
-    if (sf === "decommissioned") {
-      if (!isDecom) return false;
-    } else if (sf === "all-with-decom") {
-      // include everything
-    } else {
-      if (isDecom) return false;
-    }
-    const st = statusOf(a).kind;
-    if (sf === "ok"       && st !== "ok") return false;
-    if (sf === "stale"    && st !== "warn") return false;
-    if (sf === "dead"     && st !== "bad") return false;
-    if (sf === "disabled" && st !== "disabled") return false;
-    if (sf === "backup-failing") {
-      const bh = backupHealthOf(a);
-      if (!bh || bh.kind === "ok") return false;
-    }
-    if (sf === "omsa-warning") {
-      const oh = omsaHealthOf(a);
-      // Only the actionable states (warn / bad). Don't include "info" /
-      // blind hosts here — they have their own filter option below.
-      if (!oh || oh.kind === "info") return false;
-    }
-    if (sf === "omsa-blind") {
-      const oh = omsaHealthOf(a);
-      if (!oh || oh.kind !== "info") return false;
-    }
-    if (sf === "update-available" && !updateAvailableFor(a)) return false;
-    if (sf === "critical-updates") {
-      const wuA = a.report && a.report.windowsUpdates;
-      const crit = (wuA && wuA.severityBreakdown && wuA.severityBreakdown.Critical) || 0;
-      if (crit <= 0) return false;
-    }
-    if (sf === "reboot-pending") {
-      const wuA = a.report && a.report.windowsUpdates;
-      if (!wuA || wuA.rebootRequired !== true) return false;
-    }
-    if (sf === "disk-low") {
-      const pct = a.cDriveFreePct;
-      const gb = a.cDriveFreeGB;
-      const isLow = (pct != null && pct < 10) || (gb != null && gb < 10);
-      if (!isLow) return false;
-    }
-    if (sf === "lmi-down" && !lmiHealthOf(a).down) return false;
-    // Property filter: only applied when BOTH a property and value are
-    // selected. Spec is in FLEET_PROP_FILTERS; the extractor returns
-    // either a single string or an array (for multi-bucket properties
-    // like "backup" where one host can contribute to multiple values).
-    if (state.filter.propKey && state.filter.propValue) {
-      const spec = FLEET_PROP_FILTERS[state.filter.propKey];
-      if (spec) {
-        const v = spec.value(a);
-        if (v == null) return false;  // extractor said "exclude"
-        if (Array.isArray(v)) {
-          if (!v.includes(state.filter.propValue)) return false;
-        } else if (v !== state.filter.propValue) {
-          return false;
-        }
-      }
-    }
-    if (q) {
-      const hay = [a.hostname, a.client, a.externalIp, a.id].filter(Boolean).join(" ").toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
-  });
+  // One filtering system (v0.14.179): the filter panel's groups plus
+  // the search box. _applyEndpointFilters also refreshes the panel's
+  // counts and the chips, in the same pass over state.agents.
+  const rows = _applyEndpointFilters();
 
   // Apply click-to-sort, falling through to the natural lastCheckin-desc
   // order from the Firestore query when no header is active.
@@ -5489,9 +5621,15 @@ function renderEndpoints() {
   paintSortHeaders("table.endpoints", state.sort.endpoints);
   _paintCardSort("endpoints", activeEndpointsColumns().filter(c => c.sortKey).map(c => [c.sortKey, c.label]));
 
-  $("#endpointsCount").textContent = sortedRows.length === state.agents.length
+  // The exports read this list, so they hold exactly the rows shown, in
+  // the order shown (before v0.14.179 they read the table's DOM, and an
+  // empty result fell back to every endpoint).
+  _endpointsVisible = sortedRows;
+  const countText = sortedRows.length === state.agents.length
     ? `${sortedRows.length} endpoint${sortedRows.length === 1 ? "" : "s"}`
-    : `${sortedRows.length} of ${state.agents.length}`;
+    : `${sortedRows.length} of ${state.agents.length} endpoints`;
+  $("#endpointsCount").textContent = countText;
+  _announceResultCount(countText);
 
   const tbody = $("#endpointsBody");
   if (!sortedRows.length) {
@@ -5500,8 +5638,7 @@ function renderEndpoints() {
     // install), or filters hide every row (offer Clear filters). With
     // default filters and only decommissioned hosts left, the fleet is
     // effectively empty too.
-    const f = state.filter;
-    const filtersActive = !!(f.search.trim() || f.client || f.status || (f.propKey && f.propValue));
+    const filtersActive = _endpointFiltersActive();
     $("#endpointsEmpty").hidden = filtersActive;
     $("#endpointsNoMatch").hidden = !filtersActive;
     $("#endpointsWrap").hidden = true;
@@ -5729,7 +5866,7 @@ function renderEndpoints() {
     if (sysRow.isVirtual) {
       const tip = `Virtual machine${sysRow.hypervisor ? ` &middot; ${sysRow.hypervisor}` : ""}${sysRow.physicalHost ? ` &middot; hosted on ${sysRow.physicalHost.name}` : ""} &middot; click to show only VMs`;
       // data-vmfilter triggers the click handler in renderEndpoints that
-      // applies state.filter.propKey="virt" + propValue="Virtual machine".
+      // ticks Virtual machine in the filter panel's Type group.
       hostTag = `<span class="host-tag vm-chip" data-vmfilter="Virtual machine" role="button" tabindex="0" title="${tip}">VM</span>`;
     } else if (sysRow.isHypervisor || findGuestVms(a).length > 0) {
       // Two paths to a HYP badge:
@@ -5800,21 +5937,14 @@ function renderEndpoints() {
         openBadgePopover(action);
         return;
       }
-      // VM / HYP chip click -> filter the table to just those hosts.
-      // Sets the property filter to "virt" + the chip's data-vmfilter
-      // value (e.g. "Virtual machine" or "Hypervisor"), syncs the
-      // dropdown values, then re-renders. Doesn't open the drawer.
+      // VM / HYP chip click -> filter the table to just those hosts:
+      // ticks Virtual machine or Hyper-V host in the panel's Type group
+      // (replacing what was ticked there). Doesn't open the drawer.
       const vmChip = e.target.closest && e.target.closest("[data-vmfilter]");
       if (vmChip) {
         e.stopPropagation();
-        state.filter.propKey = "virt";
-        state.filter.propValue = vmChip.dataset.vmfilter;
-        const propSel = $("#propFilter");
-        if (propSel) propSel.value = "virt";
-        _refreshPropValueFilter();
-        const valSel = $("#propValueFilter");
-        if (valSel) valSel.value = state.filter.propValue;
-        renderEndpoints();
+        state.filter.sel.ty = new Set([vmChip.dataset.vmfilter === "Hypervisor" ? "hyp" : "vm"]);
+        _filtersChanged();
         // Scroll filter bar into view so the operator sees what they
         // just activated.
         const wrap = $("#endpointsWrap");
@@ -5828,25 +5958,16 @@ function renderEndpoints() {
   _fitOrStack($("#endpointsWrap"));
 }
 
-// filter wire-up
-$("#search").addEventListener("input", e => { state.filter.search = e.target.value; renderEndpoints(); });
-$("#clientFilter").addEventListener("change", e => { state.filter.client = e.target.value; renderEndpoints(); });
-$("#statusFilter").addEventListener("change", e => { state.filter.status = e.target.value; renderEndpoints(); });
-
-// ============== Property filter ==============
-// Two-step "pick the attribute, then pick the value" filter for the
-// Endpoints table. Each entry defines:
-//   key:    matches the option value in #propFilter
-//   label:  used in the value dropdown's empty-state ("All <label>")
-//   value:  function (agent) -> the bucket this agent falls in (null
-//           = exclude from value enumeration)
+// ============== Endpoint properties ==============
+// Bucket extractors for endpoint properties. Until v0.14.179 they fed
+// the two-step "Filter by" selects; now the filter panel uses them for
+// its Type group and its "More properties" groups (_propGroup). Each
+// entry defines:
+//   label:  the property's name
+//   value:  function (agent) -> the bucket this agent falls in, or an
+//           array of buckets (null = no value for this endpoint)
 //   options: optional static list of values in display order. When
-//           omitted, the value dropdown is populated dynamically from
-//           every distinct value present in state.agents.
-//
-// Adding a new property is just adding an entry here + a matching
-// <option> in #propFilter -- the dropdown wiring + filter application
-// below are generic.
+//           omitted, the values are every distinct one in state.agents.
 const FLEET_PROP_FILTERS = {
   defender: {
     label: "Defender",
@@ -6024,57 +6145,712 @@ const FLEET_PROP_FILTERS = {
   },
 };
 
-// Populate #propValueFilter when #propFilter changes -- and hide it
-// entirely when no property is selected.
-function _refreshPropValueFilter() {
-  const propSel = $("#propFilter");
-  const valSel = $("#propValueFilter");
-  if (!propSel || !valSel) return;
-  const key = propSel.value;
-  const spec = FLEET_PROP_FILTERS[key];
-  if (!spec) {
-    valSel.hidden = true;
-    valSel.innerHTML = '<option value="">All</option>';
-    state.filter.propValue = "";
-    return;
+// ============== Endpoints filter panel (v0.14.179) ==============
+// One filtering system for the Endpoints table: the search box above
+// the table plus the panel's groups (they replaced the Client, Status
+// and Filter by selects). Within a group ticked values are OR, across
+// groups AND. Each value shows a faceted count: how many endpoints
+// would match if it were ticked, given the other groups. Counts, rows
+// and chips come from one pass over state.agents (_applyEndpointFilters).
+//
+// Each group: key (short, used in the URL hash), label, open (expanded
+// by default), of(agent) -> array of value keys the endpoint has (empty
+// = none), and either values: [[key, label], ...] in display order, or
+// dynamic: true with name(agent, key) for the label and an optional
+// order(keys) for sorting. more: true lists it under "More properties".
+//
+// Storage: wt.filters.collapsed ("1"/"0"; unset = folded under 1280px),
+// wt.filters.open (group key -> expanded), wt.filters.views (saved
+// views). The ticked values are written to the URL hash, never the
+// search text.
+var _endpointsVisible = [];           // sorted, filtered rows; the exports read this
+const _FILTER_DEFAULT_LC = ["active", "retired"];
+function _cmpVer(a, b) {
+  const pa = String(a).replace(/^v/i, "").split(".").map(p => parseInt(p, 10) || 0);
+  const pb = String(b).replace(/^v/i, "").split(".").map(p => parseInt(p, 10) || 0);
+  while (pa.length < 3) pa.push(0);
+  while (pb.length < 3) pb.push(0);
+  for (let i = 0; i < 3; i++) { if (pa[i] !== pb[i]) return pa[i] - pb[i]; }
+  return 0;
+}
+function _slugKey(s) {
+  return String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "x";
+}
+// Client key: the client id, so client names never reach the URL. A
+// client name without an id (older docs) gets a short hash instead.
+function _clientKey(a) {
+  if (a.clientId) return String(a.clientId);
+  if (!a.client) return "none";
+  let h = 5381;
+  for (const ch of String(a.client)) h = ((h * 33) ^ ch.charCodeAt(0)) >>> 0;
+  return "h" + h.toString(36);
+}
+function _osKey(a) {
+  const n = (a.report && a.report.system && a.report.system.os && a.report.system.os.name) || "";
+  if (!n) return "unk";
+  if (/server/i.test(n)) {
+    const m = n.match(/\b(20\d\d)\b/);
+    const y = m ? Number(m[1]) : 0;
+    if (y >= 2025) return "s2025";
+    if (y === 2022) return "s2022";
+    if (y === 2019) return "s2019";
+    if (y === 2016) return "s2016";
+    return "sold";
   }
-  // Build value list: static options when defined, otherwise scan
-  // state.agents for every distinct value the extractor produces.
-  let values;
-  if (Array.isArray(spec.options)) {
-    values = spec.options.slice();
-  } else {
-    const set = new Set();
-    for (const a of (state.agents || [])) {
-      if (a.decommissioned) continue;
+  if (/windows 11/i.test(n)) return "w11";
+  if (/windows 10/i.test(n)) return "w10";
+  return "wold";
+}
+// One of FLEET_PROP_FILTERS as a panel group (the old Filter by list).
+function _propGroup(key, label, prop) {
+  const spec = FLEET_PROP_FILTERS[prop];
+  const order = Array.isArray(spec.options) ? spec.options.map(_slugKey) : null;
+  return {
+    key, label, more: true, dynamic: true,
+    of: a => {
       const v = spec.value(a);
-      if (v == null) continue;
-      if (Array.isArray(v)) v.forEach(x => set.add(x));
-      else set.add(v);
-    }
-    values = Array.from(set).sort((x, y) => String(x).localeCompare(String(y)));
+      if (v == null) return [];
+      return (Array.isArray(v) ? v : [v]).map(_slugKey);
+    },
+    name: (a, k) => {
+      const v = spec.value(a);
+      const list = v == null ? [] : (Array.isArray(v) ? v : [v]);
+      return list.find(x => _slugKey(x) === k) || k;
+    },
+    order: keys => order
+      ? keys.slice().sort((x, y) => ((order.indexOf(x) + 1) || 999) - ((order.indexOf(y) + 1) || 999))
+      : null,
+  };
+}
+const FILTER_GROUPS = [
+  { key: "st", label: "Status", open: true,
+    values: [["ok", "Healthy"], ["stale", "Stale"], ["dead", "Dead"], ["never", "Never checked in"], ["old", "Old report"], ["off", "Monitoring off"]],
+    of: a => {
+      const k = statusOf(a).kind;
+      if (k === "ok") {
+        // Old report: checking in, but the checks have returned no new
+        // data for 3+ days (the same rule as the Status column's warning).
+        const c = toMs(a.lastCheckin), r = toMs(a.reportCollectedAt);
+        if (c !== null && r !== null && c - r >= 72 * 3.6e6) return ["old"];
+        return ["ok"];
+      }
+      return [{ warn: "stale", bad: "dead", muted: "never", disabled: "off" }[k] || "never"];
+    } },
+  { key: "na", label: "Needs attention", open: true,
+    values: [["crit", "Critical alert"], ["warn", "Warning"], ["bk", "Backup problem"], ["snz", "Alerts snoozed"],
+             ["omsa", "Storage warning (OMSA)"], ["blind", "OMSA sees no disks"], ["wu", "Critical Windows updates"],
+             ["reboot", "Reboot pending"], ["disk", "C: drive low"], ["lmi", "LogMeIn down"]],
+    of: a => {
+      const out = [];
+      if (a.decommissioned !== true) {
+        const h = computeEndpointHealth(a);
+        if (h.issues.some(i => i.kind === "bad")) out.push("crit");
+        if (h.issues.some(i => i.kind === "warn")) out.push("warn");
+      }
+      const bh = backupHealthOf(a);
+      if (bh && bh.kind !== "ok") out.push("bk");
+      if (a.alertsSnoozeUntil && toMs(a.alertsSnoozeUntil) > Date.now()) out.push("snz");
+      const oh = omsaHealthOf(a);
+      if (oh && oh.kind !== "info") out.push("omsa");
+      if (oh && oh.kind === "info") out.push("blind");
+      const wu = a.report && a.report.windowsUpdates;
+      if (wu && ((wu.severityBreakdown && wu.severityBreakdown.Critical) || 0) > 0) out.push("wu");
+      if (wu && wu.rebootRequired === true) out.push("reboot");
+      const pct = a.cDriveFreePct, gb = a.cDriveFreeGB;
+      if ((pct != null && pct < 10) || (gb != null && gb < 10)) out.push("disk");
+      // LogMeIn installed but its service stopped, disabled or unreadable.
+      if (lmiHealthOf(a).down) out.push("lmi");
+      return out;
+    } },
+  { key: "cl", label: "Client", open: true, dynamic: true, findOver: 8,
+    of: a => [_clientKey(a)],
+    name: a => a.client || "No client yet",
+    order: null },
+  { key: "av", label: "Agent version", open: true, dynamic: true,
+    of: a => {
+      const out = [];
+      if (state.latestAgent && state.latestAgent.version && a.agentVersion) out.push(updateAvailableFor(a) ? "upd" : "cur");
+      out.push(a.agentVersion ? "v" + a.agentVersion : "vunk");
+      return out;
+    },
+    name: (a, k) => k === "upd" ? "Update available"
+      : k === "cur" ? `Up to date${state.latestAgent && state.latestAgent.version ? ` (v${state.latestAgent.version})` : ""}`
+      : k === "vunk" ? "Version not reported" : k,
+    order: keys => {
+      const head = ["upd", "cur"].filter(k => keys.includes(k));
+      const vers = keys.filter(k => /^v\d/.test(k)).sort((x, y) => _cmpVer(y.slice(1), x.slice(1)));
+      return [...head, ...vers, ...keys.filter(k => k === "vunk")];
+    } },
+  { key: "ty", label: "Type",
+    values: [["phy", "Physical"], ["hyp", "Hyper-V host"], ["vm", "Virtual machine"], ["unk", "Not reported"]],
+    of: a => [{ "Physical": "phy", "Hypervisor": "hyp", "Virtual machine": "vm" }[FLEET_PROP_FILTERS.virt.value(a)] || "unk"] },
+  { key: "rl", label: "Server or workstation",
+    values: [["srv", "Server"], ["ws", "Workstation"], ["unk", "Not reported"]],
+    of: a => {
+      const n = a.report && a.report.system && a.report.system.os && a.report.system.os.name;
+      return [!n ? "unk" : /server/i.test(n) ? "srv" : "ws"];
+    } },
+  { key: "os", label: "Operating system",
+    values: [["w11", "Windows 11"], ["w10", "Windows 10"], ["wold", "Older Windows"], ["s2025", "Server 2025"], ["s2022", "Server 2022"],
+             ["s2019", "Server 2019"], ["s2016", "Server 2016"], ["sold", "Server 2012 R2 or older"], ["unk", "Not reported"]],
+    of: a => [_osKey(a)] },
+  { key: "bt", label: "Backup tool",
+    values: [["veeam", "Veeam"], ["wsb", "Windows Server Backup"], ["other", "Other (Carbonite, IBackup)"], ["none", "None detected"]],
+    of: a => {
+      const r = a.report || {};
+      const out = [];
+      if (r.veeam && r.veeam.installed) out.push("veeam");
+      if (r.wsb && r.wsb.installed) out.push("wsb");
+      if ((r.carbonite && r.carbonite.installed) || (r.ibackup && r.ibackup.installed)) out.push("other");
+      if (!out.length) out.push("none");
+      return out;
+    } },
+  { key: "br", label: "Last backup (Windows Server Backup)",
+    values: [["ok", "Succeeded"], ["fail", "Failing, under 3 days"], ["old", "No good backup in 3+ days"], ["na", "Not set up"]],
+    of: a => {
+      const bh = backupHealthOf(a);
+      if (!bh) return ["na"];
+      return [bh.kind === "ok" ? "ok" : bh.kind === "warn" ? "fail" : "old"];
+    } },
+  { key: "df", label: "Defender",
+    values: [["on", "Real-time on"], ["off", "Real-time off"], ["na", "Not reported"]],
+    of: a => {
+      const rt = a.report && a.report.defender && a.report.defender.realtimeOn;
+      return [rt === true ? "on" : rt === false ? "off" : "na"];
+    } },
+  { key: "s1", label: "SentinelOne",
+    values: [["run", "Running"], ["stop", "Service stopped"], ["unk", "Service state unknown"], ["miss", "Not installed"]],
+    of: a => {
+      const s = a.report && a.report.sentinelone;
+      if (!s || !s.installed) return ["miss"];
+      return [s.serviceState === "running" ? "run" : s.serviceState === "stopped" ? "stop" : "unk"];
+    } },
+  { key: "ls", label: "Last check-in",
+    values: [["d1", "Within 24 hours"], ["d7", "1 to 7 days"], ["old", "Over 7 days"], ["never", "Never"]],
+    of: a => {
+      const ms = toMs(a.lastCheckin);
+      if (ms === null) return ["never"];
+      const h = (Date.now() - ms) / 3.6e6;
+      return [h <= 24 ? "d1" : h <= 24 * 7 ? "d7" : "old"];
+    } },
+  { key: "lc", label: "Lifecycle",
+    values: [["active", "Active"], ["retired", "Retired"], ["decom", "Decommissioned"]],
+    of: a => [a.decommissioned === true ? "decom" : a.lifecycle === "retired" ? "retired" : "active"] },
+  _propGroup("mf", "Manufacturer", "manufacturer"),
+  _propGroup("hv", "VM platform", "hypervisor"),
+  _propGroup("dm", "Domain", "domain"),
+  _propGroup("ram", "RAM", "ram"),
+  _propGroup("cf", "C: drive free", "cFree"),
+  _propGroup("lmi", "LogMeIn", "logmein"),
+  _propGroup("idr", "Dell iDRAC iSM", "idrac"),
+  _propGroup("om", "OMSA", "omsaState"),
+];
+const _FILTER_GROUP = Object.fromEntries(FILTER_GROUPS.map(g => [g.key, g]));
+const FILTER_VIEWS_BUILTIN = [
+  { id: "b-all", name: "All active", sel: {} },
+  { id: "b-attn", name: "Needs attention", sel: { na: ["crit", "warn"] } },
+  { id: "b-agents", name: "Out of date agents", sel: { av: ["upd"] } },
+  { id: "b-backup", name: "Backup problems", sel: { na: ["bk"] } },
+  { id: "b-unseen", name: "Not seen in 7 days", sel: { ls: ["old"] } },
+];
+
+function _lsGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
+function _lsSet(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch {} }
+function _lsJson(k, fallback) { try { const v = JSON.parse(_lsGet(k)); return v == null ? fallback : v; } catch { return fallback; } }
+
+// Plain { group: [keys] } -> live selection with the default Lifecycle
+// (active + retired: decommissioned endpoints stay hidden unless asked).
+function _selFrom(plain) {
+  const sel = { lc: new Set(_FILTER_DEFAULT_LC) };
+  for (const [g, vals] of Object.entries(plain || {})) {
+    if (!_FILTER_GROUP[g] || !Array.isArray(vals)) continue;
+    sel[g] = new Set(vals.map(String));
   }
-  const previouslySelected = state.filter.propValue;
-  valSel.innerHTML = `<option value="">All ${esc(spec.label)}</option>` +
-    values.map(v => `<option value="${esc(v)}"${v === previouslySelected ? " selected" : ""}>${esc(v)}</option>`).join("");
-  valSel.hidden = false;
-  // If the previously-selected value isn't in the new list, reset.
-  if (previouslySelected && !values.includes(previouslySelected)) {
-    state.filter.propValue = "";
-    valSel.value = "";
+  return sel;
+}
+function _selPlain(sel) {
+  const out = {};
+  for (const g of FILTER_GROUPS) { const s = sel[g.key]; if (s && s.size) out[g.key] = Array.from(s); }
+  if (!sel.lc || !sel.lc.size) out.lc = [];
+  return out;
+}
+function _lcIsDefault(s) {
+  return !!s && s.size === _FILTER_DEFAULT_LC.length && _FILTER_DEFAULT_LC.every(v => s.has(v));
+}
+// Short, readable hash: #st=stale,dead&av=upd. Lifecycle only when it
+// is not the default ("lc=any" = every lifecycle). Also the canonical
+// form for comparing a view with the current filters.
+function _encodeSel(sel) {
+  const parts = [];
+  for (const g of FILTER_GROUPS) {
+    const s = sel[g.key];
+    if (g.key === "lc") {
+      if (_lcIsDefault(s)) continue;
+      parts.push("lc=" + (s && s.size ? Array.from(s).sort().join(",") : "any"));
+      continue;
+    }
+    if (s && s.size) parts.push(g.key + "=" + Array.from(s).sort().map(encodeURIComponent).join(","));
+  }
+  return parts.join("&");
+}
+function _decodeSel(str) {
+  const sel = _selFrom({});
+  for (const part of String(str || "").replace(/^#/, "").split("&")) {
+    const i = part.indexOf("=");
+    if (i < 1) continue;
+    const g = _FILTER_GROUP[part.slice(0, i)];
+    if (!g) continue;
+    let vals = part.slice(i + 1).split(",").filter(Boolean).map(v => { try { return decodeURIComponent(v); } catch { return v; } });
+    if (g.key === "lc" && vals.length === 1 && vals[0] === "any") vals = [];
+    // Fixed lists drop unknown values; dynamic ones keep them (the data
+    // may not have loaded yet).
+    if (g.values) vals = vals.filter(v => g.values.some(([k]) => k === v));
+    sel[g.key] = new Set(vals);
+  }
+  return sel;
+}
+function _writeFilterHash() {
+  if (_wall.on) return;
+  const enc = _encodeSel(state.filter.sel);
+  const u = new URL(location.href);
+  u.hash = enc;
+  if (u.href !== location.href) {
+    try { history.replaceState(history.state, "", enc ? u.href : u.href.replace(/#$/, "")); } catch {}
   }
 }
+function _endpointFiltersActive() {
+  return !!(state.filter.search.trim() || _encodeSel(state.filter.sel));
+}
 
-$("#propFilter").addEventListener("change", e => {
-  state.filter.propKey = e.target.value;
-  state.filter.propValue = "";  // reset value when property changes
-  _refreshPropValueFilter();
+// Chips: one per ticked value; Lifecycle (when not the default) is one
+// chip that puts it back.
+function _filterChipList(names) {
+  const out = [];
+  const sel = state.filter.sel;
+  for (const g of FILTER_GROUPS) {
+    const s = sel[g.key];
+    if (g.key === "lc") {
+      if (_lcIsDefault(s)) continue;
+      const txt = s && s.size ? g.values.filter(([k]) => s.has(k)).map(([, l]) => l).join(", ") : "Any";
+      out.push({ g: "lc", v: "", text: `Lifecycle: ${txt}` });
+      continue;
+    }
+    if (!s || !s.size) continue;
+    for (const v of s) out.push({ g: g.key, v, text: `${g.label}: ${_filterValueLabel(g, v, names)}` });
+  }
+  return out;
+}
+function _filterValueLabel(g, v, names) {
+  if (g.values) { const hit = g.values.find(([k]) => k === v); return hit ? hit[1] : v; }
+  const m = names && names[g.key];
+  if (m && m.get(v)) return m.get(v);
+  if (g.key === "cl") {
+    // Ticked (from a link or a view) but no endpoint has it right now.
+    const c = state.clients.find(x => x.id === v);
+    return c ? c.name : v === "none" ? "No client yet" : "A client with no endpoints";
+  }
+  return v;
+}
+
+// The one pass: rows that match, faceted counts, and every value seen
+// (from all endpoints, so the lists stay put while the search changes).
+function _applyEndpointFilters() {
+  const sel = state.filter.sel;
+  const active = FILTER_GROUPS.filter(g => sel[g.key] && sel[g.key].size);
+  const q = state.filter.search.toLowerCase().trim();
+  const counts = {}, names = {};
+  for (const g of FILTER_GROUPS) { counts[g.key] = new Map(); names[g.key] = new Map(); }
+  const bump = (m, k) => m.set(k, (m.get(k) || 0) + 1);
+  const rows = [];
+  for (const a of state.agents) {
+    const k = {};
+    for (const g of FILTER_GROUPS) {
+      let keys;
+      try { keys = g.of(a); } catch (err) { console.error("[filters]", g.key, a.id, err); keys = []; }
+      k[g.key] = keys;
+      if (g.dynamic) for (const v of keys) if (!names[g.key].has(v)) names[g.key].set(v, g.name(a, v));
+    }
+    if (q) {
+      const hay = [a.hostname, a.client, a.externalIp, a.id].filter(Boolean).join(" ").toLowerCase();
+      if (!hay.includes(q)) continue;
+    }
+    let fails = 0, failG = null;
+    for (const g of active) {
+      const s = sel[g.key];
+      if (!k[g.key].some(v => s.has(v))) { fails++; failG = g; if (fails > 1) break; }
+    }
+    if (fails === 0) {
+      rows.push(a);
+      for (const g of FILTER_GROUPS) for (const v of k[g.key]) bump(counts[g.key], v);
+    } else if (fails === 1) {
+      for (const v of k[failG.key]) bump(counts[failG.key], v);
+    }
+  }
+  _paintFilterPanel(counts, names);
+  _paintFilterChips(names);
+  return rows;
+}
+
+// ---------- panel painting ----------
+// The panel's DOM is rebuilt only when its shape changes (values added
+// or removed, views saved); otherwise counts and ticks update in place,
+// so typing in the search box never rebuilds it.
+let _fpShape = "";
+let _fpLastCount = 0;
+function _groupValues(g, names) {
+  if (g.values) return g.values.slice();
+  const keys = Array.from(names[g.key].keys());
+  // A ticked value from the URL that no endpoint has (yet) still shows,
+  // so it can be unticked.
+  const s = state.filter.sel[g.key];
+  if (s) for (const v of s) if (!keys.includes(v)) keys.push(v);
+  const ordered = (g.order && g.order(keys)) || keys.slice().sort((x, y) =>
+    String(_filterValueLabel(g, x, names)).localeCompare(String(_filterValueLabel(g, y, names))));
+  return ordered.map(v => [v, _filterValueLabel(g, v, names)]);
+}
+function _allViews() {
+  const custom = _lsJson("wt.filters.views", []);
+  return [...FILTER_VIEWS_BUILTIN.map(v => ({ ...v, builtin: true })),
+          ...(Array.isArray(custom) ? custom.filter(v => v && v.id && v.name) : [])];
+}
+function _paintFilterPanel(counts, names) {
+  const body = document.getElementById("epFiltersBody");
+  if (!body) return;
+  const openMap = _lsJson("wt.filters.open", {});
+  const views = _allViews();
+  const lists = FILTER_GROUPS.map(g => [g, _groupValues(g, names)]);
+  const shape = JSON.stringify([views.map(v => [v.id, v.name]), lists.map(([g, vals]) => [g.key, vals])]);
+  if (shape !== _fpShape) {
+    _fpShape = shape;
+    const finds = {};
+    body.querySelectorAll(".fp-find").forEach(el => { finds[el.dataset.find] = el.value; });
+    const hadFocus = body.contains(document.activeElement) ? _relocator(document.activeElement) : null;
+    const groupHtml = ([g, vals]) => {
+      const open = openMap[g.key] != null ? !!openMap[g.key] : !!g.open;
+      const find = g.findOver && vals.length > g.findOver
+        ? `<input type="search" class="fp-find" data-find="${g.key}" aria-label="Find a ${esc(g.label.toLowerCase())}" placeholder="Find a ${esc(g.label.toLowerCase())}" value="${esc(finds[g.key] || "")}">`
+        : "";
+      const items = vals.length
+        ? vals.map(([v, label]) => `<label class="fp-item" data-g="${g.key}" data-v="${esc(v)}"><input type="checkbox" data-g="${g.key}" value="${esc(v)}"><span class="fp-il">${esc(label)}</span><span class="fp-n"></span></label>`).join("")
+        : `<p class="fp-none">No endpoints report this yet.</p>`;
+      return `<div class="fp-group" data-group="${g.key}">
+        <h3 class="fp-gh"><button type="button" id="fpgh-${g.key}" aria-expanded="${open}" aria-controls="fpg-${g.key}">${icon("chevron-down", { size: 16 })}<span class="fp-gl">${esc(g.label)}</span><span class="fp-gc" hidden></span></button></h3>
+        <div class="fp-gb" id="fpg-${g.key}" role="group" aria-labelledby="fpgh-${g.key}"${open ? "" : " hidden"}>${find}${items}</div>
+      </div>`;
+    };
+    body.innerHTML = `
+      <section class="fp-views" aria-labelledby="fpViewsH">
+        <h3 class="fp-sub" id="fpViewsH">Views</h3>
+        <ul class="fp-viewlist">${views.map(v => `<li><button type="button" class="fp-view" data-view="${esc(v.id)}" aria-pressed="false"><span class="fp-vn">${esc(v.name)}</span><span class="fp-mod" hidden>modified</span></button>${v.builtin ? "" : `<button type="button" class="fp-view-menu" data-view-menu="${esc(v.id)}" aria-label="${esc(`Rename or delete the view ${v.name}`)}" data-tip="Rename or delete this view.">${icon("ellipsis", { size: 16 })}</button>`}</li>`).join("")}</ul>
+        <button type="button" class="btn btn-sm fp-save" id="fpSaveView" data-tip="Saves the ticked filters as a view in this browser. The search text, sort and columns are not part of a view.">${icon("plus", { size: 14 })} Save current filters as a view</button>
+      </section>
+      ${lists.filter(([g]) => !g.more).map(groupHtml).join("")}
+      <p class="fp-sub fp-more">More properties</p>
+      ${lists.filter(([g]) => g.more).map(groupHtml).join("")}`;
+    body.querySelectorAll(".fp-find").forEach(_applyFind);
+    if (hadFocus) { const el = hadFocus(); if (el) el.focus({ preventScroll: true }); }
+  }
+  // In-place: ticks, counts, muted zeros, group counts, views.
+  const sel = state.filter.sel;
+  for (const [g, vals] of lists) {
+    const s = sel[g.key];
+    const long = !!g.dynamic && vals.length > 8;
+    let ticked = 0;
+    body.querySelectorAll(`.fp-item[data-g="${g.key}"]`).forEach(lab => {
+      const v = lab.dataset.v;
+      const on = !!(s && s.has(v));
+      const n = counts[g.key].get(v) || 0;
+      if (on) ticked++;
+      const cb = lab.firstElementChild;
+      if (cb.checked !== on) cb.checked = on;
+      lab.classList.toggle("is-on", on);
+      lab.classList.toggle("is-zero", n === 0);
+      const nEl = lab.lastElementChild;
+      const t = String(n);
+      if (nEl.textContent !== t) nEl.textContent = t;
+      // Long lists hide values nothing would match (unless ticked).
+      lab.dataset.zeroHide = long && n === 0 && !on ? "1" : "";
+    });
+    const gc = body.querySelector(`#fpgh-${g.key} .fp-gc`);
+    if (gc) {
+      gc.hidden = !ticked;
+      if (gc.dataset.n !== String(ticked)) { gc.dataset.n = String(ticked); gc.innerHTML = `${ticked}<span class="sr-only"> selected</span>`; }
+    }
+  }
+  body.querySelectorAll(".fp-find").forEach(_applyFind);
+  body.querySelectorAll(".fp-item:not([data-g='cl'])").forEach(lab => { lab.hidden = lab.dataset.zeroHide === "1"; });
+  const cur = _encodeSel(sel);
+  body.querySelectorAll(".fp-view").forEach(btn => {
+    const v = views.find(x => x.id === btn.dataset.view);
+    if (!v) return;
+    const canon = _encodeSel(_selFrom(v.sel));
+    const mine = state.filter.viewId === v.id;
+    const pressed = mine || (!state.filter.viewId && canon === cur);
+    btn.setAttribute("aria-pressed", pressed ? "true" : "false");
+    btn.querySelector(".fp-mod").hidden = !(mine && canon !== cur);
+  });
+  // Badges: how many chips (active filters).
+  const n = _filterChipList(names).length;
+  [["epFiltersRailCount"], ["epFiltersOpenCount"]].forEach(([id]) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.hidden = !n;
+    el.textContent = String(n);
+  });
+  const exp = document.getElementById("epFiltersExpand");
+  if (exp) exp.setAttribute("aria-label", n ? `Show filters, ${n} on` : "Show filters");
+  const opn = document.getElementById("epFiltersOpen");
+  if (opn) opn.setAttribute("aria-label", n ? `Filters, ${n} on` : "Filters");
+}
+// The client finder hides rows by name; it never changes the filters.
+function _applyFind(input) {
+  const q = input.value.toLowerCase().trim();
+  const g = input.dataset.find;
+  input.closest(".fp-gb").querySelectorAll(`.fp-item[data-g="${g}"]`).forEach(lab => {
+    const match = !q || lab.querySelector(".fp-il").textContent.toLowerCase().includes(q);
+    lab.dataset.find = match ? "" : "1";
+    lab.hidden = !match || (!q && lab.dataset.zeroHide === "1");
+  });
+}
+function _paintFilterChips(names) {
+  const box = document.getElementById("epChips");
+  if (!box) return;
+  const chips = _filterChipList(names);
+  const any = chips.length || state.filter.search.trim();
+  const html = !any ? "" : chips.map(c =>
+    `<span class="fchip"><span>${esc(c.text)}</span><button type="button" data-chip-g="${c.g}" data-chip-v="${esc(c.v)}" aria-label="${esc(`Remove filter ${c.text}`)}">${icon("x", { size: 14 })}</button></span>`).join("")
+    + `<button type="button" class="btn btn-sm" id="epClearAll" data-tip="Clears the search and every filter. Lifecycle goes back to active and retired endpoints.">Clear all</button>`;
+  if (box.dataset.html !== html) {
+    box.dataset.html = html;
+    box.innerHTML = html;
+  }
+  box.hidden = !any;
+}
+// Polite, debounced read-out of the result count after a filter change
+// (not on live data updates).
+let _announcePending = false, _announceTimer = null;
+function _announceResultCount(text) {
+  const btn = document.getElementById("epFiltersShow");
+  if (btn) btn.textContent = `Show ${_endpointsVisible.length} endpoint${_endpointsVisible.length === 1 ? "" : "s"}`;
+  if (!_announcePending) return;
+  _announcePending = false;
+  clearTimeout(_announceTimer);
+  _announceTimer = setTimeout(() => {
+    const live = document.getElementById("epResultLive");
+    if (live) live.textContent = text;
+  }, 700);
+}
+function _filtersChanged() {
+  _announcePending = true;
+  _writeFilterHash();
+  renderEndpoints();
+}
+function clearEndpointFilters() {
+  state.filter.search = "";
+  state.filter.sel = _selFrom({});
+  state.filter.viewId = null;
+  const s = $("#search"); if (s) s.value = "";
+  _filtersChanged();
+}
+
+// ---------- panel open / folded / sheet ----------
+const _sheetMq = window.matchMedia("(max-width: 899.98px)");
+let _sheetReturn = null;
+function _fpCollapsed() {
+  const v = _lsGet("wt.filters.collapsed");
+  return v === "1" ? true : v === "0" ? false : window.innerWidth < 1280;
+}
+function _applyFpLayout() {
+  const layout = document.getElementById("epLayout");
+  if (!layout) return;
+  layout.classList.toggle("is-collapsed", !_sheetMq.matches && _fpCollapsed());
+  _fitOrStack($("#endpointsWrap"));
+}
+function _setFpCollapsed(collapsed) {
+  _lsSet("wt.filters.collapsed", collapsed ? "1" : "0");
+  _applyFpLayout();
+  const target = document.getElementById(collapsed ? "epFiltersExpand" : "epFiltersHide");
+  if (target) target.focus({ preventScroll: true });
+}
+function _sheetOpen() { const p = document.getElementById("epFilters"); return !!(p && p.classList.contains("is-open")); }
+function _openFilterSheet() {
+  const p = document.getElementById("epFilters");
+  _sheetReturn = document.getElementById("epFiltersOpen");
+  p.classList.add("is-open");
+  p.setAttribute("role", "dialog");
+  p.setAttribute("aria-modal", "true");
+  document.getElementById("epFiltersScrim").hidden = false;
+  document.body.style.overflow = "hidden";
+  const close = document.getElementById("epFiltersClose");
+  if (close) close.focus({ preventScroll: true });
+}
+function _closeFilterSheet(restore = true) {
+  const p = document.getElementById("epFilters");
+  if (!p || !p.classList.contains("is-open")) return;
+  p.classList.remove("is-open");
+  p.removeAttribute("role");
+  p.removeAttribute("aria-modal");
+  document.getElementById("epFiltersScrim").hidden = true;
+  document.body.style.overflow = "";
+  if (restore && _sheetReturn && _sheetReturn.isConnected) _sheetReturn.focus({ preventScroll: true });
+  _sheetReturn = null;
+}
+
+// ---------- saved views ----------
+function _applyView(id) {
+  const v = _allViews().find(x => x.id === id);
+  if (!v) return;
+  state.filter.sel = _selFrom(v.sel);
+  state.filter.viewId = v.id;
+  _filtersChanged();
+}
+function _saveViews(list) { _lsSet("wt.filters.views", JSON.stringify(list)); }
+function _customViews() { const v = _lsJson("wt.filters.views", []); return Array.isArray(v) ? v : []; }
+function _viewNameTaken(name, exceptId) {
+  const n = name.trim().toLowerCase();
+  return _allViews().some(v => v.id !== exceptId && v.name.trim().toLowerCase() === n);
+}
+async function _saveCurrentAsView() {
+  if (!_encodeSel(state.filter.sel)) { toast("Tick at least one filter first, then save it as a view.", true); return; }
+  const name = await askText({
+    title: "Save view", sub: "Keeps the ticked filters in this browser. The search text, sort and columns are not saved with it.",
+    label: "View name", placeholder: "For example: Servers at one client", confirmLabel: "Save view",
+    required: true, requiredMsg: "Type a name for the view.", maxLength: 60,
+    validate: v => _viewNameTaken(v) ? "A view with that name already exists. Pick another name." : "",
+  });
+  if (!name) return;
+  const id = "c-" + Date.now().toString(36);
+  _saveViews([..._customViews(), { id, name, sel: _selPlain(state.filter.sel) }]);
+  state.filter.viewId = id;
+  renderEndpoints();
+  toast(`Saved the view ${name}.`);
+}
+function _openViewMenu(btn) {
+  const v = _customViews().find(x => x.id === btn.dataset.viewMenu);
+  if (!v) return;
+  const pop = document.getElementById("badgePopover");
+  pop.innerHTML = `<div class="pop-title">View <div class="pop-host">${esc(v.name)}</div></div>
+    <button type="button" class="pop-action" data-vm="rename">Rename view</button>
+    <button type="button" class="pop-action danger" data-vm="delete">Delete view</button>`;
+  pop.style.maxWidth = "320px";
+  pop.hidden = false;
+  const r = btn.getBoundingClientRect(), pr = pop.getBoundingClientRect();
+  let top = r.bottom + 6;
+  if (top + pr.height > window.innerHeight - 8) top = Math.max(8, r.top - pr.height - 6);
+  pop.style.top = `${top}px`;
+  pop.style.left = `${Math.max(8, Math.min(window.innerWidth - pr.width - 8, r.left))}px`;
+  pop.querySelectorAll("[data-vm]").forEach(b => b.addEventListener("click", async (e) => {
+    e.stopPropagation();
+    const act = b.dataset.vm;
+    _closeBadgePopover();
+    if (act === "rename") {
+      const name = await askText({
+        title: "Rename view", label: "View name", value: v.name, confirmLabel: "Rename view",
+        required: true, requiredMsg: "Type a name for the view.", maxLength: 60,
+        validate: n => _viewNameTaken(n, v.id) ? "A view with that name already exists. Pick another name." : "",
+      });
+      if (!name) return;
+      _saveViews(_customViews().map(x => x.id === v.id ? { ...x, name } : x));
+      renderEndpoints();
+      toast(`Renamed the view to ${name}.`);
+    } else {
+      const ok = await askConfirm({
+        title: "Delete view", message: `Delete the view ${v.name}? The filters you have on now stay as they are.`,
+        confirmLabel: "Delete view",
+        action: async () => { _saveViews(_customViews().filter(x => x.id !== v.id)); },
+      });
+      if (!ok) return;
+      if (state.filter.viewId === v.id) state.filter.viewId = null;
+      renderEndpoints();
+      toast(`Deleted the view ${v.name}.`);
+    }
+  }));
+}
+
+// ---------- wiring ----------
+let _searchTimer = null;
+$("#search").addEventListener("input", e => {
+  state.filter.search = e.target.value;
+  clearTimeout(_searchTimer);
+  _searchTimer = setTimeout(() => { _announcePending = true; renderEndpoints(); }, 150);
+});
+$("#epFiltersBody").addEventListener("change", e => {
+  const cb = e.target;
+  if (!(cb instanceof HTMLInputElement) || cb.type !== "checkbox" || !cb.dataset.g) return;
+  const g = cb.dataset.g;
+  const s = state.filter.sel[g] || (state.filter.sel[g] = new Set());
+  if (cb.checked) s.add(cb.value); else s.delete(cb.value);
+  _filtersChanged();
+});
+$("#epFiltersBody").addEventListener("input", e => {
+  if (e.target.classList && e.target.classList.contains("fp-find")) _applyFind(e.target);
+});
+$("#epFiltersBody").addEventListener("click", e => {
+  const gh = e.target.closest(".fp-gh button");
+  if (gh) {
+    const open = gh.getAttribute("aria-expanded") !== "true";
+    gh.setAttribute("aria-expanded", String(open));
+    document.getElementById(gh.getAttribute("aria-controls")).hidden = !open;
+    const map = _lsJson("wt.filters.open", {});
+    map[gh.id.replace("fpgh-", "")] = open;
+    _lsSet("wt.filters.open", JSON.stringify(map));
+    return;
+  }
+  const menu = e.target.closest("[data-view-menu]");
+  if (menu) { e.stopPropagation(); _openViewMenu(menu); return; }
+  const view = e.target.closest("[data-view]");
+  if (view) { _applyView(view.dataset.view); return; }
+  if (e.target.closest("#fpSaveView")) _saveCurrentAsView();
+});
+$("#epChips").addEventListener("click", e => {
+  if (e.target.closest("#epClearAll")) {
+    clearEndpointFilters();
+    const s = $("#search"); if (s) s.focus();
+    return;
+  }
+  const b = e.target.closest("[data-chip-g]");
+  if (!b) return;
+  const g = b.dataset.chipG;
+  const chips = Array.from(document.querySelectorAll("#epChips [data-chip-g]"));
+  const idx = chips.indexOf(b);
+  if (g === "lc") state.filter.sel.lc = new Set(_FILTER_DEFAULT_LC);
+  else if (state.filter.sel[g]) state.filter.sel[g].delete(b.dataset.chipV);
+  _filtersChanged();
+  // Focus the chip that took its place, else Clear all, else the search box.
+  const next = document.querySelectorAll("#epChips [data-chip-g]");
+  const target = next[Math.min(idx, next.length - 1)] || document.getElementById("epClearAll") || $("#search");
+  if (target) target.focus({ preventScroll: true });
+});
+$("#epFiltersHide").addEventListener("click", () => _setFpCollapsed(true));
+$("#epFiltersExpand").addEventListener("click", () => _setFpCollapsed(false));
+$("#epFiltersOpen").addEventListener("click", _openFilterSheet);
+$("#epFiltersClose").addEventListener("click", () => _closeFilterSheet());
+$("#epFiltersShow").addEventListener("click", () => _closeFilterSheet());
+_sheetMq.addEventListener("change", () => { if (!_sheetMq.matches) _closeFilterSheet(false); _applyFpLayout(); });
+// Until the operator folds or opens it once, the default follows the
+// window: open at 1280px and wider, folded below.
+window.matchMedia("(min-width: 1280px)").addEventListener("change", () => { if (_lsGet("wt.filters.collapsed") == null) _applyFpLayout(); });
+// A pasted link with other filters in the same tab only changes the hash.
+window.addEventListener("hashchange", () => {
+  if (_wall.on) return;
+  // A Reports link (#rp=...) opens that report; any other hash is filters.
+  if (_rpIsHash(location.hash)) { activateTab("reports"); return; }
+  state.filter.sel = _decodeSel(location.hash);
+  if (document.body.classList.contains("rp-active")) activateTab("endpoints");
+  state.filter.viewId = null;
   renderEndpoints();
 });
-$("#propValueFilter").addEventListener("change", e => {
-  state.filter.propValue = e.target.value;
-  renderEndpoints();
-});
+// The sticky panel and rail sit under the sticky header, whatever its
+// height (it wraps on narrow windows).
+(function () {
+  const hdr = document.querySelector("header.bar");
+  if (!hdr) return;
+  const set = () => document.documentElement.style.setProperty("--wt-hdr", `${Math.round(hdr.getBoundingClientRect().height)}px`);
+  set();
+  if (typeof ResizeObserver === "function") new ResizeObserver(set).observe(hdr);
+})();
+state.filter.sel = _decodeSel(location.hash);
+_applyFpLayout();
 
 // Column chooser -- opens a modal with checkboxes for every column defined
 // in FLEET_COLUMNS. Selection persists in localStorage per browser.
@@ -6097,10 +6873,75 @@ function activateTab(target) {
   if (target === "stats" && typeof renderStats === "function") {
     renderStats();
   }
+  // Reports: the report owns the hash while its tab shows (#rp=...);
+  // leaving it puts the Endpoints filters back in the address.
+  const wasReports = document.body.classList.contains("rp-active");
+  document.body.classList.toggle("rp-active", target === "reports");
+  if (target === "reports") renderReports({ open: true });
+  else if (wasReports) _writeFilterHash();
 }
 $$(".tab").forEach(btn => {
   btn.addEventListener("click", () => activateTab(btn.dataset.tab));
 });
+
+// ============== Reports tab (v0.14.180) ==============
+// The reports live in reports.js, imported the first time the tab
+// opens (like changelog.js). It gets the dashboard's own functions
+// through _reportsApi(), so its numbers come from the same status and
+// health code as every other view.
+let _rpModule = null, _rpLoading = null;
+function _rpIsHash(h) { return /(?:^#?|&)rp=/.test(String(h || "")); }
+function _rpVisible() { return document.body.classList.contains("rp-active"); }
+function _openEndpointsWith(plain) {
+  state.filter.search = "";
+  const s = $("#search"); if (s) s.value = "";
+  state.filter.sel = _selFrom(plain);
+  state.filter.viewId = null;
+  activateTab("endpoints");
+  _filtersChanged();
+  const tab = document.querySelector('.tab[data-tab="endpoints"]');
+  if (tab) tab.focus({ preventScroll: true });
+}
+function _reportsApi() {
+  return {
+    state, esc, icon, toMs, fmtAge, statusOf, computeEndpointHealth, backupHealthOf, adminHealthOf,
+    computeAdminVulnerabilities, backupDiskAgeFinding, updateAvailableFor, cmpVer: _cmpVer, slugKey: _slugKey,
+    wallModel, wallSpan: _wallSpan, activityWords: _wallActivityWords, wallOn: () => _wall.on,
+    FILTER_GROUP: _FILTER_GROUP, clientKey: _clientKey, findGuestVms, parseCimDate, isDellHost, fetchWarranty,
+    getDoc, doc, db, srcViewState, srcLoadingHtml, srcErrorHtml, srcStaleHtml,
+    applySort, paintSortHeaders, wireSortableHeaders, paintCardSort: _paintCardSort, wireCardSort: _wireCardSort,
+    fitOrStack: _fitOrStack, observe: el => _fitObserver && _fitObserver.observe(el), unobserve: el => _fitObserver && _fitObserver.unobserve(el),
+    statBars: _statBars, rowsToCsv, downloadBlob, loadXlsx, loadHtml2Pdf, toast, withBusy, keepFocusAcross: _keepFocusAcross,
+    openDrawer, openEndpointsWith: _openEndpointsWith, lsGet: _lsGet, lsSet: _lsSet, lsKey: _lsKey,
+    NO_VALUE, SAMPLE_MODE, ACTIVITY_LIMIT,
+  };
+}
+function _rpLoad() {
+  if (_rpModule) return Promise.resolve(_rpModule);
+  if (!_rpLoading) {
+    _rpLoading = import(`./reports.js?v=${APP_VERSION}`).then(m => { m.init(_reportsApi()); _rpModule = m; return m; })
+      .catch(err => { _rpLoading = null; throw err; });
+  }
+  return _rpLoading;
+}
+function renderReports(opts) {
+  _rpLoad().then(m => { if (_rpVisible()) m.render(opts || {}); }).catch(err => {
+    console.error("[reports] load failed", err);
+    const body = document.getElementById("rpBody");
+    if (body) body.innerHTML = `<div class="src-state src-error" role="alert"><h3>Could not load the reports</h3><p>Check your connection, then try again.</p><button type="button" class="btn btn-sm" id="rpRetryLoad">Try again</button></div>`;
+    const b = document.getElementById("rpRetryLoad");
+    if (b) b.addEventListener("click", () => renderReports({ open: true }));
+  });
+}
+// Live data changed: redraw the open report (batched).
+let _rpQueued = false;
+function _reportsRefresh() {
+  if (!_rpModule || !_rpVisible() || _rpQueued) return;
+  _rpQueued = true;
+  setTimeout(() => { _rpQueued = false; if (_rpVisible()) _rpModule.render({}); }, 120);
+}
+// A bookmarked report link opens the Reports tab straight away.
+if (_rpIsHash(location.hash) && !_wall.on) activateTab("reports");
 
 // Brand/logo in the top-left -> home (reset to Endpoints, clear filters,
 // close drawer). Standard "click the logo to get back to where you
@@ -6113,20 +6954,8 @@ $("#brandHome").addEventListener("click", (e) => {
   closeDrawer();
 });
 
-// Search, client, status and filter-by back to their defaults.
-function clearEndpointFilters() {
-  state.filter.search = "";
-  state.filter.client = "";
-  state.filter.status = "";
-  state.filter.propKey = "";
-  state.filter.propValue = "";
-  const s = $("#search"); if (s) s.value = "";
-  const cf = $("#clientFilter"); if (cf) cf.value = "";
-  const sf = $("#statusFilter"); if (sf) sf.value = "";
-  const pf = $("#propFilter"); if (pf) pf.value = "";
-  const pvf = $("#propValueFilter"); if (pvf) { pvf.value = ""; pvf.hidden = true; }
-  renderEndpoints();
-}
+// clearEndpointFilters (search + filter panel back to defaults) lives
+// with the filter panel code above.
 
 // Buttons inside empty states: "Clear filters", "Open Clients",
 // "+ New client". Delegated because the views re-render.
@@ -6545,8 +7374,7 @@ document.getElementById("downloadInstallerLink").addEventListener("click", (e) =
 
   if (!slimUrl && !lmiUrl) {
     toast("No installer published yet. Set the download URL in Settings.", true);
-    $$(".tab").forEach(t => t.classList.toggle("active", t.dataset.tab === "settings"));
-    $$(".tab-pane").forEach(p => p.hidden = (p.dataset.tab !== "settings"));
+    activateTab("settings");
     setTimeout(() => document.getElementById("latestAgentUrl")?.focus(), 50);
     return;
   }
@@ -6593,12 +7421,13 @@ document.getElementById("downloadInstallerLink").addEventListener("click", (e) =
 // ============== /clients live subscription ==============
 function subscribeClients() {
   if (state.unsub.clients) { state.unsub.clients(); state.unsub.clients = null; }
-  srcLoading("clients", "clients", subscribeClients, renderClients);
+  srcLoading("clients", "clients", subscribeClients, () => { renderClients(); _reportsRefresh(); });
   const q = query(collection(db, "clients"), orderBy("name"));
   state.unsub.clients = onSnapshot(q, snap => {
     srcReady("clients");
     state.clients = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     renderClients();
+    _reportsRefresh();
   }, err => {
     srcError("clients", err);
   });
@@ -7170,6 +7999,7 @@ function subscribeLatestAgent() {
             };
             paintInstallerVerChip();
             renderEndpoints();
+            _reportsRefresh();
             if (state.openPcId) renderDrawer(state.openPcId);
           }
         })
@@ -7198,6 +8028,7 @@ function subscribeLatestAgent() {
       skipInput.value = arr.join(", ");
     }
     renderEndpoints();
+    _reportsRefresh();
     if (state.openPcId) renderDrawer(state.openPcId);
   }, err => {
     srcError("agentVersion", err);
@@ -7388,12 +8219,15 @@ function updateAvailableFor(agent) {
 }
 
 // ============== /activity live subscription ==============
+// How many of the newest events are loaded. The Reports tab's Activity
+// log says so, since anything older is not in the dashboard.
+const ACTIVITY_LIMIT = 200;
 function subscribeActivity() {
   if (state.unsub.activity) { state.unsub.activity(); state.unsub.activity = null; }
-  srcLoading("activity", "activity", subscribeActivity, () => { renderActivity(); renderFeed(); });
+  srcLoading("activity", "activity", subscribeActivity, () => { renderActivity(); renderFeed(); _reportsRefresh(); });
   // Pull the most recent 200 events ordered by ts desc — enough for
   // a productive scrollback without paying for the entire history.
-  const q = query(collection(db, "activity"), orderBy("ts", "desc"), limit(200));
+  const q = query(collection(db, "activity"), orderBy("ts", "desc"), limit(ACTIVITY_LIMIT));
   state.unsub.activity = onSnapshot(q, snap => {
     srcReady("activity");
     state.activity = snap.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -7405,6 +8239,7 @@ function subscribeActivity() {
     if (typeof renderFeed === "function") renderFeed();
     // The open drawer's Activity tab lists this endpoint's fleet rows too.
     _paintEpActivity();
+    _reportsRefresh();
   }, err => {
     srcError("activity", err);
   });
@@ -9646,6 +10481,8 @@ document.addEventListener("keydown", e => {
       if ($("#modal").dataset.persistent !== "1") closeModal();
       return;
     }
+    // Filter sheet (under 900px) sits under the drawer's layer.
+    if (_sheetOpen() && !drawerOpen) { e.preventDefault(); _closeFilterSheet(); return; }
     if (drawerOpen) { e.preventDefault(); closeDrawer(); }
     return;
   }
@@ -9653,6 +10490,7 @@ document.addEventListener("keydown", e => {
   if (e.key === "Tab") {
     if (modalOpen) _trapTab(e, $("#modal .modal-card"));
     else if (popOpen && pop.contains(document.activeElement)) { /* popover: normal Tab order */ }
+    else if (_sheetOpen() && !drawerOpen) _trapTab(e, $("#epFilters"));
     else if (drawerOpen) _trapTab(e, $("#drawer"));
     return;
   }
@@ -11498,15 +12336,11 @@ async function exportHostXlsx(pcId) {
 }
 
 // ---------- fleet-wide ----------
-// Builds the rows currently visible in the Endpoints table — respects
-// the active search / client / status filters so the export matches
-// what the operator sees.
+// Builds the rows currently shown in the Endpoints table: the search
+// box and the filter panel applied, in the table's sort order
+// (_endpointsVisible, set by renderEndpoints). No match = no rows.
 function buildEndpointRows() {
-  const visible = $$("#endpointsBody tr").length
-    ? $$("#endpointsBody tr").map(tr => tr.dataset.id)
-    : state.agents.map(a => a.id);
-  const set = new Set(visible);
-  const agents = state.agents.filter(a => set.has(a.id));
+  const agents = _endpointsVisible.slice();
   // Friendly bytes for the WSB capacity columns. Returns "" on null
   // so empty cells stay empty in the spreadsheet.
   const fmtBytes = (b) => {
@@ -13638,8 +14472,7 @@ function renderDrawer(pcId) {
     settingsLink.addEventListener("click", (e) => {
       e.preventDefault();
       closeDrawer();
-      $$(".tab").forEach(t => t.classList.toggle("active", t.dataset.tab === "settings"));
-      $$(".tab-pane").forEach(p => p.hidden = (p.dataset.tab !== "settings"));
+      activateTab("settings");
       setTimeout(() => document.getElementById("masterWebhookUrl")?.focus(), 50);
     });
   }
@@ -13649,8 +14482,7 @@ function renderDrawer(pcId) {
     settingsUpdateLink.addEventListener("click", (e) => {
       e.preventDefault();
       closeDrawer();
-      $$(".tab").forEach(t => t.classList.toggle("active", t.dataset.tab === "settings"));
-      $$(".tab-pane").forEach(p => p.hidden = (p.dataset.tab !== "settings"));
+      activateTab("settings");
       setTimeout(() => document.getElementById("latestAgentVersion")?.focus(), 50);
     });
   }
@@ -13661,8 +14493,7 @@ function renderDrawer(pcId) {
     settingsUpdateInline.addEventListener("click", (e) => {
       e.preventDefault();
       closeDrawer();
-      $$(".tab").forEach(t => t.classList.toggle("active", t.dataset.tab === "settings"));
-      $$(".tab-pane").forEach(p => p.hidden = (p.dataset.tab !== "settings"));
+      activateTab("settings");
       setTimeout(() => document.getElementById("latestAgentVersion")?.focus(), 50);
     });
   }
@@ -13774,13 +14605,11 @@ function renderDrawer(pcId) {
         // edited -- the alternative (host vanishes from the table the
         // instant you save) is way worse than a benign "filter cleared"
         // notice. Status text takes precedence so the toast is plain.
-        const activeFilter = state.filter.client;
-        if (activeFilter && activeFilter !== data.client) {
-          state.filter.client = "";
-          const sel = document.getElementById("clientFilter");
-          if (sel) sel.value = "";
+        const activeFilter = state.filter.sel.cl;
+        if (activeFilter && activeFilter.size && !activeFilter.has(newClientId || "none")) {
+          activeFilter.clear();
           toast(`${a.hostname || a.id} reassigned to ${data.client}. Client filter cleared so the endpoint stays visible.`);
-          renderEndpoints();
+          _filtersChanged();
         } else {
           toast(`${a.hostname || a.id} reassigned to ${data.client}.`);
         }
