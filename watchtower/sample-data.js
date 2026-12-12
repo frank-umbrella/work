@@ -647,11 +647,27 @@ function buildFixtures(now) {
     { isp: "Sample Cable Co", ispRaw: "SAMPLE-CABLE-64501", asn: "64501", geo: "Harbor Town, Example State, US", lat: 41.5, lng: -81.7, cfColo: "SMP2" },
     { isp: "Demo Wireless Broadband", ispRaw: "DEMO-WISP-64502", asn: "64502", geo: "Valley View, Example State, US", lat: 35.1, lng: -106.6, cfColo: "SMP3" },
   ];
+  // o.noMeta: a speed result from after Cloudflare stopped answering the
+  // agent's /meta call, so it has no ISP name, location or coordinates.
   const speed = (ispIdx, o = {}) => {
     if (o.state === "testing") return { downloadMbps: null, uploadMbps: null, latencyMs: null, tested_at: null, error: null };
-    if (o.state === "failed") return { ...ISPS[ispIdx], downloadMbps: null, uploadMbps: null, latencyMs: null, tested_at: iso(2 * D), error: "speed test timed out after 30 s (sample)" };
-    return { ...ISPS[ispIdx], downloadMbps: o.down || 212.4, uploadMbps: o.up || 38.9, latencyMs: o.lat || 14.2, tested_at: iso(o.testedAgo || 3 * D), error: null };
+    const meta = o.noMeta ? {} : ISPS[ispIdx];
+    if (o.state === "failed") return { ...meta, downloadMbps: null, uploadMbps: null, latencyMs: null, tested_at: iso(2 * D), error: "speed test timed out after 30 s (sample)" };
+    return { ...meta, downloadMbps: o.down || 212.4, uploadMbps: o.up || 38.9, latencyMs: o.lat || 14.2, tested_at: iso(o.testedAgo || 3 * D), error: null };
   };
+  // Top-level ipGeo as the worker writes it at check-in (from Cloudflare's
+  // view of the connection). Same shape as ipGeoFromCf in the worker.
+  const ipGeo = (p, checkinAgo = 2 * H) => ({
+    isp: p.isp, ispRaw: p.ispRaw, asn: p.asn,
+    city: p.city, region: p.region, country: p.country,
+    geo: [p.city, p.region, p.country].filter(Boolean).join(", "),
+    lat: p.lat, lng: p.lng, colo: p.colo, at: iso(checkinAgo),
+  });
+  const IPGEO_EXAMPLE_FIBER = { isp: "Example Fiber", ispRaw: "EXAMPLE-FIBER-64500", asn: 64500, city: "Sample City", region: "Example State", country: "US", lat: 39.1, lng: -94.6, colo: "SMP1" };
+  const IPGEO_SAMPLE_CABLE = { isp: "Sample Cable Co", ispRaw: "SAMPLE-CABLE-64501", asn: 64501, city: "Harbor Town", region: "Example State", country: "US", lat: 41.5, lng: -81.7, colo: "SMP2" };
+  // A laptop that moved: its last speed test still shows the old provider
+  // and town, the check-in shows where it is connecting from now.
+  const IPGEO_EXAMPLE_MOBILE = { isp: "Example Mobile", ispRaw: "EXAMPLE-MOBILE-64503", asn: 64503, city: "Lakeside", region: "Example State", country: "US", lat: 44.9, lng: -93.2, colo: "SMP4" };
   const outage = (startAgo, durMs, reason = "internet_down") => ({
     startedAt: iso(startAgo), endedAt: iso(startAgo - durMs), durationSec: Math.round(durMs / 1000), reason, attempts: Math.max(1, Math.round(durMs / (5 * MIN))),
   });
@@ -765,6 +781,7 @@ function buildFixtures(now) {
       lastFailureKind: null,
       reportCollectedAt: iso(collectedAgo),
       report,
+      ...(s.ipGeo ? { ipGeo: ipGeo(s.ipGeo, checkinAgo) } : {}),
       ...(s.top || {}),
     };
     if (s.noOfflineHistory) delete doc.offlinePeriods;
@@ -807,6 +824,8 @@ function buildFixtures(now) {
   // ---------------------------------------------------------------------
   endpoint({
     host: "NWD-FRONT-01", client: "nwd", tag: "SAMPLE1", int: "10.20.0.21", ext: "203.0.113.10", isp: 0,
+    // ISP and location come only from the check-in; the speed result has none.
+    ipGeo: IPGEO_EXAMPLE_FIBER, speed: speed(0, { noMeta: true }),
     probes: { logmein: lmi("NWD-FRONT-01"), sentinelone: s1("running") },
     // Turn LogMeIn on worked two days ago (the drawer shows the result line).
     config: { enableLogmein: false, enableLogmeinRequestedAt: ts(2 * D + 2 * H), enableLogmeinRequestedBy: ADMIN, enableLogmeinDeliveredAt: ts(2 * D + 10 * MIN) },
@@ -880,6 +899,7 @@ function buildFixtures(now) {
   // ---------------------------------------------------------------------
   endpoint({
     host: "HSL-HYP-01", client: "hsl", hw: "r650", os: "s2022", tag: "SAMPLE6", int: "10.30.0.5", ext: "198.51.100.20", isp: 1,
+    ipGeo: IPGEO_SAMPLE_CABLE,
     domain: "hsl.sample.example", isHypervisor: true, ramGB: 256, cpu: "Example Xeon Silver 4310 @ 2.10GHz", cDrive: [222, 118],
     volumes: [vol("C:", 222, 118), vol("E:", 7450, 2210, { label: "VMs" })],
     probes: {
@@ -968,6 +988,7 @@ function buildFixtures(now) {
   endpoint({
     host: "HSL-PARTNER-LT", client: "hsl", hw: "genericLaptop", int: "192.168.1.44", ext: "203.0.113.77", isp: 2,
     ipChangedAgo: 3 * H, defender: "on", cDrive: [476, 211],
+    ipGeo: IPGEO_EXAMPLE_MOBILE,
     nics: [nic("192.168.1.44", { name: "Wi-Fi", description: "Example Wireless AX Adapter", speedMbps: 866 })],
     usb: [
       { product: "Example_Portable_SSD", serial: "SAMPLE-USB-0101", friendlyName: "Example Portable SSD USB Device" },
