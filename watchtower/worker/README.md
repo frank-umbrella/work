@@ -59,7 +59,7 @@ is an in-memory fake.
 
 ## Changes
 
-- **0.5.0** (dashboard 0.14.186): a chat switch per alert type. Each
+- **0.5.0** (dashboard 0.14.187): a chat switch per alert type. Each
   type that posts a chat message has a boolean in
   `settings/notifications` beside its email key: `webhookIntake`,
   `webhookIpChange`, `webhookOmsaWarning`, `webhookDiskLow`,

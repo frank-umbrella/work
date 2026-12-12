@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- The version in this title is also set from APP_VERSION at boot; bump both. -->
-<title>Watchtower v0.14.186 &middot; Umbrella Automation</title>
+<title>Watchtower v0.14.187 &middot; Umbrella Automation</title>
 <meta name="description" content="Internal monitoring dashboard for Umbrella Automation client endpoints.">
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -1241,6 +1241,12 @@
   #drawer .drawer-head { padding: 16px 22px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; position: sticky; top: 0; background: var(--surface); z-index: 1; }
   #drawer .drawer-head h2 { font-size: 17px; margin: 0; }
   #drawer .drawer-head .sub { font-size: 12px; color: var(--ink-faint); margin-top: 2px; }
+  /* LogMeIn description under the hostname (v0.14.186): the name this
+     endpoint goes by in LogMeIn Central, with the LMI pill so the line
+     explains itself. The pill carries the service state like the table's. */
+  #drawer .drawer-head .lmi-desc { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 13px; color: var(--ink-soft); }
+  #drawer .drawer-head .lmi-desc .pill { flex: 0 0 auto; }
+  #drawer .drawer-head .lmi-desc .lmi-desc-text { min-width: 0; overflow-wrap: anywhere; }
   #drawer .drawer-head .right { margin-left: auto; }
   #drawer .drawer-body { padding: 18px 22px 60px; }
   #drawer .section { margin-bottom: 22px; }
@@ -1716,7 +1722,7 @@
   .src-error .src-code { font-family: var(--mono); font-size: 12px; color: var(--ink-soft); overflow-wrap: anywhere; }
   .src-stale { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 10px 14px; padding: 8px 12px; border-radius: 8px; background: var(--warn-soft); color: var(--ink); border-left: 4px solid var(--warn); font-size: 13px; }
   .src-stale span { flex: 1 1 220px; min-width: 0; }
-  /* ===== Settings (v0.14.186): layout 1 + alert types table C =====
+  /* ===== Settings (v0.14.187): layout 1 + alert types table C =====
      A sticky section list and one card per section. Colours are the
      existing tokens only; teal marks On, the primary button and the
      current section. */
@@ -2963,7 +2969,7 @@
     </div>
 
     <div class="tab-pane" data-tab="settings" hidden>
-      <!-- Settings (v0.14.186): layout 1 from the design options page.
+      <!-- Settings (v0.14.187): layout 1 from the design options page.
            A sticky section list on the left and one card per section;
            under 800px the list wraps into chips above the cards. -->
       <!-- Loading / error state for the saved settings documents
@@ -3196,6 +3202,7 @@
     <div class="drawer-head">
       <div>
         <h2 id="dHost"></h2>
+        <div class="lmi-desc" id="dLmiDesc" hidden></div>
         <div class="sub" id="dSub"></div>
       </div>
       <div class="right" style="display:flex;gap:6px;">
@@ -3315,7 +3322,7 @@ const firebaseConfig = {
 // Release chore: also bump the version chip in docs.html (hard-coded
 // there) and the <title> literal at the top of this file, and add the
 // release's entry at the top of changelog.js.
-const APP_VERSION = "0.14.186";
+const APP_VERSION = "0.14.187";
 const ALLOWED_DOMAIN = "umbrellaautomation.com";
 const WORKER_URL = "https://watchtower-worker.umbrelladev.workers.dev";
 
@@ -3406,7 +3413,7 @@ const ICONS = {
   "wifi-off": '<path d="M12 20h.01"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/><path d="M5 12.859a10 10 0 0 1 5.17-2.69"/><path d="M19 12.859a10 10 0 0 0-2.007-1.523"/><path d="M2 8.82a15 15 0 0 1 4.177-2.643"/><path d="M22 8.82a15 15 0 0 0-11.288-3.764"/><path d="m2 2 20 20"/>',
   "cloud": '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9"/>',
   "cloud-off": '<path d="M10.94 5.274A7 7 0 0 1 15.71 10h1.79a4.5 4.5 0 0 1 4.222 6.057"/><path d="M18.796 18.81A4.5 4.5 0 0 1 17.5 19H9A7 7 0 0 1 5.79 5.78"/><path d="m2 2 20 20"/>',
-  // mail, message-square, lock: added v0.14.186 (Settings alert types
+  // mail, message-square, lock: added v0.14.187 (Settings alert types
   // table), same Lucide path data as the approved design options page.
   "mail": '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
   "message-square": '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
@@ -7198,7 +7205,7 @@ document.getElementById("resetBackupDiskAge").addEventListener("click", async ()
   }
 });
 
-// ============== Notifications: alert types table (v0.14.186) ==============
+// ============== Notifications: alert types table (v0.14.187) ==============
 // Table C from the Settings design options page: one row per alert
 // type, an Off / On pair per channel (Email, Google Chat). Each click
 // writes ONE boolean into /settings/notifications with merge, so the
@@ -13908,6 +13915,21 @@ function renderDrawer(pcId) {
   // useful info -- client, help desk link, agent version. Keeps the
   // header from wrapping awkwardly mid-pcId on narrower drawers and
   // gives each piece of metadata better visual separation.
+  // LogMeIn description under the hostname (v0.14.186). Shown only when
+  // LogMeIn is installed and has a description; the LogMeIn section
+  // further down still has the full detail.
+  {
+    const lmiDescEl = $("#dLmiDesc");
+    const lmiDescTxt = (a.report && a.report.logmein && a.report.logmein.installed
+      && typeof a.report.logmein.description === "string") ? a.report.logmein.description.trim() : "";
+    if (lmiDescTxt) {
+      lmiDescEl.innerHTML = `${lmiPillHtml(a)}<span class="lmi-desc-text" title="LogMeIn description: the name this endpoint goes by in LogMeIn Central."><span class="sr-only">LogMeIn description: </span>${esc(lmiDescTxt)}</span>`;
+      lmiDescEl.hidden = false;
+    } else {
+      lmiDescEl.innerHTML = "";
+      lmiDescEl.hidden = true;
+    }
+  }
   $("#dSub").innerHTML = `<code>${esc(a.id)}</code><br>${esc(a.client || "no client")}${helpDeskChip} &middot; agent ${esc(a.agentVersion || "?")}`;
 
   const r = a.report || {};

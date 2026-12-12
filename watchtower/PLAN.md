@@ -599,7 +599,7 @@ changelog.js), so index.html only carries the markup, CSS, the
   result). Disk space has no Endpoints equivalent (the filter knows C:
   only). Activity covers the newest `ACTIVITY_LIMIT` (200) events.
 
-## Settings layout and alert types table (v0.14.186, worker 0.5.0)
+## Settings layout and alert types table (v0.14.187, worker 0.5.0)
 
 - **Layout.** Option 1 from `anti-slop/settings-options.html` (the
   owner's pick `#l=1&t=C`): a sticky section list (Notifications, Alert
