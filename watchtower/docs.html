@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- Keep the version in the title in step with the version chip below. -->
-<title>Watchtower Operator's Guide v0.14.185</title>
+<title>Watchtower Operator's Guide v0.14.186</title>
 <meta name="description" content="Operator guide for Watchtower: install, customize, uninstall, troubleshoot.">
 <meta name="robots" content="noindex">
 <!-- See index.html for rationale -- same no-cache policy. -->
@@ -219,7 +219,7 @@
       </svg>
       <div>
         <div class="meta">Umbrella Automation</div>
-        <h1>Watchtower &middot; Docs <!-- Keep in step with APP_VERSION in index.html --><span class="version-chip">v0.14.185</span></h1>
+        <h1>Watchtower &middot; Docs <!-- Keep in step with APP_VERSION in index.html --><span class="version-chip">v0.14.186</span></h1>
       </div>
     </a>
     <a class="btn brand-link" href="index.html">&larr; Back to dashboard</a>
@@ -604,10 +604,15 @@ Remove-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" 
   <tr><td><code>hotfixes</code></td><td>Total count and the most recent 10 or so (ID and install date).</td></tr>
   <tr><td><code>windowsUpdates</code></td><td>Pending Windows Updates from the Windows Update Agent COM API (<code>IsInstalled=0 and IsHidden=0</code>). Total count, breakdown by MSRC severity (Critical, Important, Moderate, Low, Unspecified) and category, plus the first 30 update titles with KB number and size. Also includes <code>rebootRequired</code>, derived from the CBS Servicing, WindowsUpdate and PendingFileRenameOperations registry keys. True means an earlier round of updates installed but the endpoint hasn't restarted to finish them.</td></tr>
   <tr><td><code>usb</code></td><td>USB device history from the registry: friendly name, product, serial. (Last-used timestamps are a roadmap item.)</td></tr>
-  <tr><td><code>speed</code></td><td>Internet speed test (agent v0.14.47+): <code>downloadMbps</code>, <code>uploadMbps</code>, <code>latencyMs</code>, <code>tested_at</code>. From v0.14.51 it also captures <code>isp</code> and <code>ispRaw</code> (network operator name as Cloudflare sees it), <code>asn</code>, <code>cfColo</code> (the Cloudflare data center used) and <code>geo</code> (approximate public-IP location, not the endpoint's actual location) by calling speed.cloudflare.com/meta before the bandwidth tests. The test runs over HTTP against speed.cloudflare.com (no API key, no licensing concerns). It runs <b>once every 7 days per endpoint</b> in a background thread, so check-ins are never delayed. The result is cached in <code>%ProgramData%\Watchtower\speedtest.json</code> and sent on every check-in. About 15 MB per endpoint per week (10 MB down, 5 MB up). Shown in the Endpoints table as an optional "Speed" column and in the drawer's Status panel as Internet speed, ISP and Public IP geo rows.</td></tr>
+  <tr><td><code>speed</code></td><td>Internet speed test (agent v0.14.47+): <code>downloadMbps</code>, <code>uploadMbps</code>, <code>latencyMs</code>, <code>tested_at</code>. From v0.14.51 it also tried to capture <code>isp</code>, <code>ispRaw</code>, <code>asn</code>, <code>cfColo</code>, <code>geo</code> and map coordinates by calling speed.cloudflare.com/meta. Cloudflare now refuses that call, so new results carry no ISP or location. Older results still have them, and the dashboard uses them only until the endpoint's next check-in (see ISP and location below). The test runs over HTTP against speed.cloudflare.com (no API key, no licensing concerns). It runs <b>once every 7 days per endpoint</b> in a background thread, so check-ins are never delayed. The result is cached in <code>%ProgramData%\Watchtower\speedtest.json</code> and sent on every check-in. About 15 MB per endpoint per week (10 MB down, 5 MB up). Shown in the Endpoints table as an optional "Speed" column and in the drawer's Status panel as the Internet speed row.</td></tr>
   <tr><td><code>events</code></td><td>Agent 0.14.57+, sent with check-ins and on their own: power events from the Windows event log (start, shutdown and restart with the account, program and reason; unexpected shutdowns; blue screens with the stop code; sleep and wake), network connects and disconnects (the network name is left out), the LogMeIn service stopping, starting or changing start type, and the times the endpoint could not reach Watchtower. Shown in the drawer's <a href="#endpoint-activity">Activity tab</a>, kept 90 days.</td></tr>
   <tr><td><code>probeErrors</code></td><td>Probes that threw an error during collection. They are recorded but don't block the rest of the report.</td></tr>
 </table>
+
+<h3 id="captured-isp-location">ISP and location</h3>
+<p>The worker records the endpoint's internet provider and approximate location at every check-in. It reads them from Cloudflare's view of the connection, so no agent update is needed. They update with each daily check-in and are stored on the endpoint as <code>ipGeo</code>: provider name, AS number, city, region, country, map coordinates and the Cloudflare data center the check-in reached.</p>
+<p>They describe the endpoint's public IP, not where the machine sits. Cloudflare's location for an IP can be off by a city or more. An endpoint on a VPN or behind a proxy shows the VPN's or proxy's provider and location.</p>
+<p>The Stats tab's ISP locations map and the drawer's ISP and Public IP geo rows use these values. Endpoints that have not checked in since this change show the provider and location from their last speed test instead.</p>
 
 <h3 id="captured-example">Example check-in payload</h3>
 <p>A check-in from a Dell PowerEdge running Server 2019 with B&amp;R, OMSA, iDRAC iSM and LogMeIn (sample values). The real <code>software</code>, <code>hotfixes</code> and <code>usb</code> arrays are much longer; they are trimmed here.</p>

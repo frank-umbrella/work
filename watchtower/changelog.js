@@ -9,10 +9,14 @@
 // fixes). Patch-level no-op bumps don't need entries -- only stuff a
 // human reader would want to know about.
 export const CHANGELOG = [
-  { version: "0.14.185", date: "2026-12-12", changes: [
+  { version: "0.14.186", date: "2026-12-12", changes: [
     "The name an endpoint goes by in LogMeIn Central is often not its Windows name, so finding the right machine to connect to meant scrolling down to the LogMeIn section. The endpoint panel now shows the LogMeIn description right under the endpoint name, with the LMI pill beside it.",
     "The pill there shows the same thing as in the table: a pulse when the LogMeIn service is running, faded when it is stopped, striped when it is disabled. Endpoints without LogMeIn, or without a description, show nothing extra.",
   ]},
+  { version: "0.14.185", date: "2026-12-12", changes: [
+    "The ISP locations map on the Stats tab was losing its pins, and the ISP and Public IP geo rows were going blank. Agents looked those up through Cloudflare during the weekly speed test, and Cloudflare began refusing that lookup. The worker now records the provider and approximate location itself at every check-in, so they come back after each endpoint's next check-in, on every agent version, with no agent update.",
+    "They now refresh daily instead of weekly. As before, they describe the endpoint's public IP, not where the machine sits: an endpoint on a VPN shows the VPN's provider and city.",
+  ] },
   { version: "0.14.184", date: "2026-12-12", changes: [
     "Agent 0.14.57 is released. It is the agent that Turn LogMeIn on and the endpoint Activity tab have been waiting for, and it makes the tray's Check now start a check-in straight away. Endpoints with Auto-install updates on pick it up at their next check-in.",
     "Updates could leave an endpoint with its agent stopped. Two Windows Server 2012 R2 endpoints had been silent since June for this reason: while clearing the way for new files, the installer closed the agent and tray along with everything they had started, and the installer itself was one of those things. The installer now closes only the agent and the tray. An endpoint already stopped this way cannot fix itself; run a current installer on it by hand.",

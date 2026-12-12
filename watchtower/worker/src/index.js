@@ -2268,6 +2268,88 @@ function normalizeDellWarranty(tag, record) {
   };
 }
 
+// ISP name + approximate location of the caller's public IP, taken from
+// request.cf (Cloudflare fills it for the connecting IP on every request).
+// Replaces the agent's speed.cloudflare.com/meta lookup, which Cloudflare
+// now answers with 403 and {}. Stored on the agent doc as `ipGeo` at each
+// check-in, so it works for every agent version with no agent release.
+//
+// Pure: no I/O. Returns null when cf is missing or carries neither an
+// organisation name nor usable coordinates. Otherwise returns
+//   { isp, ispRaw, asn, city, region, country, geo, lat, lng, colo, at }
+// with keys that have no value left out (never null or '').
+//
+// The isp cleanup and the lat/lng rules mirror agent/probes/speed.py so
+// old (report.speed) and new (ipGeo) values read the same on the
+// dashboard:
+//   - strip a trailing "-<digits>" suffix ("COMCAST-7922" -> "COMCAST")
+//   - if the rest is all upper case, capitalize each whitespace word
+//     ("COMCAST" -> "Comcast", "VERIZON-WIRELESS" -> "Verizon-wireless")
+//   - lat/lng only when both parse, and not both 0 (the "0,0 off the
+//     African coast" marker); rounded to 4 decimals. This helper also
+//     rejects non-finite and out-of-range values.
+// This describes the public IP, not the machine: a VPN or proxy shows
+// the VPN's location and provider.
+function ipGeoFromCf(cf, nowIso) {
+  if (!cf || typeof cf !== 'object') return null;
+  const str = (v) => (typeof v === 'string' ? v.trim() : '');
+
+  const out = {};
+  const ispRaw = str(cf.asOrganization);
+  if (ispRaw) {
+    let isp = ispRaw.replace(/-\d+$/, '');
+    // Python str.isupper(): at least one cased character and no lower case.
+    if (isp === isp.toUpperCase() && isp !== isp.toLowerCase()) {
+      isp = isp.split(/\s+/).filter(Boolean)
+        .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+        .join(' ');
+    }
+    if (isp) out.isp = isp;
+    out.ispRaw = ispRaw;
+  }
+
+  let asn = null;
+  if (typeof cf.asn === 'number') asn = cf.asn;
+  else if (typeof cf.asn === 'string' && /^\d+$/.test(cf.asn.trim())) asn = Number(cf.asn.trim());
+  if (asn !== null && Number.isFinite(asn) && asn > 0) out.asn = Math.trunc(asn);
+
+  const city = str(cf.city);
+  const region = str(cf.region) || str(cf.regionCode);
+  const country = str(cf.country);
+  if (city) out.city = city;
+  if (region) out.region = region;
+  if (country) out.country = country;
+  const geoParts = [city, region, country].filter(Boolean);
+  if (geoParts.length) out.geo = geoParts.join(', ');
+
+  const num = (v) => {
+    if (typeof v === 'number') return v;
+    const s = str(v);
+    if (!/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(s)) return NaN;
+    return Number(s);
+  };
+  const lat = num(cf.latitude);
+  const lng = num(cf.longitude);
+  let hasCoords = false;
+  if (Number.isFinite(lat) && Number.isFinite(lng)
+      && (lat !== 0 || lng !== 0)
+      && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+    // Round the magnitude so negative values round the same way as
+    // positive ones (Math.round alone pulls -x.5 toward zero).
+    const r4 = (x) => Math.sign(x) * Math.round(Math.abs(x) * 1e4) / 1e4 || 0;
+    out.lat = r4(lat);
+    out.lng = r4(lng);
+    hasCoords = true;
+  }
+
+  const colo = str(cf.colo);
+  if (colo) out.colo = colo;
+
+  if (!out.ispRaw && !hasCoords) return null;
+  if (nowIso) out.at = nowIso;
+  return out;
+}
+
 // ═════════════════════════════════════════════════════════════════════
 // POST /checkin — the only meaningful endpoint
 // ═════════════════════════════════════════════════════════════════════
@@ -2346,6 +2428,11 @@ async function handleCheckin(request, env, ctx) {
   const ipChanged = previousExternalIp !== null && newExternalIp !== null && previousExternalIp !== newExternalIp;
   const firstSeen = existing === null;
   const nowIso = new Date().toISOString();
+  // ISP + approximate location of the public IP, from Cloudflare's view
+  // of this connection. null when request.cf is absent or empty (for
+  // example in local tests); the write below then omits ipGeo so the
+  // stored value survives.
+  const ipGeo = ipGeoFromCf(request.cf, nowIso);
 
   // ----- 3z. Reactivation: a check-in from a previously decommissioned host -----
   // Could happen for a few reasons:
@@ -2870,6 +2957,13 @@ async function handleCheckin(request, env, ctx) {
     ...(newExternalIp != null ? { externalIp: newExternalIp } : {}),
     ...(firstSeen ? { installedAt: nowIso } : {}),
     ...(ipChanged || firstSeen ? { externalIpChangedAt: nowIso } : {}),
+    // ISP name + approximate location of the public IP (see
+    // ipGeoFromCf). Comes from the connection, not the report, so a
+    // partial report still refreshes it. Omitted when Cloudflare gave
+    // us nothing, so the previous value is kept. The updateMask path is
+    // the top-level "ipGeo" key, so a new value replaces the whole map
+    // and no stale sub-field (old city, old coords) is left behind.
+    ...(ipGeo ? { ipGeo } : {}),
     // Internal IP / physicalHost / C-drive metrics: only overwrite
     // when the corresponding probe ran successfully. If the probe
     // didn't ship data on this check-in (partial-collection scenario
