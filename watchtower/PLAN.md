@@ -786,13 +786,44 @@ thing to surface.
 - **Storage caps (worker).** `capReportForStorage`: 200 files (attached,
   then oldest), 100 VMs, 64 disks and 50 checkpoints per VM, 50 WSB
   issues, strings 500 characters.
-- **Known bug found, not fixed here.** The OMSA, C: drive low, WSB
-  failure and backup-disk-aged throttles (`*FirstWarnAt`,
+- **Known bug found here, fixed in worker 0.6.1.** The OMSA, C: drive
+  low, WSB failure and backup-disk-aged throttles (`*FirstWarnAt`,
   `*LastNotifiedAt`), `wsbPrevTime`, `intakeFirstSeenAt`,
   `offlinePeriods` and `wsbPendingFailures` read `.stringValue`, but
-  those ISO values are stored as `timestampValue`. With the in-memory
-  Firestore the OMSA, disk-low and WSB-failure alerts fire on every
-  check-in. The new alerts use `fsTimeString`.
+  those ISO values are stored as `timestampValue`, so those alerts fired
+  on every check-in. See the next section.
+
+## Stored alert times read back correctly (worker 0.6.1)
+
+Why: the worker never saw its own "last sent" times, so a host with a
+standing problem re-sent the same chat message, email and activity entry
+on every check-in. The bug was there from the first throttle (0.14.119)
+and also stopped the intake email (0.14.132 onward).
+
+- **One reader.** Every stored time is read with `fsTimeString`
+  (timestampValue or stringValue, so documents written as strings by
+  older code or by the dashboard still work) and compared with
+  `sameInstant` (Firestore returns UTC, not the agent's `-05:00` form).
+  Applies to `omsa*`, `cDriveLow*`, `wsbLastNotifiedAt`, `backupDiskAge*`,
+  the previous `report.wsb.lastBackupTime`, `wsbPendingFailures[].attemptedAt`,
+  `intakeFirstSeenAt` and `offlinePeriods[].startedAt/endedAt`.
+- **Alert rules unchanged.** Same 7-day reminder, same first-warn
+  transitions, activity per new WSB attempt, weekly digest.
+- **Rollout, first check-in after deploy.** The old code rewrote each
+  last-sent time to "now" on every check-in while the problem lasted, so
+  a host alerting today reads "sent hours ago" and goes quiet until its
+  weekly reminder; first-warn times restart from the last check-in, so
+  "N days in warning" counts from about deploy day. A host that was
+  offline for weeks with the problem still there gets one reminder. The
+  old code nulled `intakeFirstSeenAt` on the second check-in, so existing
+  endpoints get no late intake email; new installs get it again on their
+  second check-in. `wsbPendingFailures` was emptied on every check-in, so
+  no backlog digest. `offlinePeriods` drops the one dateless row the old
+  code left and dedupes by start instant, so no period is listed twice.
+- **Tests.** `test/time-fields.test.mjs`: its fake Firestore returns
+  timestamps in UTC like the real API, and it loads the 0.6.0 code from
+  git (commit 9be34e5) to reproduce the repeats and to build the
+  documents a live endpoint has at deploy time.
 - **Not verified:** no real Hyper-V host or real WSB log was available.
   The PowerShell was checked by hand for PowerShell 4.0 and parsed with
   the PowerShell parser; everything else runs on fixtures.

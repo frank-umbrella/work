@@ -970,7 +970,13 @@ function agentSupportsLogmeinEnable(version) {
 
 // Read a time field written by firestoreSetDoc. ISO strings are stored as
 // timestampValue by jsToFsValue, so reading .stringValue alone returns
-// undefined; accept either.
+// undefined; accept either. Every read of a stored time goes through
+// here: before worker 0.6.1 most alert state (omsa / cDriveLow / wsb /
+// backupDiskAge first-warn and last-notified times, the previous WSB
+// attempt, intakeFirstSeenAt, offline periods, pending WSB failures)
+// read .stringValue only, so every throttle saw "never" and every
+// check-in re-sent. Compare two times with sameInstant, not ===:
+// Firestore hands timestamps back in UTC, not as written.
 function fsTimeString(field) {
   if (!field || typeof field !== 'object') return null;
   return field.timestampValue || field.stringValue || null;
@@ -2527,7 +2533,7 @@ async function handleCheckin(request, env, ctx) {
   // multiple times for one persistent condition. Preserve the timestamp
   // through "unknown" so a transient probe miss can't trip the re-fire.
   const omsaCurrent = report?.omsa;
-  const omsaPrevWarnAt = existing?.fields?.omsaFirstWarnAt?.stringValue || null;
+  const omsaPrevWarnAt = fsTimeString(existing?.fields?.omsaFirstWarnAt);
   const omsaInstalled = omsaCurrent?.installed === true;
   const omsaRollup = omsaCurrent?.healthRollup;
   const omsaIsNonOk = omsaInstalled && (omsaRollup === 'warn' || omsaRollup === 'bad');
@@ -2550,7 +2556,7 @@ async function handleCheckin(request, env, ctx) {
   // could forget about a chronic warning. Now: fire on transition AND
   // re-fire weekly while still bad as a reminder. Recovery (back to OK)
   // clears the timestamp so the next occurrence re-arms immediately.
-  const omsaPrevLastNotifiedAt = existing?.fields?.omsaLastNotifiedAt?.stringValue || null;
+  const omsaPrevLastNotifiedAt = fsTimeString(existing?.fields?.omsaLastNotifiedAt);
   const nowMs = Date.now();
   const omsaShouldNotify = omsaIsNonOk
     && shouldSendRecurringAlert(omsaPrevLastNotifiedAt, nowMs);
@@ -2601,7 +2607,7 @@ async function handleCheckin(request, env, ctx) {
   // threshold. Preserve the timestamp through no-measurement check-ins.
   const cDriveHasMeasurement = cDriveFreeGB !== null && cDriveFreePct !== null;
   const cDriveDefinitivelyOk = cDriveHasMeasurement && !cDriveIsLow;
-  const cDrivePrevWarnAt = existing?.fields?.cDriveLowFirstWarnAt?.stringValue || null;
+  const cDrivePrevWarnAt = fsTimeString(existing?.fields?.cDriveLowFirstWarnAt);
   let cDriveLowFirstWarnAt;
   if (cDriveIsLow && !cDrivePrevWarnAt) {
     cDriveLowFirstWarnAt = nowIso;          // OK -> low (fresh warning)
@@ -2618,7 +2624,7 @@ async function handleCheckin(request, env, ctx) {
 
   // 7-day recurring throttle for C: drive low. Fires on OK->low transition
   // AND weekly while still low. Same recovery semantics as OMSA.
-  const cDriveLowPrevLastNotifiedAt = existing?.fields?.cDriveLowLastNotifiedAt?.stringValue || null;
+  const cDriveLowPrevLastNotifiedAt = fsTimeString(existing?.fields?.cDriveLowLastNotifiedAt);
   const cDriveLowShouldNotify = cDriveIsLow
     && shouldSendRecurringAlert(cDriveLowPrevLastNotifiedAt, nowMs);
   let cDriveLowLastNotifiedAt;
@@ -2640,13 +2646,15 @@ async function handleCheckin(request, env, ctx) {
   const wsbInstalled = wsbCurrent?.installed === true;
   const wsbCurrentResult = wsbCurrent?.lastBackupResult;
   const wsbCurrentTime = wsbCurrent?.lastBackupTime;
-  const wsbPrevTime = wsbPrev?.lastBackupTime?.stringValue || null;
+  // The agent sends lastBackupTime with its UTC offset, so it is stored
+  // as a timestamp and comes back in UTC: compare instants, not strings.
+  const wsbPrevTime = fsTimeString(wsbPrev?.lastBackupTime);
   const wsbNewFailure = (
     wsbInstalled
     && wsbCurrentResult
     && wsbCurrentResult !== 'Success'
     && wsbCurrentTime
-    && wsbCurrentTime !== wsbPrevTime  // new attempt since last check-in (or never seen)
+    && !sameInstant(wsbCurrentTime, wsbPrevTime)  // new attempt since last check-in (or never seen)
   );
 
   // 7-day recurring throttle for WSB failure email/webhook. Previously
@@ -2661,7 +2669,7 @@ async function handleCheckin(request, env, ctx) {
     && wsbCurrentResult !== 'Success'
     && wsbCurrentTime;
   const wsbRecovered = wsbInstalled && wsbCurrentResult === 'Success';
-  const wsbPrevLastNotifiedAt = existing?.fields?.wsbLastNotifiedAt?.stringValue || null;
+  const wsbPrevLastNotifiedAt = fsTimeString(existing?.fields?.wsbLastNotifiedAt);
   const wsbShouldNotify = wsbCurrentlyFailing
     && shouldSendRecurringAlert(wsbPrevLastNotifiedAt, nowMs);
   let wsbLastNotifiedAt;
@@ -2690,17 +2698,21 @@ async function handleCheckin(request, env, ctx) {
     return arr.map(v => {
       const m = v.mapValue?.fields || {};
       const out = {};
-      if (m.attemptedAt?.stringValue) out.attemptedAt = m.attemptedAt.stringValue;
+      const attemptedAt = fsTimeString(m.attemptedAt);
+      if (attemptedAt)                out.attemptedAt = attemptedAt;
       if (m.result?.stringValue)      out.result      = m.result.stringValue;
       if (m.detail?.stringValue)      out.detail      = m.detail.stringValue;
       return out;
-    });
+    }).filter(p => p.attemptedAt);
+    // Every real entry has an attempt time. One without it can only be a
+    // leftover from the pre-0.6.1 read bug; it is dropped above rather
+    // than listed as a dateless failure in the next digest.
   })();
   let wsbPendingFailures = wsbPendingPrev.slice();
   // Append the new failure (if any) -- dedup by attemptedAt so a
   // re-checkin of the same attempt doesn't double-count.
   if (wsbNewFailure) {
-    const alreadyIn = wsbPendingFailures.some(p => p.attemptedAt === wsbCurrentTime);
+    const alreadyIn = wsbPendingFailures.some(p => sameInstant(p.attemptedAt, wsbCurrentTime));
     if (!alreadyIn) {
       wsbPendingFailures.push({
         attemptedAt: wsbCurrentTime,
@@ -2783,7 +2795,7 @@ async function handleCheckin(request, env, ctx) {
   // "WSB no longer relevant on this host" also clears the gate -- if
   // WSB is uninstalled or reports installed=false, no point tracking.
   const wsbNoLongerInstalled = !wsbInstalled;
-  const backupDiskAgePrevWarnAt = existing?.fields?.backupDiskAgeFirstWarnAt?.stringValue || null;
+  const backupDiskAgePrevWarnAt = fsTimeString(existing?.fields?.backupDiskAgeFirstWarnAt);
   let backupDiskAgeFirstWarnAt;
   if (backupDiskAged && !backupDiskAgePrevWarnAt) {
     backupDiskAgeFirstWarnAt = nowIso;            // OK -> aged (fresh warning)
@@ -2801,7 +2813,7 @@ async function handleCheckin(request, env, ctx) {
   // 7-day recurring throttle for backup-disk-aged. Fires on transition
   // AND weekly reminder while still aged. Recovery (disk swapped or
   // threshold bumped past current age) clears the gate.
-  const backupDiskAgePrevLastNotifiedAt = existing?.fields?.backupDiskAgeLastNotifiedAt?.stringValue || null;
+  const backupDiskAgePrevLastNotifiedAt = fsTimeString(existing?.fields?.backupDiskAgeLastNotifiedAt);
   const backupDiskAgeShouldNotify = backupDiskAged
     && shouldSendRecurringAlert(backupDiskAgePrevLastNotifiedAt, nowMs);
   let backupDiskAgeLastNotifiedAt;
@@ -2970,19 +2982,32 @@ async function handleCheckin(request, env, ctx) {
     return arr.map((v) => {
       const m = v.mapValue?.fields || {};
       const out = {};
-      if (m.startedAt?.stringValue)    out.startedAt    = m.startedAt.stringValue;
-      if (m.endedAt?.stringValue)      out.endedAt      = m.endedAt.stringValue;
+      const startedAt = fsTimeString(m.startedAt);
+      const endedAt = fsTimeString(m.endedAt);
+      if (startedAt)                   out.startedAt    = startedAt;
+      if (endedAt)                     out.endedAt      = endedAt;
       if (m.reason?.stringValue)       out.reason       = m.reason.stringValue;
       if (m.durationSec?.integerValue !== undefined) out.durationSec = parseInt(m.durationSec.integerValue, 10);
       if (m.durationSec?.doubleValue !== undefined)  out.durationSec = m.durationSec.doubleValue;
       if (m.attempts?.integerValue !== undefined)    out.attempts    = parseInt(m.attempts.integerValue, 10);
       return out;
-    });
+    }).filter((p) => p.startedAt);
+    // A stored period with no start can only be a leftover from the
+    // pre-0.6.1 read bug (all such entries collapsed into one dateless
+    // row); the chart cannot place it, so it is dropped above.
   })();
-  const periodKey = (p) => `${p.startedAt}|${p.endedAt || ''}`;
+  // Dedupe by the start instant. Stored starts come back from Firestore
+  // in its own UTC form, so key on the parsed time, not the raw string;
+  // otherwise one period would be listed twice. The agent's copy wins.
+  const periodKey = (p) => {
+    const t = Date.parse(p?.startedAt);
+    return Number.isFinite(t) ? `t${t}` : `s${p?.startedAt}`;
+  };
   const mergedMap = new Map();
   for (const p of previousPeriods) mergedMap.set(periodKey(p), p);
-  for (const p of reportedPeriods) mergedMap.set(periodKey(p), p);
+  for (const p of reportedPeriods) {
+    if (p && typeof p === 'object' && p.startedAt) mergedMap.set(periodKey(p), p);
+  }
   // Prune anything ended >30 days ago. Keep periods with no endedAt
   // (shouldn't happen on a successful check-in but defensive).
   const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
@@ -2990,7 +3015,14 @@ async function handleCheckin(request, env, ctx) {
     if (!p.endedAt) return true;
     const t = Date.parse(p.endedAt);
     return isNaN(t) ? true : t >= cutoff;
-  }).sort((a, b) => (a.startedAt || '').localeCompare(b.startedAt || ''));
+  }).sort((a, b) => {
+    // By instant: stored (UTC from Firestore) and reported starts may be
+    // written differently, so a plain string sort could misorder them.
+    const ta = Date.parse(a.startedAt);
+    const tb = Date.parse(b.startedAt);
+    if (Number.isFinite(ta) && Number.isFinite(tb)) return ta - tb;
+    return String(a.startedAt || '').localeCompare(String(b.startedAt || ''));
+  });
 
   // Intake-email tracking values are referenced inside statusUpdate below
   // (intakeFirstSeenAt + intakeEmailSent), so the calculations MUST be
@@ -3011,7 +3043,7 @@ async function handleCheckin(request, env, ctx) {
   // and we STILL haven't sent (host kept going offline, e.g.) just
   // send on the next check-in regardless -- better late than never.
   const intakeAlreadySent = existing?.fields?.intakeEmailSent?.booleanValue === true;
-  const intakeFirstSeenAtPrev = existing?.fields?.intakeFirstSeenAt?.stringValue || null;
+  const intakeFirstSeenAtPrev = fsTimeString(existing?.fields?.intakeFirstSeenAt);
   const intakeStaleMs = intakeFirstSeenAtPrev
     ? (nowMs - Date.parse(intakeFirstSeenAtPrev))
     : 0;

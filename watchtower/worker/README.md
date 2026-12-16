@@ -59,11 +59,31 @@ alert switches, retention), the ISP and location lookup, and the chat
 switch per alert type (defaults, each type gated by its own switch), and
 the Hyper-V checkpoint-file and WSB "completed with warnings" alerts
 (fire, no repeat on the next check-in, re-fire on a new file, weekly
-reminder, cleared entry, switches, mute and snooze, one alert per job). Nothing in them calls the network; Firestore
+reminder, cleared entry, switches, mute and snooze, one alert per job), and
+the stored alert times (OMSA, C: drive, WSB failure, backup disk age,
+intake, offline periods: one message per condition, weekly reminder,
+old string-valued documents, and what a live endpoint does on its first
+check-in after an upgrade). Nothing in them calls the network; Firestore
 is an in-memory fake.
 
 ## Changes
 
+- **0.6.1**: fixes repeat alerts. The worker saves times as Firestore
+  timestamps but read most of them back as plain text, so it never saw
+  its own "last sent" time. Every check-in from a host with a Dell
+  hardware warning, a low C: drive, a failing Windows Server Backup or an
+  old backup disk sent the chat message and email again and added another
+  activity entry, instead of once and then a weekly reminder. All stored
+  times now go through one reader (`fsTimeString`) that accepts both
+  forms, and two times are compared as instants (`sameInstant`), since
+  Firestore returns them in UTC. Also fixed by the same bug: the intake
+  email on a new endpoint's second check-in had not been sent since
+  0.14.132 and will start again for new installs; offline periods now
+  keep their dates (a dateless leftover row is dropped); WSB failures
+  that wait for the weekly digest are now listed in it. On deploy nothing
+  floods: the old code rewrote these times on every check-in, so a host
+  alerting today reads "sent a few hours ago" and stays quiet until its
+  weekly reminder is due. Tests: `test/time-fields.test.mjs`.
 - **0.6.0**: two new alerts for Hyper-V hosts (agent 0.14.58).
   "Hyper-V checkpoint files found" fires when a host has .avhdx files
   that are a day old or more and look stuck (orphaned, left by a backup,
