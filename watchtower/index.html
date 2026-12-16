@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- The version in this title is also set from APP_VERSION at boot; bump both. -->
-<title>Watchtower v0.14.191 &middot; Umbrella Automation</title>
+<title>Watchtower v0.14.192 &middot; Umbrella Automation</title>
 <meta name="description" content="Internal monitoring dashboard for Umbrella Automation client endpoints.">
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -2088,6 +2088,32 @@
   .activity-icon.t-hyperv_avhdx_found { background: #a16207; }
   .activity-icon.t-hyperv_avhdx_cleared { background: #16a34a; }
   .activity-icon.t-wsb_warnings { background: #a16207; }
+  /* Dell hardware (v0.14.192): the glyph says which part category, the
+     badge color the row's severity, using the colors the drawer's event
+     rows already use (critical red, warning amber, back to normal green,
+     notice grey). */
+  .activity-icon.hw-sev-critical { background: #d04646; }
+  .activity-icon.hw-sev-warning { background: #b45309; }
+  .activity-icon.hw-sev-ok { background: #16a34a; }
+  .activity-icon.hw-sev-info { background: #6b7280; }
+  .hw-src { margin-left: 4px; font-size: 11px; vertical-align: 1px; cursor: help; }
+  .hw-src:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .hw-msg { overflow-wrap: anywhere; }
+
+  /* ---- Drawer: Dell hardware section (v0.14.192) ----
+     A row of category badges reads as a checklist (scan for the one
+     that is not green); the parts that need attention follow in a
+     normal drawer table; healthy parts stay folded. */
+  .hw-cats { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; padding: 0; list-style: none; }
+  .hw-cats li { display: flex; min-width: 0; }
+  .hw-cats .badge { white-space: normal; }
+  .hw-cats .badge .ico { flex: 0 0 auto; }
+  .hw-okgrp { padding: 8px 0; border-top: 1px solid var(--line); font-size: 13px; min-width: 0; }
+  .hw-okgrp:first-of-type { border-top: 0; }
+  .hw-okgrp-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-weight: 600; }
+  .hw-oklist { margin: 4px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 4px 14px; }
+  .hw-oklist li { overflow-wrap: anywhere; min-width: 0; }
+  #omsaSection, #hwSection { scroll-margin-top: 110px; }
 
   /* ---- Drawer: Hyper-V section (v0.14.191) ----
      .hv-run is the one loud element: a VM running from a checkpoint
@@ -3110,6 +3136,21 @@
               <option value="hyperv_avhdx_found">Checkpoint files found</option>
               <option value="hyperv_avhdx_cleared">Checkpoint files cleared</option>
               <option value="wsb_warnings">Backup finished with warnings</option>
+              <!-- Dell hardware (v0.14.192): the group option matches every
+                   hw_* type; the rest narrow to one part category. -->
+              <optgroup label="Dell hardware">
+                <option value="hw:*">All Dell hardware</option>
+                <option value="hw_memory">Memory</option>
+                <option value="hw_power">Power supplies</option>
+                <option value="hw_fan">Fans</option>
+                <option value="hw_temperature">Temperature</option>
+                <option value="hw_voltage">Voltage</option>
+                <option value="hw_processor">Processors</option>
+                <option value="hw_battery">Batteries</option>
+                <option value="hw_intrusion">Chassis intrusion</option>
+                <option value="hw_storage">Storage</option>
+                <option value="hw_other">Other hardware log entries</option>
+              </optgroup>
             </select>
             <span class="spacer"></span>
             <span class="count" id="activityCount"></span>
@@ -3196,6 +3237,14 @@
                 <p class="set-legend" id="ntLegend"><i data-icon="bell-off" data-size="14"></i>Off, <i data-icon="bell" data-size="14"></i>On. Each change saves at once. <i data-icon="lock" data-size="14"></i>Not available for that alert.</p>
                 <div class="nt-wrap" id="ntHost"></div>
                 <p class="set-note">An endpoint's own Config switches can still turn email or chat off for that endpoint.</p>
+              </div>
+              <!-- Dell hardware alerts (v0.14.192): one row per part category,
+                   saved to settings/notifications.hardwareAlerts.<type>.<channel>. -->
+              <div class="set-blk">
+                <h3 class="set-blk-h" id="hwNtH">Dell hardware alerts</h3>
+                <p class="set-help">Memory, power supply, fan and other part problems that OpenManage or the iDRAC reports on a Dell server. Everything here is off until you turn it on. A message goes out once when a part gets worse, again every week while it stays unhealthy, and once when it is back to normal. Needs agent <span id="hwNtAgent"></span> or newer on the server.</p>
+                <div class="nt-wrap" id="hwNtHost"></div>
+                <p class="set-note">Disks and RAID arrays are not here: they use the Dell storage warning (OMSA) row above. Activity lists every hardware entry whatever is switched on.</p>
               </div>
             </div>
           </section>
@@ -3509,7 +3558,7 @@ const firebaseConfig = {
 // Release chore: also bump the version chip in docs.html (hard-coded
 // there) and the <title> literal at the top of this file, and add the
 // release's entry at the top of changelog.js.
-const APP_VERSION = "0.14.191";
+const APP_VERSION = "0.14.192";
 const ALLOWED_DOMAIN = "umbrellaautomation.com";
 const WORKER_URL = "https://watchtower-worker.umbrelladev.workers.dev";
 
@@ -3613,6 +3662,20 @@ const ICONS = {
   // disk layers, and copying a file path), Lucide main path data.
   "layers": '<path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/>',
   "copy": '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  // Dell hardware categories, added v0.14.192, Lucide main path data:
+  // memory-stick (memory), plug (power supply), fan, thermometer
+  // (temperature), zap (voltage), cpu (processor), battery (CMOS and
+  // RAID batteries), door-open (chassis intrusion), circuit-board
+  // (other hardware log entries). Storage reuses hard-drive.
+  "memory-stick": '<path d="M6 19v-3"/><path d="M10 19v-3"/><path d="M14 19v-3"/><path d="M18 19v-3"/><path d="M8 11V9"/><path d="M16 11V9"/><path d="M12 11V9"/><path d="M2 15h20"/><path d="M2 7a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v1.1a2 2 0 0 0 0 3.837V17a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5.1a2 2 0 0 0 0-3.837Z"/>',
+  "plug": '<path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
+  "fan": '<path d="M10.827 16.379a6.082 6.082 0 0 1-8.618-7.002l5.412 1.45a6.082 6.082 0 0 1 7.002-8.618l-1.45 5.412a6.082 6.082 0 0 1 8.618 7.002l-5.412-1.45a6.082 6.082 0 0 1-7.002 8.618l1.45-5.412Z"/><path d="M12 12v.01"/>',
+  "thermometer": '<path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/>',
+  "zap": '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
+  "cpu": '<rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/>',
+  "battery": '<rect width="16" height="10" x="2" y="7" rx="2" ry="2"/><line x1="22" x2="22" y1="11" y2="13"/>',
+  "door-open": '<path d="M13 4h3a2 2 0 0 1 2 2v14"/><path d="M2 20h3"/><path d="M13 20h9"/><path d="M10 12v.01"/><path d="M13 4.562v16.157a1 1 0 0 1-1.242.97L5 20V5.562a2 2 0 0 1 1.515-1.94l4-1A2 2 0 0 1 13 4.561Z"/>',
+  "circuit-board": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M11 9h4a2 2 0 0 0 2-2V3"/><circle cx="9" cy="9" r="2"/><path d="M7 21v-4a2 2 0 0 1 2-2h4"/><circle cx="15" cy="15" r="2"/>',
 };
 // Sizes: 14 in badges, pills and dense cells; 16 in buttons and menus;
 // 18-20 for section headers and panels. Decorative by default
@@ -4710,6 +4773,20 @@ function computeEndpointHealth(agent) {
     issues.push({ kind: 'info', icon: STATUS_ICON.info, label: 'OMSA sees no disks', detail: 'OMSA is installed but reports no controllers, RAID arrays or disks. Disk health for this endpoint has to come from somewhere other than OMSA.' });
   }
 
+  // Dell hardware (v0.14.192): memory, power supplies, fans and the other
+  // parts OMSA reports. Critical parts make the endpoint critical, warning
+  // parts a warning. Storage stays with the OMSA storage issue above, and
+  // the same monitorOmsa switch mutes both.
+  const hwm = hwAlertModel(agent);
+  if (hwm) {
+    for (const sev of ['critical', 'warning']) {
+      const label = hwProblemText(hwm, sev);
+      if (!label) continue;
+      const parts = hwm.failing.filter(c => c.status === sev);
+      issues.push({ kind: sev === 'critical' ? 'bad' : 'warn', icon: sev === 'critical' ? STATUS_ICON.bad : STATUS_ICON.warn, label, detail: `${parts.length ? `${hwPartsText(parts, 4)}. ` : ''}Open the Dell hardware section in the drawer for each part. Watchtower only reports this; it never changes anything on the server.` });
+    }
+  }
+
   const wuRow = agent.report && agent.report.windowsUpdates;
   if (wuRow) {
     const crit = (wuRow.severityBreakdown && wuRow.severityBreakdown.Critical) || 0;
@@ -5344,6 +5421,124 @@ function hvUptimeCompare(m, row, guest) {
   return out;
 }
 
+// ============== Dell hardware health (v0.14.192) ==============
+// report.omsa.hardware comes from Dell servers with OpenManage on agent
+// HW_MIN_AGENT and newer: one status per part category (memory, power
+// supplies, fans, ...) and the parts omreport lists, the ones that are
+// not OK first. Watchtower only reads this: the agent runs omreport,
+// never omconfig, and nothing here changes or clears anything on the
+// server. Storage keeps its own display (Dell OMSA storage) and its own
+// alert, so the "Dell hardware problem" checks leave it out and a
+// failing disk is never counted twice.
+const HW_MIN_AGENT = "0.14.59";
+const HW_CATS = ["memory", "power", "fan", "temperature", "voltage", "processor", "battery", "intrusion", "storage"];
+// Plural words: category badges, filters, Stats and Settings.
+const HW_CAT_WORDS = { memory: "Memory", power: "Power supplies", fan: "Fans", temperature: "Temperature", voltage: "Voltage", processor: "Processors", battery: "Batteries", intrusion: "Chassis intrusion", storage: "Storage", other: "Other hardware log entries" };
+// Singular words for one activity row: "Power supply critical".
+const HW_ROW_WORDS = { memory: "Memory", power: "Power supply", fan: "Fan", temperature: "Temperature", voltage: "Voltage", processor: "Processor", battery: "Battery", intrusion: "Chassis intrusion", storage: "Storage", other: "Hardware log" };
+const HW_CAT_ICONS = { memory: "memory-stick", power: "plug", fan: "fan", temperature: "thermometer", voltage: "zap", processor: "cpu", battery: "battery", intrusion: "door-open", storage: "hard-drive", other: "circuit-board" };
+const HW_STATUS_WORDS = { ok: "OK", warning: "Warning", critical: "Critical", unknown: "Unknown" };
+const HW_STATUS_BADGE = { ok: "ok", warning: "warn", critical: "bad", unknown: "muted" };
+const HW_STATUS_RANK = { critical: 3, warning: 2, unknown: 1, ok: 0 };
+const HW_SEV_WORDS = { critical: "critical", warning: "warning", ok: "back to normal", info: "notice" };
+function _hwStatus(s) { return HW_STATUS_WORDS[s] ? s : "unknown"; }
+function hwOf(a) {
+  const h = a && a.report && a.report.omsa && a.report.omsa.hardware;
+  return (h && typeof h === "object" && !Array.isArray(h)) ? h : null;
+}
+// OMSA is installed but the agent sent no hardware section: an agent
+// older than HW_MIN_AGENT, or a probe that sent nothing.
+function hwMissing(a) {
+  const o = a && a.report && a.report.omsa;
+  return !!(o && o.installed && !hwOf(a));
+}
+// Worked out once per report (the report object is replaced on every
+// check-in, so the cache never goes stale).
+const _hwCache = new WeakMap();
+function hwModel(a) {
+  const h = hwOf(a);
+  if (!h) return null;
+  const hit = _hwCache.get(h);
+  if (hit) return hit;
+  const comps = (Array.isArray(h.components) ? h.components : []).filter(c => c && typeof c === "object").map((c, i) => ({
+    i, category: HW_CATS.includes(c.category) ? c.category : "other", name: String(c.name || "").trim(),
+    status: _hwStatus(c.status), state: c.state == null ? null : String(c.state), detail: c.detail == null ? null : String(c.detail),
+  }));
+  const catsRaw = (h.categories && typeof h.categories === "object") ? h.categories : {};
+  const cats = HW_CATS.filter(k => k in catsRaw || comps.some(c => c.category === k)).map(k => {
+    const mine = comps.filter(c => c.category === k);
+    let st = k in catsRaw ? _hwStatus(catsRaw[k])
+      : (mine.some(c => c.status === "ok") ? "ok" : "unknown");
+    // A part worse than its category's rollup wins.
+    for (const c of mine) if (c.status !== "unknown" && HW_STATUS_RANK[c.status] > HW_STATUS_RANK[st]) st = c.status;
+    return { cat: k, status: st, count: mine.length };
+  });
+  const rankDesc = (x, y) => (HW_STATUS_RANK[y.status] - HW_STATUS_RANK[x.status]) || (x.i - y.i);
+  const notOk = comps.filter(c => c.status !== "ok").sort(rankDesc);
+  const failing = notOk.filter(c => c.category !== "storage" && (c.status === "warning" || c.status === "critical"));
+  const crit = cats.filter(x => x.cat !== "storage" && x.status === "critical");
+  const warn = cats.filter(x => x.cat !== "storage" && x.status === "warning");
+  const m = {
+    h, comps, cats, notOk, failing, crit, warn,
+    worst: crit.length ? "critical" : warn.length ? "warning" : "ok",
+    overall: _hwStatus(h.overall),
+    collectedMs: toMs(h.collectedAt),
+  };
+  _hwCache.set(h, m);
+  return m;
+}
+// "Dell hardware problem": any category other than storage at warning
+// or critical. Ignores the monitoring switch, like the OMSA storage
+// filter, so a muted server can still be found.
+function hwProblem(a) {
+  const m = hwModel(a);
+  return !!(m && (m.crit.length || m.warn.length));
+}
+// The model for alert counting: null when OMSA monitoring is off for the
+// endpoint (monitorOmsa === false), the same switch that mutes storage.
+function hwAlertModel(a) {
+  return (a && a.monitorOmsa === false) ? null : hwModel(a);
+}
+// "DIMM_B3 (Non-critical), PS 2 (Lost)" for reasons, tips and exports.
+function hwPartsText(list, max) {
+  const n = max || 3;
+  const one = (c) => `${c.name || HW_ROW_WORDS[c.category] || "Part"}${c.state && !/^ok$/i.test(c.state) ? ` (${c.state})` : ` (${HW_STATUS_WORDS[c.status]})`}`;
+  const shown = list.slice(0, n).map(one).join(", ");
+  return list.length > n ? `${shown} and ${list.length - n} more` : shown;
+}
+// Short problem line: "Power supplies critical" or "Dell hardware
+// critical: Power supplies, Memory".
+function hwProblemText(m, sev) {
+  const list = sev === "critical" ? m.crit : m.warn;
+  if (!list.length) return "";
+  const word = sev === "critical" ? "critical" : "warning";
+  return list.length === 1 ? `${HW_CAT_WORDS[list[0].cat]} ${word}` : `Dell hardware ${word}: ${list.map(x => HW_CAT_WORDS[x.cat]).join(", ")}`;
+}
+// Activity: hw_<category> -> category, details -> severity word.
+function hwActivityCat(e) {
+  const m = /^hw_([a-z]+)$/.exec((e && e.type) || "");
+  if (!m) return null;
+  return HW_ROW_WORDS[m[1]] ? m[1] : "other";
+}
+function hwSevOf(d) {
+  const x = d || {};
+  if (x.cleared === true) return "ok";
+  return (x.severity === "critical" || x.severity === "warning") ? x.severity : "info";
+}
+function hwTitle(cat, sev) {
+  return `${HW_ROW_WORDS[cat] || "Hardware log"} ${HW_SEV_WORDS[sev] || "notice"}`;
+}
+function hwSourceWord(s) {
+  return s === "idrac" ? "iDRAC" : s === "omsa" ? "OMSA" : "";
+}
+function hwSourceBadge(d) {
+  const w = hwSourceWord(d && d.source);
+  if (!w) return "";
+  const tip = (d.source === "idrac" ? "From the iDRAC Service Module's entries in the Windows System log" : "From Dell OpenManage Server Administrator")
+    + (d.eventId != null && d.eventId !== "" ? `, event ID ${d.eventId}.` : ".");
+  return ` <span class="badge muted hw-src" tabindex="0" data-tip="${esc(tip)}">${esc(w)}</span>`;
+}
+
 // ============== sign-in / out ==============
 $("#signinBtn").addEventListener("click", async () => {
   $("#signinErr").hidden = true;
@@ -5525,10 +5720,11 @@ function computeEndpointsWorstState() {
     const diskWarn = !diskMuted && ((pct != null && pct < 10) || (gb != null && gb < 10));
     const hvm = hvAlertModel(a);  // Hyper-V (v0.14.191), same rule as the alert chip
     const hvg = hvGuestAlert(a);
-    if (st.kind === 'bad' || (bh && bh.kind === 'bad') || (oh && oh.kind === 'bad') || ah === 'bad' || diskCrit || (hvm && hvm.runningCritical.length) || (hvg && hvg.crit)) {
+    const hwm = hwAlertModel(a);  // Dell hardware (v0.14.192), same rule as the alert chip
+    if (st.kind === 'bad' || (bh && bh.kind === 'bad') || (oh && oh.kind === 'bad') || ah === 'bad' || diskCrit || (hvm && hvm.runningCritical.length) || (hvg && hvg.crit) || (hwm && hwm.crit.length)) {
       return 'crit';                                   // short-circuit
     }
-    if (st.kind === 'warn' || (bh && bh.kind === 'warn') || (oh && oh.kind === 'warn') || ah === 'warn' || bda === 'warn' || diskWarn || (hvm && hvm.flaggedCount) || (hvg && hvg.warn)) {
+    if (st.kind === 'warn' || (bh && bh.kind === 'warn') || (oh && oh.kind === 'warn') || ah === 'warn' || bda === 'warn' || diskWarn || (hvm && hvm.flaggedCount) || (hvg && hvg.warn) || (hwm && hwm.warn.length)) {
       worst = 'warn';
     }
   }
@@ -6789,7 +6985,8 @@ const FILTER_GROUPS = [
     values: [["crit", "Critical alert"], ["warn", "Warning"], ["bk", "Backup problem"], ["snz", "Alerts snoozed"],
              ["omsa", "Storage warning (OMSA)"], ["blind", "OMSA sees no disks"], ["wu", "Critical Windows updates"],
              ["reboot", "Reboot pending"], ["disk", "C: drive low"], ["lmi", "LogMeIn down"],
-             ["hvrun", "Running from a checkpoint file"], ["avhdx", "Checkpoint files found"], ["wsbwarn", "Backup had warnings"]],
+             ["hvrun", "Running from a checkpoint file"], ["avhdx", "Checkpoint files found"], ["wsbwarn", "Backup had warnings"],
+             ["hw", "Dell hardware problem"]],
     of: a => {
       const out = [];
       if (a.decommissioned !== true) {
@@ -6814,6 +7011,9 @@ const FILTER_GROUPS = [
       if (hvRunningFromCheckpoint(a)) out.push("hvrun");
       if (hvCheckpointFilesFound(a)) out.push("avhdx");
       if (wsbHadWarnings(a)) out.push("wsbwarn");
+      // Dell hardware (v0.14.192): any part category other than storage
+      // at warning or critical (storage has its own entry above).
+      if (hwProblem(a)) out.push("hw");
       return out;
     } },
   { key: "cl", label: "Client", open: true, dynamic: true, findOver: 8,
@@ -7706,7 +7906,9 @@ const NOTIF_TYPES = [
     email: { key: "intake", dflt: true }, chat: { key: "webhookIntake", dflt: true } },
   { id: "ipChange", name: "External IP change", desc: "An endpoint's public IP differs from its last check-in.",
     email: { key: "ipChange", dflt: true }, chat: { key: "webhookIpChange", dflt: true } },
-  { id: "omsa", name: "Dell hardware warning (OMSA)", desc: "Disk, controller or array warning. Repeats weekly while it lasts.",
+  // Named "storage" since v0.14.192 so it is not mistaken for the Dell
+  // hardware alerts table below it; the keys are unchanged.
+  { id: "omsa", name: "Dell storage warning (OMSA)", desc: "Disk, controller or array warning. Repeats weekly while it lasts.",
     email: { key: "omsaWarning", dflt: true }, chat: { key: "webhookOmsaWarning", dflt: true } },
   { id: "diskLow", name: "C: drive low", desc: "Free space on C: is under the limit. Repeats weekly.",
     email: { key: "diskLow", dflt: true }, chat: { key: "webhookDiskLow", dflt: true } },
@@ -7729,6 +7931,26 @@ const NOTIF_TYPES = [
     email: { key: "uninstall", dflt: true },
     chat: null, chatNa: { cap: "Email only", tip: "No chat message is sent for uninstalls." } },
 ];
+// Dell hardware alerts (v0.14.192): the same Off / On pairs, one row per
+// part category, stored as settings/notifications.hardwareAlerts.<type>
+// .{webhook, email}. The worker reads only an explicit true, so a
+// missing value is Off. Storage has no row: it keeps the Dell storage
+// warning (OMSA) switches above, so a failing disk is never sent twice.
+const HW_NOTIF_TYPES = [
+  ["memory", "Memory", "A memory module (DIMM) failing, including pre-failure warnings."],
+  ["power", "Power supplies", "A power supply failing or losing input, and lost power supply redundancy."],
+  ["fan", "Fans", "A fan failing or running outside its limits, and lost fan redundancy."],
+  ["temperature", "Temperature", "A temperature probe over or under its limits."],
+  ["voltage", "Voltage", "A voltage probe outside its limits."],
+  ["processor", "Processors", "A processor warning or failure."],
+  ["battery", "Batteries", "The system board (CMOS) battery or a RAID controller battery."],
+  ["intrusion", "Chassis intrusion", "The server's cover was opened."],
+  ["other", "Other hardware log entries", "OMSA or iDRAC hardware log entries that fit none of the rows above."],
+].map(([k, name, desc]) => ({
+  id: `hw-${k}`, name, desc,
+  email: { key: `hardwareAlerts.${k}.email`, path: ["hardwareAlerts", k, "email"], dflt: false },
+  chat: { key: `hardwareAlerts.${k}.webhook`, path: ["hardwareAlerts", k, "webhook"], dflt: false },
+}));
 const NT_CH = { email: "Email", chat: "Google Chat" };
 const NT_NOUN = { email: "emails", chat: "chat messages" };
 // Keys with a write in flight -> the value being written.
@@ -7737,8 +7959,19 @@ state.notifPrefs = null;
 
 function _ntValue(spec) {
   if (_ntBusy.has(spec.key)) return _ntBusy.get(spec.key);
-  const v = state.notifPrefs ? state.notifPrefs[spec.key] : undefined;
+  let v;
+  if (spec.path) {
+    v = state.notifPrefs;
+    for (const p of spec.path) v = (v && typeof v === "object") ? v[p] : undefined;
+  } else {
+    v = state.notifPrefs ? state.notifPrefs[spec.key] : undefined;
+  }
   return typeof v === "boolean" ? v : spec.dflt;
+}
+// { a: { b: { c: value } } } for a nested key, so a merge write sets one
+// switch and leaves the rest of the map alone.
+function _ntNested(path, value) {
+  return path.slice().reverse().reduce((acc, p) => ({ [p]: acc }), value);
 }
 function _ntInfo(text, label) {
   return `<span class="set-info" tabindex="0" role="img" aria-label="${esc(label)}: ${esc(text)}" data-tip="${esc(text)}">${icon("info", { size: 15 })}</span>`;
@@ -7774,24 +8007,21 @@ function _ntCell(t, ch) {
   }
   return `<td class="nt-c">${label}${inner}</td>`;
 }
-function renderNotifTable() {
-  const host = document.getElementById("ntHost");
-  if (!host) return;
+function _ntTableHtml(types, headId, firstCol, caption) {
   const vs = srcViewState(["notifPrefs", "settingsWebhook"]);
-  let html;
-  if (vs.kind === "loading") html = `<div class="nt-state" role="status">Loading notification choices</div>`;
-  else if (vs.kind === "error") html = `<div class="nt-state">Notification choices did not load. Use Try again at the top of Settings.</div>`;
-  else {
-    html = `<table class="nt" aria-labelledby="ntH">`
-      + `<caption class="sr-only">Email and Google Chat switches for each alert type. Each change saves at once.</caption>`
-      + `<colgroup><col><col class="nt-c-ch"><col class="nt-c-ch"></colgroup>`
-      + `<thead><tr><th scope="col">Notification</th>`
-      + `<th scope="col"><span class="nt-th">${icon("mail", { size: 14 })}Email</span></th>`
-      + `<th scope="col"><span class="nt-th">${icon("message-square", { size: 14 })}Google Chat</span></th></tr></thead><tbody>`
-      + NOTIF_TYPES.map(t => `<tr><th scope="row"><span class="nt-name">${esc(t.name)}</span><span class="nt-desc">${esc(t.desc)}</span></th>${_ntCell(t, "email")}${_ntCell(t, "chat")}</tr>`).join("")
-      + `</tbody></table>`;
-  }
-  if (host._html === html) return;
+  if (vs.kind === "loading") return `<div class="nt-state" role="status">Loading notification choices</div>`;
+  if (vs.kind === "error") return `<div class="nt-state">Notification choices did not load. Use Try again at the top of Settings.</div>`;
+  return `<table class="nt" aria-labelledby="${headId}">`
+    + `<caption class="sr-only">${esc(caption)}</caption>`
+    + `<colgroup><col><col class="nt-c-ch"><col class="nt-c-ch"></colgroup>`
+    + `<thead><tr><th scope="col">${esc(firstCol)}</th>`
+    + `<th scope="col"><span class="nt-th">${icon("mail", { size: 14 })}Email</span></th>`
+    + `<th scope="col"><span class="nt-th">${icon("message-square", { size: 14 })}Google Chat</span></th></tr></thead><tbody>`
+    + types.map(t => `<tr><th scope="row"><span class="nt-name">${esc(t.name)}</span><span class="nt-desc">${esc(t.desc)}</span></th>${_ntCell(t, "email")}${_ntCell(t, "chat")}</tr>`).join("")
+    + `</tbody></table>`;
+}
+function _ntPaint(host, html) {
+  if (!host || host._html === html) return;
   // Keep keyboard focus on the same control across the re-render.
   const ae = document.activeElement;
   const fk = ae && host.contains(ae) && ae.dataset ? ae.dataset.fk : null;
@@ -7802,25 +8032,42 @@ function renderNotifTable() {
     if (el) el.focus({ preventScroll: true });
   }
 }
+function renderNotifTable() {
+  _ntPaint(document.getElementById("ntHost"), _ntTableHtml(NOTIF_TYPES, "ntH", "Notification", "Email and Google Chat switches for each alert type. Each change saves at once."));
+  _ntPaint(document.getElementById("hwNtHost"), _ntTableHtml(HW_NOTIF_TYPES, "hwNtH", "Part", "Email and Google Chat switches for each kind of Dell hardware alert. All start off. Each change saves at once."));
+  const v = document.getElementById("hwNtAgent");
+  if (v && v.textContent !== HW_MIN_AGENT) v.textContent = HW_MIN_AGENT;
+}
 
 async function _ntChoose(btn) {
   if (btn.getAttribute("aria-disabled") === "true") return;
-  const t = NOTIF_TYPES.find(x => x.id === btn.dataset.nt);
+  const t = NOTIF_TYPES.find(x => x.id === btn.dataset.nt) || HW_NOTIF_TYPES.find(x => x.id === btn.dataset.nt);
   const ch = btn.dataset.ch;
   const spec = t && t[ch];
   if (!spec || _ntBusy.has(spec.key)) return;
   const want = btn.dataset.v === "on";
   if (_ntValue(spec) === want) return;
-  const what = `${t.name} ${NT_NOUN[ch]}`;
+  const what = spec.path ? `Dell hardware ${t.name.toLowerCase()} ${NT_NOUN[ch]}` : `${t.name} ${NT_NOUN[ch]}`;
   _ntBusy.set(spec.key, want);
   renderNotifTable();
   try {
+    // A nested key is written as a nested map: with merge, Firestore sets
+    // that one field and keeps every other switch in hardwareAlerts.
+    const patch = spec.path ? _ntNested(spec.path, want) : { [spec.key]: want };
     await setDoc(doc(db, "settings", "notifications"), {
-      [spec.key]: want,
+      ...patch,
       updatedBy: state.profile && state.profile.email || "unknown",
       updatedAt: new Date().toISOString(),
     }, { merge: true });
-    state.notifPrefs = { ...(state.notifPrefs || {}), [spec.key]: want };
+    if (spec.path) {
+      const next = { ...(state.notifPrefs || {}) };
+      let o = next;
+      spec.path.slice(0, -1).forEach(p => { o[p] = { ...((o[p] && typeof o[p] === "object") ? o[p] : {}) }; o = o[p]; });
+      o[spec.path[spec.path.length - 1]] = want;
+      state.notifPrefs = next;
+    } else {
+      state.notifPrefs = { ...(state.notifPrefs || {}), [spec.key]: want };
+    }
     toast(`${what} turned ${want ? "on" : "off"}`);
   } catch (e) {
     toast(`Could not turn ${what} ${want ? "on" : "off"}. It is still ${want ? "off" : "on"}. ${failReason(e)}`, true);
@@ -7832,11 +8079,12 @@ async function _ntChoose(btn) {
 // Click (or Space / Enter, which click a button) picks a value. Arrow
 // keys only move focus inside the pair, so walking through the table
 // with the keyboard never saves anything by accident.
-document.getElementById("ntHost").addEventListener("click", (e) => {
+// Both tables (alert types and Dell hardware alerts) share the handlers.
+["ntHost", "hwNtHost"].forEach(id => document.getElementById(id).addEventListener("click", (e) => {
   const btn = e.target.closest && e.target.closest("[data-nt]");
   if (btn) _ntChoose(btn);
-});
-document.getElementById("ntHost").addEventListener("keydown", (e) => {
+}));
+["ntHost", "hwNtHost"].forEach(id => document.getElementById(id).addEventListener("keydown", (e) => {
   if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) return;
   const item = e.target.closest && e.target.closest(".nt-seg > [role=radio]");
   if (!item) return;
@@ -7850,7 +8098,7 @@ document.getElementById("ntHost").addEventListener("keydown", (e) => {
   items.forEach(x => { x.tabIndex = -1; });
   items[n].tabIndex = 0;
   items[n].focus();
-});
+}));
 
 // Live-subscribe to /settings/notifications so the table reflects the
 // saved state on first render AND updates when another admin changes
@@ -8310,11 +8558,17 @@ function computeEndpointAlerts() {
     const hvWarn = !!((hvm && hvm.flaggedCount) || (hvg && hvg.warn));
     if (hvCrit && !(st.kind === 'bad' || (bh && bh.kind === 'bad') || (oh && oh.kind === 'bad') || ah === 'bad' || diskCrit)) reason = 'VM running from a checkpoint file';
     else if (hvWarn && !reason) reason = 'checkpoint files found';
+    // Dell hardware (v0.14.192): same rule as the health pill.
+    const hwm = hwAlertModel(a);
+    const hwCrit = !!(hwm && hwm.crit.length);
+    const hwWarn = !!(hwm && hwm.warn.length);
+    if (hwCrit && !(st.kind === 'bad' || (bh && bh.kind === 'bad') || (oh && oh.kind === 'bad') || ah === 'bad' || diskCrit || hvCrit)) reason = hwProblemText(hwm, 'critical');
+    else if (hwWarn && !reason) reason = hwProblemText(hwm, 'warning');
 
-    if (st.kind === 'bad' || (bh && bh.kind === 'bad') || (oh && oh.kind === 'bad') || ah === 'bad' || diskCrit || hvCrit) {
+    if (st.kind === 'bad' || (bh && bh.kind === 'bad') || (oh && oh.kind === 'bad') || ah === 'bad' || diskCrit || hvCrit || hwCrit) {
       crit++;
       critHosts.push({ id: a.id, name: a.hostname || a.id, reason });
-    } else if (st.kind === 'warn' || (bh && bh.kind === 'warn') || (oh && oh.kind === 'warn') || ah === 'warn' || bda === 'warn' || diskWarn || hvWarn) {
+    } else if (st.kind === 'warn' || (bh && bh.kind === 'warn') || (oh && oh.kind === 'warn') || ah === 'warn' || bda === 'warn' || diskWarn || hvWarn || hwWarn) {
       warn++;
       warnHosts.push({ id: a.id, name: a.hostname || a.id, reason });
     }
@@ -9294,6 +9548,34 @@ function renderStats() {
       : (hvOldAgent ? `${hvOldAgent} Hyper-V host${hvOldAgent === 1 ? " needs" : "s need"} agent ${HYPERV_MIN_AGENT} or newer to send checkpoint details.` : "No Hyper-V host sends checkpoint details yet.")
   ));
 
+  // ---- Dell hardware (v0.14.192) ----
+  // One row per part category with the servers where it is at warning
+  // or critical, worst first; the headline counts servers with any
+  // problem outside storage (the Needs attention filter's rule). Storage
+  // is listed for completeness; its own card is Storage health.
+  const hwHosts = active.filter(a => hwModel(a));
+  const hwByLabel = new Map();
+  for (const k of HW_CATS) {
+    const list = hwHosts.filter(a => { const c = hwModel(a).cats.find(x => x.cat === k); return !!c && (c.status === "warning" || c.status === "critical"); });
+    hwByLabel.set(HW_CAT_WORDS[k], list);
+  }
+  const hwRows = HW_CATS.map((k, i) => ({ label: HW_CAT_WORDS[k], count: hwByLabel.get(HW_CAT_WORDS[k]).length, i }))
+    .sort((x, y) => (y.count - x.count) || (x.i - y.i));
+  const hwBad = hwHosts.filter(hwProblem).length;
+  const hwCritN = hwHosts.filter(a => hwModel(a).crit.length).length;
+  const hwOld = active.filter(hwMissing).length;
+  sections.health.push(_statCard("Dell hardware",
+    hwHosts.length
+      ? `${_statHeadline(
+          `${hwCritN > 0 ? `<span style="color:#b91c1c;">${hwBad}</span>` : hwBad}`,
+          `server${hwBad === 1 ? "" : "s"} with a hardware problem${hwCritN ? ` (${hwCritN} critical)` : ""}`
+        )}${_statBars(hwRows, Math.max(hwHosts.length, 1), 9, { statKey: "hardware", byLabel: hwByLabel })}`
+      : `<div class="meta">No Dell server sends hardware details yet.</div>`,
+    hwHosts.length
+      ? `${hwHosts.length} Dell server${hwHosts.length === 1 ? " sends" : "s send"} hardware details.${hwOld ? ` ${hwOld} more with OMSA need${hwOld === 1 ? "s" : ""} agent ${HW_MIN_AGENT} or newer.` : ""} Each row counts servers with that part category at warning or critical. Click a row to list them.`
+      : (hwOld ? `${hwOld} server${hwOld === 1 ? "" : "s"} with OMSA need${hwOld === 1 ? "s" : ""} agent ${HW_MIN_AGENT} or newer to send hardware details.` : null)
+  ));
+
   // ---- Remote access tooling ----
   const remoteByLabel = new Map();
   remoteByLabel.set("LogMeIn", active.filter(a => a.report && a.report.logmein && a.report.logmein.installed));
@@ -10008,7 +10290,8 @@ function renderActivity() {
   }
 
   const filterType = state.activityFilter.type;
-  const rows = state.activity.filter(e => !filterType || e.type === filterType);
+  // "hw:*" is the Dell hardware group: every hw_<category> type.
+  const rows = state.activity.filter(e => !filterType || (filterType === "hw:*" ? !!hwActivityCat(e) : e.type === filterType));
   if (countEl) {
     countEl.textContent = rows.length === state.activity.length
       ? `${rows.length} event${rows.length === 1 ? "" : "s"}`
@@ -10080,6 +10363,18 @@ const ACTIVITY_ICONS = {
     hyperv_avhdx_cleared: "check",
     // Windows Server Backup finished with warnings or skipped items.
     wsb_warnings: "triangle-alert",
+    // Dell hardware (v0.14.192): one glyph per part category; the badge
+    // color comes from the row's severity (hw-sev-*), not the type.
+    hw_memory: "memory-stick",
+    hw_power: "plug",
+    hw_fan: "fan",
+    hw_temperature: "thermometer",
+    hw_voltage: "zap",
+    hw_processor: "cpu",
+    hw_battery: "battery",
+    hw_intrusion: "door-open",
+    hw_storage: "hard-drive",
+    hw_other: "circuit-board",
 };
 
 // The four endpoint-event types the worker copies into /activity. Their
@@ -10109,8 +10404,14 @@ function hvActivityText(e) {
   if (d.runningOnAvhdx === true) detail += `${detail ? ". " : ""}A VM is running from a checkpoint file`;
   return { title, detail };
 }
+// Activity types whose details.at is when it happened on the endpoint:
+// the mirrored endpoint events and Dell hardware log entries (hw_*; a
+// state change from a check-in has no at and keeps the logged time).
+function activityHasAt(e) {
+  return !!(e && (ACTIVITY_MIRROR_KINDS[e.type] || hwActivityCat(e)));
+}
 function activityWhenMs(e) {
-  if (e && ACTIVITY_MIRROR_KINDS[e.type]) {
+  if (activityHasAt(e)) {
     const at = toMs(e.details && e.details.at);
     if (at !== null) return at;
   }
@@ -10135,12 +10436,14 @@ function renderActivityRow(e) {
   const loggedMs = toMs(e.ts);
   const ago = fmtAge(whenMs);
   const when = tsToStr(whenMs);
-  const loggedLater = ACTIVITY_MIRROR_KINDS[e.type] && whenMs !== null && loggedMs !== null && loggedMs - whenMs > 5 * 60 * 1000;
+  const loggedLater = activityHasAt(e) && whenMs !== null && loggedMs !== null && loggedMs - whenMs > 5 * 60 * 1000;
   const targetLabel = e.target?.label || e.target?.id || "?";
   const hostLink = (e.target?.type === "host" && e.target?.id)
     ? `<a href="#" data-pcid="${esc(e.target.id)}"><b>${esc(targetLabel)}</b></a>`
     : `<b>${esc(targetLabel)}</b>`;
   const clientLabel = e.client ? ` <span class="meta">(${esc(e.client)})</span>` : "";
+  const hwCat = hwActivityCat(e);
+  const hwSev = hwCat ? hwSevOf(e.details) : null;
 
   let summary = "";
   switch (e.type) {
@@ -10270,6 +10573,15 @@ function renderActivityRow(e) {
       }
       break;
     default:
+      if (hwCat) {
+        // Dell hardware (v0.14.192): "Memory warning on HOST (client)",
+        // then the part and its state, the log message and the source.
+        const d = e.details || {};
+        const part = [d.component ? `<b>${esc(d.component)}</b>` : "", d.state && !/^ok$/i.test(d.state) ? esc(d.state) : ""].filter(Boolean).join(": ");
+        const msg = d.message ? `<span class="meta hw-msg">${esc(d.message)}</span>` : "";
+        summary = `${esc(hwTitle(hwCat, hwSev))} on ${hostLink}${clientLabel}${hwSourceBadge(d)}${part ? ` &middot; ${part}` : ""}${msg ? ` &middot; ${msg}` : ""}`;
+        break;
+      }
       summary = `${esc(e.type)} &middot; ${hostLink}${clientLabel}`;
   }
 
@@ -10280,7 +10592,7 @@ function renderActivityRow(e) {
 
   return `
     <div class="activity-row">
-      <div class="activity-icon t-${esc(e.type)}">${iconLetter}</div>
+      <div class="activity-icon t-${esc(e.type)}${hwSev ? ` hw-sev-${hwSev}` : ""}">${iconLetter}</div>
       <div class="activity-body">
         <div class="activity-summary">${summary}</div>
         <div class="activity-meta">${esc(when)} &middot; ${esc(ago)}${logged}${actor ? ` &middot; ${actor}` : ""}</div>
@@ -12566,6 +12878,22 @@ function buildReportDom(a, logoPngDataUrl) {
       `;
     })() : ""}
 
+    ${(() => {
+      // Dell hardware (v0.14.192): the category statuses on one line, then
+      // up to 30 parts that are not OK (the Excel export lists every part).
+      const hwx = hwModel(a);
+      if (!hwx) return "";
+      const td = 'style="padding:3px 8px;border-bottom:1px solid #f0f1f4;vertical-align:top;"';
+      const th = 'style="padding:4px 8px;text-align:left;border-bottom:1px solid #e3e6ec;"';
+      const catLine = hwx.cats.map(x => `${esc(HW_CAT_WORDS[x.cat])} <b style="color:${x.status === "critical" ? "#b91c1c" : x.status === "warning" ? "#92400e" : "#1a1f2b"};">${esc(HW_STATUS_WORDS[x.status])}</b>`).join(" &middot; ");
+      const bad = hwx.notOk.slice(0, 30);
+      const rows = bad.map(c => `<tr><td ${td}>${esc(HW_CAT_WORDS[c.category])}</td><td ${td}>${esc(c.name || "")}</td><td ${td}>${esc(HW_STATUS_WORDS[c.status])}</td><td ${td}>${esc(c.state || "")}</td><td ${td}>${esc(c.detail || "")}</td></tr>`).join("");
+      return sectionHdr("Dell hardware") + `
+        <div style="font-size:12px;margin-bottom:6px;">${catLine || "No part categories reported."}</div>
+        ${rows ? `<table style="width:100%;border-collapse:collapse;margin:2px 0 8px;font-size:11px;"><thead><tr style="background:#fafbfc;color:#666;font-size:10px;"><th ${th}>Category</th><th ${th}>Part</th><th ${th}>Status</th><th ${th}>State</th><th ${th}>Detail</th></tr></thead><tbody>${rows}</tbody></table>${hwx.notOk.length > 30 ? `<div style="font-size:11px;color:#475063;">First 30 of ${hwx.notOk.length} shown; the Excel export lists every part.</div>` : ""}` : `<div style="font-size:12px;">Every part OpenManage lists is OK.</div>`}
+      `;
+    })()}
+
     ${(veeam || wsb || carbonite || ibackup) ? sectionHdr("Backups") + `
       ${veeam && veeam.installed ? (veeam.products || []).map(p => {
         const productLine = `<div style="font-size:12px;margin-bottom:4px;"><b>${p.edition === "br" ? "Veeam Backup &amp; Replication" : "Veeam Agent for Windows"}</b> v${esc(p.version || "?")}${p.lastJob && p.lastJob.result ? ` &middot; last job: <b>${esc(p.lastJob.result)}</b>${p.lastJob.endTime ? ` (${esc(tsCellText(p.lastJob.endTime))})` : ""}` : ""}</div>`;
@@ -13023,6 +13351,23 @@ function buildHostSections(a) {
       ]),
     });
   }
+  // Dell hardware (v0.14.192): a row per category with its rolled-up
+  // status, then every part the agent sent, the ones not OK first.
+  const hwx = hwModel(a);
+  if (hwx) {
+    sections.push({
+      title: "Dell hardware",
+      headers: ["Category", "Part", "Status", "State", "Detail"],
+      rows: [
+        ...hwx.cats.map(x => [HW_CAT_WORDS[x.cat], "(whole category)", HW_STATUS_WORDS[x.status], "", ""]),
+        ...hwx.notOk.concat(hwx.comps.filter(c => c.status === "ok")).map(c => [
+          HW_CAT_WORDS[c.category], c.name || "", HW_STATUS_WORDS[c.status], c.state || "", c.detail || "",
+        ]),
+        ...(hwx.h.truncated === true ? [["", "The agent left out some healthy parts; every part that is not OK is listed.", "", "", ""]] : []),
+        ...(hwx.h._error ? [["", `Part of the check failed: ${hwx.h._error}`, "", "", ""]] : []),
+      ],
+    });
+  }
 
   // Backups (one row per product detected). WSB row carries an inline
   // summary of where it writes ("D: (Volume), \\\\nas\\backups (Network)")
@@ -13380,6 +13725,7 @@ function buildEndpointRows() {
     "LogMeIn description", "LogMeIn service", "Defender real-time protection",
     "VMs running from a checkpoint file", "Checkpoint files (AVHDX)", "Checkpoint files a day or older, not explained",
     "Backup had warnings",
+    "Dell hardware", "Dell hardware parts not OK",
     "Endpoint ID",
   ];
   const rows = agents.map(a => {
@@ -13392,6 +13738,7 @@ function buildEndpointRows() {
     const def = r.defender;
     const st = statusOf(a);
     const hvm = hvModel(a);
+    const hwm = hwModel(a);
     // WSB primary-target resolution. "Primary" = the target with the
     // most recent backup (matches the drawer's purple "primary" pill).
     // We then look up that target in wsb.targets by label match so
@@ -13465,6 +13812,10 @@ function buildEndpointRows() {
       hvm ? hvm.totalCount : "",
       hvm ? hvm.flaggedCount : "",
       (wsb && wsb.installed) ? (wsbHadWarnings(a) ? "yes" : "no") : "",
+      // Dell hardware (v0.14.192): OpenManage's own overall status (storage
+      // included) and the parts at warning or critical. Blank without data.
+      hwm ? HW_STATUS_WORDS[hwm.overall] : "",
+      hwm ? hwPartsText(hwm.notOk.filter(c => c.status === "warning" || c.status === "critical"), 5) : "",
       a.id,
     ];
   });
@@ -13567,10 +13918,11 @@ const _epAct = {
   filter: "all", showNet: false,
 };
 const EP_ACT_FILTERS = [
-  { id: "all", label: "All", tip: "Every row: power, LogMeIn, connection and admin." },
+  { id: "all", label: "All", tip: "Every row: power, LogMeIn, connection, hardware and admin." },
   { id: "power", label: "Power", tip: "Starts, shutdowns, restarts, sleep and wake, blue screens, and shutdowns that were not clean." },
   { id: "lmi", label: "LogMeIn", tip: "The LogMeIn Windows service stopping, starting or changing how it starts, plus Turn LogMeIn on requests and results." },
   { id: "conn", label: "Connection", tip: "Times the endpoint could not reach Watchtower and external IP changes. Network connects and disconnects too, when Show network changes is ticked." },
+  { id: "hw", label: "Hardware", tip: "Dell hardware warnings, critical entries and back-to-normal entries from OpenManage (OMSA) and the iDRAC Service Module, plus part changes Watchtower saw at check-in. Needs agent " + HW_MIN_AGENT + " or newer." },
   { id: "admin", label: "Admin", tip: "Changes made from Watchtower and its own records: settings, agent updates, IP changes, Turn LogMeIn on. Taken from the newest 200 rows of the fleet Activity tab." },
 ];
 // Processes that restart Windows on Windows Update's behalf (User32
@@ -13768,6 +14120,20 @@ function _epEventItem(ev, key) {
       Object.assign(it, { cats: ["conn"], icon: "cloud", tone: "ok", durationSec: Number.isFinite(sec) ? sec : null, text: dur ? `Reached Watchtower again after ${dur}.` : "Reached Watchtower again." });
       break;
     }
+    case "hardware": {
+      // Dell hardware log entry (agent 0.14.59+): OMSA or the iDRAC
+      // Service Module wrote it to the System log. cause is the agent's
+      // own line ("Memory warning: DIMM_B3"); the title is rebuilt from
+      // the category and severity so every row reads the same way.
+      const cat = HW_ROW_WORDS[d.category] ? d.category : "other";
+      const sev = hwSevOf(d);
+      Object.assign(it, { cats: ["hw"], icon: HW_CAT_ICONS[cat], tone: sev === "critical" ? "bad" : sev === "warning" ? "warn" : sev === "ok" ? "ok" : "info", hwCat: cat });
+      it.text = _epSentence(`${hwTitle(cat, sev)}${s(d.component) ? `: ${s(d.component)}` : ""}`);
+      if (s(d.message)) it.extra.push(s(d.message));
+      const src = hwSourceWord(d.source);
+      if (src) it.extra.push(`${src}${d.eventId != null && d.eventId !== "" ? ` event ${d.eventId}` : ""}`);
+      break;
+    }
     default:
       // A kind this dashboard does not know yet: the endpoint's own words.
       it.text = _epSentence(cause || String(ev.kind || "Event").replace(/_/g, " "));
@@ -13786,6 +14152,23 @@ function _epFleetItem(e) {
   const it = { key: "f:" + e.id, ms: toMs(e.ts), kind: e.type, eventId: null, isEvent: false, cats: ["admin"], net: false, icon: ACTIVITY_ICONS[e.type] || null, fleetType: e.type, text: "", extra: [], who: "" };
   if (/^logmein_enable_/.test(e.type)) it.cats.push("lmi");
   if (e.type === "ip_change") it.cats.push("conn");
+  // Dell hardware (v0.14.192): the worker's hw_* rows go under Hardware,
+  // not Admin. A row built from a log entry (details.at set) is dropped
+  // in _epActItems when that entry itself is loaded.
+  const hwCat = hwActivityCat(e);
+  if (hwCat) {
+    const sev = hwSevOf(dd);
+    const atMs = toMs(dd.at);
+    Object.assign(it, { cats: ["hw"], hwCat, hwSev: sev, hwAtMs: atMs, ms: atMs !== null ? atMs : it.ms });
+    it.text = _epSentence(`${hwTitle(hwCat, sev)}${dd.component ? `: ${dd.component}` : ""}`);
+    if (dd.state && !/^ok$/i.test(dd.state)) it.extra.push(`State: ${dd.state}`);
+    if (dd.message) it.extra.push(String(dd.message));
+    const src = hwSourceWord(dd.source);
+    if (src) it.extra.push(`${src}${dd.eventId != null && dd.eventId !== "" ? ` event ${dd.eventId}` : ""}`);
+    if (atMs === null) it.extra.push("Seen at check-in");
+    if (e.actor && e.actor.id) it.who = "Reported by the agent";
+    return it;
+  }
   switch (e.type) {
     case "ip_change":
       it.text = `External IP address changed from ${dd.previousIp || "unknown"} to ${dd.newIp || "unknown"}.`;
@@ -13873,10 +14256,15 @@ function _epActItems(a, collapse) {
     items.push(_epEventItem(ev, "e:" + ev.id));
     if (ev.eventId) seen.add(ev.eventId);
   }
+  // Loaded hardware log entries by category, for dropping the fleet row
+  // the worker wrote from the same entry (same category, same time).
+  const hwSeen = items.filter(it => it.kind === "hardware" && it.ms != null);
   for (const e of state.activity || []) {
     if (!e || !e.target || e.target.type !== "host" || e.target.id !== a.id) continue;
     if (ACTIVITY_MIRROR_KINDS[e.type] && e.details && e.details.eventId && seen.has(e.details.eventId)) continue;
-    items.push(_epFleetItem(e));
+    const fi = _epFleetItem(e);
+    if (fi.hwCat && fi.hwAtMs != null && hwSeen.some(x => x.hwCat === fi.hwCat && Math.abs(x.ms - fi.hwAtMs) < 60000)) continue;
+    items.push(fi);
   }
   const key = (it) => (it.ms == null ? -Infinity : it.ms);
   items.sort((x, y) => (key(y) - key(x)) || 0);
@@ -13896,7 +14284,8 @@ function _epActExportRows(a) {
 }
 
 function _epRowHtml(it) {
-  const badge = it.fleetType ? `t-${esc(it.fleetType)}` : `t-ev-${esc(it.tone || "info")}`;
+  const badge = it.hwSev ? `t-${esc(it.fleetType)} hw-sev-${esc(it.hwSev)}`
+    : it.fleetType ? `t-${esc(it.fleetType)}` : `t-ev-${esc(it.tone || "info")}`;
   const glyph = it.icon ? icon(it.icon, { size: 15 }) : "&middot;";
   const time = it.ms == null
     ? "Time unknown"
@@ -14856,6 +15245,29 @@ function computeEndpointEventCards(agent, notes, cfg) {
     });
   }
 
+  // ---- Dell hardware (v0.14.192) ----
+  // Snoozed through config.eventSnoozes.hardware; the worker checks the
+  // same key before sending a hardware message. Started: the oldest part
+  // still not OK, from the worker's hwAlertState.
+  const hwm = hwModel(agent);
+  const hwActive = !!(hwm && (hwm.crit.length || hwm.warn.length));
+  if (hwActive || findActiveSnooze("hardware") || filterNotes("hardware").length > 0) {
+    const items = (agent.hwAlertState && Array.isArray(agent.hwAlertState.items)) ? agent.hwAlertState.items : [];
+    const since = items.filter(i => i && i.category !== "storage" && (i.status === "warning" || i.status === "critical"))
+      .map(i => toMs(i.since)).filter(v => v !== null);
+    cards.push({
+      kind: "hardware",
+      label: "Dell hardware",
+      icon: "memory-stick",
+      isActive: hwActive,
+      firstSeenAt: since.length ? new Date(Math.min(...since)).toISOString() : null,
+      currentStateLabel: !hwActive ? "Recovered"
+        : (hwProblemText(hwm, "critical") || hwProblemText(hwm, "warning")),
+      snooze: findActiveSnooze("hardware"),
+      notes: filterNotes("hardware"),
+    });
+  }
+
   // Sort: active first, then by firstSeenAt desc
   cards.sort((x, y) => {
     if (x.isActive !== y.isActive) return x.isActive ? -1 : 1;
@@ -15118,6 +15530,7 @@ function renderDrawer(pcId) {
       if (cfg.webhookEnabled === false && (cfg.webhookUrl || state.globalWebhookUrl)) flags.push(`<span style="color:#b45309;">Webhooks off</span>`);
       if (cfg.autoUpdate === false) flags.push(`Auto-update off`);
       if (cfg.monitorHyperv === false) flags.push(`Hyper-V monitoring off`);
+      if (cfg.monitorOmsa === false) flags.push(`OMSA monitoring off`);
       if (cfg.clientIdOverride) flags.push(`Client overridden`);
       if (cfg.webhookUrl && cfg.webhookUrl !== state.globalWebhookUrl) flags.push(`Own webhook URL`);
       const summaryLine = cfgState
@@ -15257,6 +15670,14 @@ function renderDrawer(pcId) {
           <div class="desc">Alerts when a VM on this host runs from a checkpoint (.avhdx) file or old checkpoint files pile up. Turn off to stop those alerts for this host only; the Hyper-V section still shows what the agent finds. To pause them for a while instead, snooze Hyper-V checkpoint files on the Events tab.</div>
         </div>
         <label class="switch"><input type="checkbox" data-cfg="monitorHyperv" aria-label="Hyper-V checkpoint monitoring" ${cfg.monitorHyperv !== false && a.monitorHyperv !== false ? "checked" : ""}><span class="slider"></span></label>
+      </div>` : ""}
+      ${(hwOf(a) || hwMissing(a)) ? `
+      <div class="toggle-row" style="margin-top:10px;">
+        <div>
+          <div class="label">OMSA monitoring</div>
+          <div class="desc">Alerts for Dell storage and Dell hardware (memory, power supplies, fans and the other parts) on this server. Turn off to stop them for this server only; the drawer still shows what OMSA reports. To pause them for a while instead, snooze Dell hardware or Dell OMSA storage on the Events tab.</div>
+        </div>
+        <label class="switch"><input type="checkbox" data-cfg="monitorOmsa" aria-label="OMSA monitoring" ${cfg.monitorOmsa !== false && a.monitorOmsa !== false ? "checked" : ""}><span class="slider"></span></label>
       </div>` : ""}
       <div class="drawer-actions" id="dActions">
         <h3>Actions</h3>
@@ -15475,6 +15896,7 @@ function renderDrawer(pcId) {
                   <option value="disk">C: drive low</option>
                   <option value="backupDiskAge">WSB disk age</option>
                   ${hypervOf(a) ? `<option value="hyperv">Hyper-V checkpoint files</option>` : ""}
+                  ${hwOf(a) ? `<option value="hardware">Dell hardware</option>` : ""}
                 </select>
               </label>
               <label>Snooze related-event alerts:
@@ -15566,7 +15988,9 @@ function renderDrawer(pcId) {
 
     ${(r.ibackup) ? `<div class="section"><h3>IBackup</h3>${renderIBackup(r.ibackup)}</div>` : ""}
 
-    ${omsa ? `<div class="section"><h3><span class="tip-term" tabindex="0" data-tip="OMSA: Dell OpenManage Server Administrator, installed on Dell servers. Watchtower reads the RAID controller and each disk from it, so a failing disk is caught early.">Dell OMSA</span> &middot; storage</h3>${renderOmsa(omsa)}</div>` : ""}
+    ${hardwareSectionHtml(a)}
+
+    ${omsa ? `<div class="section" id="omsaSection"><h3><span class="tip-term" tabindex="0" data-tip="OMSA: Dell OpenManage Server Administrator, installed on Dell servers. Watchtower reads the RAID controller and each disk from it, so a failing disk is caught early.">Dell OMSA</span> &middot; storage</h3>${renderOmsa(omsa)}</div>` : ""}
 
     ${idrac ? `<div class="section"><h3><span class="tip-term" tabindex="0" data-tip="iDRAC is the management card built into Dell servers (remote power, console and hardware logs). The Service Module links it to Windows.">iDRAC Service Module</span></h3>${kv([
       ["Installed", "yes"],
@@ -15777,13 +16201,16 @@ function renderDrawer(pcId) {
       // Hyper-V monitoring (v0.14.191): flip the local copy first so the
       // alert chip and favicon follow at once, like the badge popover's
       // monitorWsb switch, and record it in Activity the same way.
-      if (input.dataset.cfg === "monitorHyperv") {
+      // OMSA monitoring (v0.14.192) works the same way; it mutes the
+      // storage and the Dell hardware alerts together.
+      if (input.dataset.cfg === "monitorHyperv" || input.dataset.cfg === "monitorOmsa") {
+        const field = input.dataset.cfg;
         const ag = state.agents.find(x => x.id === pcId);
-        if (ag) ag.monitorHyperv = input.checked;
+        if (ag) ag[field] = input.checked;
         renderAlertChip();
         _lastEndpointsWorstState = null;
         updateFaviconForEndpointsState();
-        if (ag) _logBadgeActivity(input.checked ? "monitoring_enabled" : "monitoring_disabled", pcId, ag.hostname || pcId, { kind: "hyperv", monitorField: "monitorHyperv" });
+        if (ag) _logBadgeActivity(input.checked ? "monitoring_enabled" : "monitoring_disabled", pcId, ag.hostname || pcId, { kind: field === "monitorOmsa" ? "omsa" : "hyperv", monitorField: field });
       }
       writeConfig(pcId, input.dataset.cfg, input.checked);
     });
@@ -16526,6 +16953,85 @@ function wsbIssuesHtml(a) {
     ${issues.length ? `<ul class="hv-issue-list">${items}</ul>` : `<p class="dt-note">Windows Server Backup reported warnings but listed no items. Check the backup log on the server.</p>`}${logErr}
   </div>`;
 }
+
+// ============== Drawer: Dell hardware section (v0.14.192) ==============
+// What OMSA reports for each part category: a badge per category, the
+// parts that are not OK, then the healthy parts folded away. Storage
+// is only summarised here; its disks and arrays stay in the Dell OMSA
+// storage section below. Read-only, like everything Watchtower shows.
+function hardwareSectionHtml(a) {
+  const m = hwModel(a);
+  if (!m) {
+    if (!hwMissing(a)) return "";
+    const old = a.agentVersion && compareAgentVersions(a.agentVersion, HW_MIN_AGENT) < 0;
+    return `<div class="section" id="hwSection"><h3>Dell hardware</h3>
+      <p class="ep-act-note">${old
+        ? `Memory, power supply, fan, temperature and other part health needs agent ${HW_MIN_AGENT} or newer. This endpoint runs ${esc(a.agentVersion)}.`
+        : `The agent did not send Dell hardware details in its last report.`}</p></div>`;
+  }
+  const h = m.h;
+  const tip = "Dell OpenManage Server Administrator (OMSA) reports the health of each part in the server: memory, power supplies, fans, temperature and voltage sensors, processors, batteries and the chassis intrusion switch. Watchtower reads it with omreport at every check-in.";
+  const readonly = `<p class="hv-readonly">${icon("lock", { size: 14 })}<span>Watchtower only reads what OpenManage reports. It never changes or clears anything on the server.</span></p>`;
+  const err = h._error ? `<p class="ep-act-note">Part of the hardware check failed, so this list may be incomplete. The agent said: <code>${esc(String(h._error))}</code></p>` : "";
+  const trunc = h.truncated === true ? `<p class="ep-act-note">The server lists more parts than the agent sends. Every part that is not OK is here; some healthy ones are left out.</p>` : "";
+
+  // 1. One badge per category, worst first so a problem leads the row.
+  const catOrder = m.cats.slice().sort((x, y) => (HW_STATUS_RANK[y.status] - HW_STATUS_RANK[x.status]) || (HW_CATS.indexOf(x.cat) - HW_CATS.indexOf(y.cat)));
+  const catsHtml = catOrder.length
+    ? `<ul class="hw-cats" aria-label="Health by part category">${catOrder.map(x => {
+        const word = `${HW_CAT_WORDS[x.cat]} ${HW_STATUS_WORDS[x.status]}`;
+        const t = x.cat === "storage"
+          ? "Disks, RAID arrays and controllers. Each one is listed under Dell OMSA storage below."
+          : `${x.count} part${x.count === 1 ? "" : "s"} listed.`;
+        return `<li><span class="badge ${HW_STATUS_BADGE[x.status]}" tabindex="0" data-tip="${esc(t)}">${icon(HW_CAT_ICONS[x.cat], { size: 14 })}${esc(word)}</span></li>`;
+      }).join("")}</ul>`
+    : `<p class="dt-note">OpenManage listed no part categories.</p>`;
+
+  // 2. Parts that are not OK (storage parts stay in the storage section).
+  const bad = m.notOk.filter(c => c.category !== "storage");
+  const badCols = [
+    { key: "part", label: "Part", card: "title", sort: c => c.name, html: c => esc(c.name || HW_ROW_WORDS[c.category]) },
+    { key: "cat", label: "Category", width: "116px", sort: c => HW_CAT_WORDS[c.category], html: c => esc(HW_CAT_WORDS[c.category]) },
+    { key: "status", label: "Status", width: "92px", sort: c => -HW_STATUS_RANK[c.status], html: c => `<span class="badge ${HW_STATUS_BADGE[c.status]}">${esc(HW_STATUS_WORDS[c.status])}</span>` },
+    { key: "state", label: "State", width: "116px", sort: c => c.state, colTip: "OpenManage's own word for the part, for example Non-critical, Lost or Pre-failure.", html: c => c.state ? esc(c.state) : NO_VALUE },
+    { key: "detail", label: "Detail", card: "wide", sort: c => c.detail, html: c => c.detail ? `<span class="hw-msg">${esc(c.detail)}</span>` : NO_VALUE },
+  ];
+  const badHtml = bad.length
+    ? `<h4 class="hv-sub">Parts that need attention (${bad.length})</h4>${detailTableHtml("dt-hw-bad", { label: "Dell hardware parts that are not OK", rows: bad, cols: badCols })}`
+    : `<p class="dt-note">Every part OpenManage lists outside storage is OK.</p>`;
+  const st = m.cats.find(x => x.cat === "storage");
+  const storageRef = (st && a.report && a.report.omsa && a.report.omsa.installed)
+    ? `<p class="dt-note">Storage is ${esc(HW_STATUS_WORDS[st.status].toLowerCase())}. Disks and RAID arrays are under <a href="#omsaSection" data-hw-jump="omsaSection">Dell OMSA storage</a>.</p>` : "";
+
+  // 3. Healthy parts, grouped by category, folded away.
+  const okParts = m.comps.filter(c => c.status === "ok" && c.category !== "storage");
+  const okGroups = HW_CATS.filter(k => k !== "storage").map(k => ({ k, list: okParts.filter(c => c.category === k) })).filter(g => g.list.length);
+  const okHtml = okGroups.length
+    ? `<details class="hv-fold"><summary><b>All parts</b> <span class="meta">${okParts.length} OK</span></summary>${okGroups.map(g => `<div class="hw-okgrp">
+        <div class="hw-okgrp-h">${esc(HW_CAT_WORDS[g.k])}<span class="meta" style="font-weight:400;">${g.list.length}</span></div>
+        <ul class="hw-oklist">${g.list.map(c => `<li>${esc(c.name || HW_ROW_WORDS[c.category])}${c.state && !/^ok$/i.test(c.state) ? ` <span class="meta">${esc(c.state)}</span>` : ""}</li>`).join("")}</ul>
+      </div>`).join("")}</details>`
+    : "";
+
+  const asOf = m.collectedMs !== null ? ` <span class="meta" style="font-weight:400;">as of ${esc(fmtAge(m.collectedMs))}</span>` : "";
+  const muted = a.monitorOmsa === false ? `<p class="ep-act-note">OMSA monitoring is off for this endpoint, so these parts do not raise alerts. The list still updates.</p>` : "";
+  return `<div class="section" id="hwSection">
+    <h3><span class="tip-term" tabindex="0" data-tip="${esc(tip)}">Dell hardware</span>${asOf}</h3>
+    ${readonly}${muted}${err}${trunc}
+    ${catsHtml}
+    ${badHtml}
+    ${storageRef}
+    ${okHtml}
+  </div>`;
+}
+// "Dell OMSA storage" link in the hardware section scrolls the drawer.
+document.addEventListener("click", (e) => {
+  const j = e.target.closest && e.target.closest("[data-hw-jump]");
+  if (!j) return;
+  e.preventDefault();
+  const s = document.getElementById(j.dataset.hwJump);
+  if (s) { s.scrollIntoView({ behavior: "smooth", block: "start" }); s.setAttribute("tabindex", "-1"); s.focus({ preventScroll: true }); }
+});
 
 function renderWsb(w) {
   if (w._error) return `<div class="meta">The WSB check failed: ${esc(w._error)}</div>`;
@@ -18094,8 +18600,8 @@ async function addEventNote(pcId, hostname, client, kind, body, days) {
       !snoozeUntilIso
         ? "Note saved."
         : days === -1
-          ? `Note saved. ${({ omsa: "Dell OMSA storage", wsb: "WSB backup", disk: "C: drive low", backupDiskAge: "WSB backup disk age", hyperv: "Hyper-V checkpoint files" })[kind] || kind} alerts snoozed until cleared (use Clear snooze on the card).`
-          : `Note saved. ${({ omsa: "Dell OMSA storage", wsb: "WSB backup", disk: "C: drive low", backupDiskAge: "WSB backup disk age", hyperv: "Hyper-V checkpoint files" })[kind] || kind} alerts snoozed for ${days} day${days === 1 ? "" : "s"}.`
+          ? `Note saved. ${({ omsa: "Dell OMSA storage", wsb: "WSB backup", disk: "C: drive low", backupDiskAge: "WSB backup disk age", hyperv: "Hyper-V checkpoint files", hardware: "Dell hardware" })[kind] || kind} alerts snoozed until cleared (use Clear snooze on the card).`
+          : `Note saved. ${({ omsa: "Dell OMSA storage", wsb: "WSB backup", disk: "C: drive low", backupDiskAge: "WSB backup disk age", hyperv: "Hyper-V checkpoint files", hardware: "Dell hardware" })[kind] || kind} alerts snoozed for ${days} day${days === 1 ? "" : "s"}.`
     );
   } catch (e) {
     // The note text stays in its box so it can be saved again.
@@ -18129,7 +18635,7 @@ async function deleteEndpointNote(pcId, hostname, noteId) {
 }
 
 async function clearEventSnooze(pcId, hostname, kind) {
-  const kindLabel = ({ omsa: "Dell OMSA storage", wsb: "WSB backup", disk: "C: drive low", backupDiskAge: "WSB backup disk age", hyperv: "Hyper-V checkpoint files" })[kind] || kind;
+  const kindLabel = ({ omsa: "Dell OMSA storage", wsb: "WSB backup", disk: "C: drive low", backupDiskAge: "WSB backup disk age", hyperv: "Hyper-V checkpoint files", hardware: "Dell hardware" })[kind] || kind;
   const ok = await askConfirm({
     title: `Clear the ${kindLabel} snooze?`,
     message: `Emails and webhooks for ${kindLabel} alerts on ${hostname || pcId} start again from its next check-in.`,
@@ -18275,11 +18781,20 @@ function _wallProblem(a, st, kind) {
   const hvRunText = hvRun ? (hvRun.length === 1 ? `${hvRun[0].vm.name || "A VM"} running from a checkpoint file` : `${hvRun.length} VMs running from checkpoint files`) : "";
   const hvAges = hvRun ? hvRun.map(x => x.attachedAgeMs).filter(v => v !== null) : [];
   const hvRunSince = hvAges.length ? Date.now() - Math.max(...hvAges) : null;
+  // Dell hardware (v0.14.192): since = when the worker first saw the
+  // oldest part that is still bad (hwAlertState.items[].since).
+  const hwm = hwAlertModel(a);
+  const hwSince = (sev) => {
+    const items = (a.hwAlertState && Array.isArray(a.hwAlertState.items)) ? a.hwAlertState.items : [];
+    const ms = items.filter(i => i && i.category !== "storage" && i.status === sev).map(i => toMs(i.since)).filter(v => v !== null);
+    return ms.length ? Math.min(...ms) : null;
+  };
   if (kind === "bad") {
     if (st.kind === "bad") return r(0, "Dead", "No check-in", lastMs);
     if (hvRun) return r(1, "Critical", hvRunText, hvRunSince);
     if (hvg && hvg.crit) return r(1, "Critical", hvg.text, hvg.link.row.attachedAgeMs !== null ? Date.now() - hvg.link.row.attachedAgeMs : null);
     if (oh && oh.kind === "bad") return r(1, "Critical", "Storage critical (OMSA)", omsaSince);
+    if (hwm && hwm.crit.length) return r(1, "Critical", hwProblemText(hwm, "critical"), hwSince("critical"));
     if (ah === "bad") return r(1, "Critical", "Risky admin group member", null);
     if (diskCrit) return r(1, "Critical", diskText, null);
     if (bh && bh.kind === "bad") return r(2, "Critical", backupText, backupSince);
@@ -18293,6 +18808,7 @@ function _wallProblem(a, st, kind) {
   if (diskWarn) return r(4, "Warning", diskText, null);
   if (hvg && hvg.warn) return r(4, "Warning", hvg.text, null);
   if (hvm && hvm.flaggedCount) return r(4, "Warning", `${hvm.flaggedCount} checkpoint file${hvm.flaggedCount === 1 ? "" : "s"} found`, null);
+  if (hwm && hwm.warn.length) return r(4, "Warning", hwProblemText(hwm, "warning"), hwSince("warning"));
   return r(4, "Warning", "Warning", null);
 }
 
@@ -18420,6 +18936,9 @@ const WALL_ACTIVITY_WORDS = {
 };
 function _wallActivityWords(e) {
   if (e.type === "update_applied" && e.details?.direction === "downgrade") return "Agent downgraded";
+  // Dell hardware (v0.14.192): "Memory warning", "Fan back to normal".
+  const hwCat = hwActivityCat(e);
+  if (hwCat) return hwTitle(hwCat, hwSevOf(e.details));
   const w = WALL_ACTIVITY_WORDS[e.type];
   if (w) return w;
   const t = String(e.type || "Event").replace(/_/g, " ");

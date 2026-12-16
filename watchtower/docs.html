@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- Keep the version in the title in step with the version chip below. -->
-<title>Watchtower Operator's Guide v0.14.191</title>
+<title>Watchtower Operator's Guide v0.14.192</title>
 <meta name="description" content="Operator guide for Watchtower: install, customize, uninstall, troubleshoot.">
 <meta name="robots" content="noindex">
 <!-- See index.html for rationale -- same no-cache policy. -->
@@ -219,7 +219,7 @@
       </svg>
       <div>
         <div class="meta">Umbrella Automation</div>
-        <h1>Watchtower &middot; Docs <!-- Keep in step with APP_VERSION in index.html --><span class="version-chip">v0.14.191</span></h1>
+        <h1>Watchtower &middot; Docs <!-- Keep in step with APP_VERSION in index.html --><span class="version-chip">v0.14.192</span></h1>
       </div>
     </a>
     <a class="btn brand-link" href="index.html">&larr; Back to dashboard</a>
@@ -599,13 +599,13 @@ Remove-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" 
   <tr><td><code>carbonite</code></td><td>Product variant, version and publisher (Server Backup, Endpoint or Safe), service state.</td></tr>
   <tr><td><code>logmein</code></td><td>Install state, LogMeIn version, service state, how the service starts (agent 0.14.56+), guardian-service state, LogMeIn Central computer description.</td></tr>
   <tr><td><code>sentinelone</code></td><td>SentinelOne agent version, service state.</td></tr>
-  <tr><td><code>omsa</code></td><td>Dell OpenManage: per-controller info (model, firmware, driver, status), virtual disks (RAID arrays with layout, size and state), physical disks (vendor, product, capacity, status, SMART predictive-failure flag). Worst-case rollup so a single bad disk shows red.</td></tr>
+  <tr><td><code>omsa</code></td><td>Dell OpenManage: per-controller info (model, firmware, driver, status), virtual disks (RAID arrays with layout, size and state), physical disks (vendor, product, capacity, status, SMART predictive-failure flag). Worst-case rollup so a single bad disk shows red. Agent 0.14.59+ adds <code>omsa.hardware</code>: a status per part category and each part's status, state and detail (see <a href="#dell-hardware">Dell hardware health</a>).</td></tr>
   <tr><td><code>idrac</code></td><td>Dell iDRAC Service Module: version, service state.</td></tr>
   <tr><td><code>hotfixes</code></td><td>Total count and the most recent 50 (ID, description, install date and installed by).</td></tr>
   <tr><td><code>windowsUpdates</code></td><td>Pending Windows Updates from the Windows Update Agent COM API (<code>IsInstalled=0 and IsHidden=0</code>). Total count, breakdown by MSRC severity (Critical, Important, Moderate, Low, Unspecified) and category, plus the first 30 updates with title, severity, the first listed category and size in MB (the KB number is part of the title). Also includes <code>rebootRequired</code>, derived from the CBS Servicing, WindowsUpdate and PendingFileRenameOperations registry keys. True means an earlier round of updates installed but the endpoint hasn't restarted to finish them.</td></tr>
   <tr><td><code>usb</code></td><td>USB device history from the registry: friendly name, product, serial. (Last-used timestamps are a roadmap item.)</td></tr>
   <tr><td><code>speed</code></td><td>Internet speed test (agent v0.14.47+): <code>downloadMbps</code>, <code>uploadMbps</code>, <code>latencyMs</code>, <code>tested_at</code>. From v0.14.51 it also tried to capture <code>isp</code>, <code>ispRaw</code>, <code>asn</code>, <code>cfColo</code>, <code>geo</code> and map coordinates by calling speed.cloudflare.com/meta. Cloudflare now refuses that call, so new results carry no ISP or location. Older results still have them, and the dashboard uses them only until the endpoint's next check-in (see ISP and location below). The test runs over HTTP against speed.cloudflare.com (no API key, no licensing concerns). It runs <b>once every 7 days per endpoint</b> in a background thread, so check-ins are never delayed. The result is cached in <code>%ProgramData%\Watchtower\speedtest.json</code> and sent on every check-in. About 15 MB per endpoint per week (10 MB down, 5 MB up). Shown in the Endpoints table as an optional "Speed" column and in the drawer's Status panel as the Internet speed row.</td></tr>
-  <tr><td><code>events</code></td><td>Agent 0.14.57+, sent with check-ins and on their own: power events from the Windows event log (start, shutdown and restart with the account, program and reason; unexpected shutdowns; blue screens with the stop code; sleep and wake), network connects and disconnects (the network name is left out), the LogMeIn service stopping, starting or changing start type, and the times the endpoint could not reach Watchtower. Shown in the drawer's <a href="#endpoint-activity">Activity tab</a>, kept 90 days.</td></tr>
+  <tr><td><code>events</code></td><td>Agent 0.14.57+, sent with check-ins and on their own: power events from the Windows event log (start, shutdown and restart with the account, program and reason; unexpected shutdowns; blue screens with the stop code; sleep and wake), network connects and disconnects (the network name is left out), the LogMeIn service stopping, starting or changing start type, and the times the endpoint could not reach Watchtower. Agent 0.14.59+ adds Dell hardware log entries from OMSA and the iDRAC Service Module (kind <code>hardware</code>). Shown in the drawer's <a href="#endpoint-activity">Activity tab</a>, kept 90 days.</td></tr>
   <tr><td><code>probeErrors</code></td><td>Probes that threw an error during collection. They are recorded but don't block the rest of the report.</td></tr>
 </table>
 
@@ -774,7 +774,7 @@ Remove-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" 
   <tbody>
     <tr><td style="padding:5px 10px;border-bottom:1px solid #f0f1f4;">New endpoint</td><td style="padding:5px 10px;border-bottom:1px solid #f0f1f4;">On by default</td><td style="padding:5px 10px;border-bottom:1px solid #f0f1f4;">On by default</td></tr>
     <tr><td style="padding:5px 10px;border-bottom:1px solid #f0f1f4;">External IP change</td><td style="padding:5px 10px;border-bottom:1px solid #f0f1f4;">On by default</td><td style="padding:5px 10px;border-bottom:1px solid #f0f1f4;">On by default</td></tr>
-    <tr><td style="padding:5px 10px;border-bottom:1px solid #f0f1f4;">Dell hardware warning (OMSA)</td><td style="padding:5px 10px;border-bottom:1px solid #f0f1f4;">On by default</td><td style="padding:5px 10px;border-bottom:1px solid #f0f1f4;">On by default</td></tr>
+    <tr><td style="padding:5px 10px;border-bottom:1px solid #f0f1f4;">Dell storage warning (OMSA)</td><td style="padding:5px 10px;border-bottom:1px solid #f0f1f4;">On by default</td><td style="padding:5px 10px;border-bottom:1px solid #f0f1f4;">On by default</td></tr>
     <tr><td style="padding:5px 10px;border-bottom:1px solid #f0f1f4;">C: drive low</td><td style="padding:5px 10px;border-bottom:1px solid #f0f1f4;">On by default</td><td style="padding:5px 10px;border-bottom:1px solid #f0f1f4;">On by default</td></tr>
     <tr><td style="padding:5px 10px;border-bottom:1px solid #f0f1f4;">Backup failed</td><td style="padding:5px 10px;border-bottom:1px solid #f0f1f4;">On by default</td><td style="padding:5px 10px;border-bottom:1px solid #f0f1f4;">On by default</td></tr>
     <tr><td style="padding:5px 10px;border-bottom:1px solid #f0f1f4;">Backup disk too old</td><td style="padding:5px 10px;border-bottom:1px solid #f0f1f4;">On by default</td><td style="padding:5px 10px;border-bottom:1px solid #f0f1f4;">On by default</td></tr>
@@ -788,6 +788,7 @@ Remove-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" 
   <li><b>No URL set.</b> Until a webhook URL is saved under Delivery, the Google Chat cells show <i>No URL set</i>. An endpoint with its own URL keeps sending with the choice saved before.</li>
   <li><b>Off stops only the message.</b> Dashboard badges and Activity entries are written either way.</li>
   <li>The chat switches per type need worker 0.5.0. They are stored in <code>settings/notifications</code> as <code>webhookIntake</code>, <code>webhookIpChange</code>, <code>webhookOmsaWarning</code>, <code>webhookDiskLow</code>, <code>webhookBackupDiskAged</code>, <code>webhookBackupFailure</code>, <code>webhookEndpointEvents</code> and <code>webhookAgentUpdated</code>, beside the email keys.</li>
+  <li><b>Dell hardware alerts</b> is a second table under this one, with a row per kind of part, all off by default. It is stored as <code>hardwareAlerts.&lt;type&gt;.webhook</code> and <code>.email</code> and needs worker 0.7.0. See <a href="#dell-hardware-messages">Dell hardware: turning messages on</a>.</li>
 </ul>
 
 <h3 id="settings-rules">Alert rules</h3>
@@ -1108,6 +1109,35 @@ Remove-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" 
 <h3 id="storage-how">How duration tracking works</h3>
 <p>The worker records <code>omsaFirstWarnAt</code> on the endpoint's record at the first check-in that reports a rollup that is not OK. The time stays as long as the rollup stays not OK, and clears when it returns to OK. The dashboard's duration is "<i>now</i> minus <code>omsaFirstWarnAt</code>": how long since the worker first saw the warning, not necessarily how long the RAID has been bad. That is close enough for triage and comes free with the daily check-in.</p>
 <p>If the OMSA probe fails briefly (it couldn't read the state and returns <code>"unknown"</code>), no warning is raised. The worker waits for a clear signal so the badge doesn't flicker on and off.</p>
+
+<h2 id="dell-hardware">Dell hardware health (OMSA and iDRAC)</h2>
+<p>On a Dell server with OpenManage Server Administrator (OMSA) and agent 0.14.59 or newer, Watchtower watches the rest of the server too: memory, power supplies, fans, temperature and voltage probes, processors, batteries (the system board battery and RAID controller batteries) and the chassis intrusion switch. A server with OMSA on an older agent shows a one-line note in its drawer instead.</p>
+<div class="callout info"><b>Watchtower only reads.</b> The agent runs <code>omreport</code>, never <code>omconfig</code> or <code>racadm</code>. It does not change a setting, clear a log or acknowledge an alert on the server. Fixing the part, and clearing the hardware log afterwards, stays with a technician.</div>
+
+<h3 id="dell-hardware-sources">Where it comes from</h3>
+<ul>
+  <li><b>Current state</b>, at every check-in: <code>omreport chassis</code> gives one status per part category, then the agent reads each category's parts (for example <code>omreport chassis memory</code>). Every part that is not OK is sent; healthy parts are sent too, up to a limit.</li>
+  <li><b>Hardware log entries</b>: OMSA writes hardware events to the Windows System log as <i>Server Administrator</i>, and the iDRAC Service Module can copy the iDRAC's own entries there. The agent sends the warning, critical and back-to-normal entries. On the first check-in it reads back up to 7 days.</li>
+</ul>
+
+<h3 id="dell-hardware-drawer">In the endpoint drawer</h3>
+<p>The <b>Dell hardware</b> section sits above Dell OMSA storage. It opens with a badge per part category, worst first, then <b>Parts that need attention</b>: each part that is not OK with its category, status, OMSA's own word for its state (for example <i>Non-critical</i>, <i>Lost</i> or <i>Pre-failure</i>) and any detail. <b>All parts</b> lists the healthy ones by category. Storage only gets a badge here; its disks and arrays stay in the Dell OMSA storage section. When part of the check failed, or the server lists more parts than the agent sends, the section says so.</p>
+<p>What each status means:</p>
+<ul>
+  <li><b>OK</b>: OMSA reports the part as healthy.</li>
+  <li><b>Warning</b>: OMSA's <i>Non-critical</i>. The part still works but needs a look, for example a memory module with correctable errors (pre-failure), a probe past its warning limit, or a power supply pair that has lost redundancy while one still runs.</li>
+  <li><b>Critical</b>: the part failed or is outside its failure limit, for example a power supply with no input or a failed fan.</li>
+  <li><b>Unknown</b>: OMSA could not read the part. An unknown part raises no alert.</li>
+</ul>
+
+<h3 id="dell-hardware-fleet">Activity, filters and alerts</h3>
+<p>Each hardware entry is one row in <b>Activity</b>, for example <i>Memory warning</i>, <i>Power supply critical</i> or <i>Fan back to normal</i>, with the server, its client, the part and its state, the log message and an <b>OMSA</b> or <b>iDRAC</b> tag. In the Type filter pick <b>All Dell hardware</b>, or one kind under it. The endpoint's own Activity tab has a <b>Hardware</b> button. A log entry and a state change for the same part within about a day make one row. Log entries older than a day, from the first read, are kept in the endpoint's list without a fleet row.</p>
+<p>A server with a critical part turns critical and one with a warning part turns amber: the Status pill, the alert chip, the tab icon and the TV wall all follow. <b>Needs attention: Dell hardware problem</b> lists servers with any category other than storage at warning or critical, and Stats has a <b>Dell hardware</b> card with a count per category. The fleet export has the overall status and the failing parts; the endpoint export has every part.</p>
+<p>Turning off <b>OMSA monitoring</b> for a server (under Config &amp; kill-switches in its drawer, or from its OMSA badge) stops these alerts together with the storage alert; the section still shows what OMSA reports. To pause messages for a while, add a note on the Events tab with the related event <b>Dell hardware</b> and pick how long to snooze.</p>
+
+<h3 id="dell-hardware-messages">Turning messages on</h3>
+<p>Everything is <b>off</b> until you turn it on. In Settings, under Notifications, <b>Dell hardware alerts</b> has one row per kind of part (Memory, Power supplies, Fans, Temperature, Voltage, Processors, Batteries, Chassis intrusion, Other hardware log entries) with an Email and a Google Chat switch each. A message goes out once when a part gets worse, again every week while it stays unhealthy, and once when it is back to normal. The first report from a server sends one message for parts already bad, not one per check-in.</p>
+<p>Disks and RAID arrays are not in that table. They keep the <b>Dell storage warning (OMSA)</b> row in the alert types table above it, so a failing disk is never announced twice.</p>
 
 <h2 id="windows-updates">Pending Windows updates</h2>
 <p>The <code>windows_updates</code> probe asks the Windows Update Agent (the same COM interface PSWindowsUpdate uses) for updates that apply to the endpoint but are not yet installed. It uses whatever update source the endpoint is set to use (WSUS, Windows Update for Business, or the public Microsoft Update service), so the answer reflects each client's actual patch policy.</p>

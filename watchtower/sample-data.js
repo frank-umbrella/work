@@ -570,7 +570,9 @@ function buildFixtures(now) {
     updatedAt: iso(12 * D),
     updatedBy: ADMIN,
   });
-  put("settings/notifications", { intake: true, ipChange: true, omsaWarning: true, diskLow: false, backupDiskAged: true, backupFailure: true, uninstall: true, webhookIpChange: false, webhookAgentUpdated: false, updatedAt: iso(40 * D), updatedBy: ADMIN });
+  put("settings/notifications", { intake: true, ipChange: true, omsaWarning: true, diskLow: false, backupDiskAged: true, backupFailure: true, uninstall: true, webhookIpChange: false, webhookAgentUpdated: false,
+    // Dell hardware alerts: only power supply chat messages turned on.
+    hardwareAlerts: { power: { webhook: true } }, updatedAt: iso(40 * D), updatedBy: ADMIN });
   // settings/backupDiskAge and settings/alertSnooze are left out on purpose
   // so the default threshold and "no fleet snooze" paths render.
 
@@ -851,6 +853,42 @@ function buildFixtures(now) {
       { id: "0:1:1", name: "Physical Disk 0:1:1", controllerId: "0", product: "Example SSD 480GB", vendor: "EXAMPLE", serial: "SAMPLE-PD-0002", capacity: "446.63 GB", status: "Ok", predictiveFailure: "No" },
     ],
   });
+  // Dell hardware (report.omsa.hardware, agent 0.14.59+). hwPart builds
+  // one omreport row; hwAllOk is a healthy T150-sized server, hwFailing
+  // the same layout with a pre-failure DIMM and a lost power supply
+  // (which also loses power supply redundancy). Not-OK parts come first,
+  // the way the agent sends them.
+  const HW_AGENT = "0.14.59";
+  const hwPart = (category, name, status, state, detail) => ({ category, name, status, state: state || null, detail: detail || null });
+  const hwHealthyParts = (o = {}) => [
+    ...["DIMM_A1", "DIMM_A2", "DIMM_B1", "DIMM_B2", ...(o.withB3 ? ["DIMM_B3"] : [])].map(n => hwPart("memory", n, "ok", "Ok", "16 GB DDR4 3200 MT/s (sample)")),
+    hwPart("power", "PS 1", "ok", "Present", "495 W, AC input 230 V (sample)"),
+    ...(o.withPs2 ? [hwPart("power", "PS 2", "ok", "Present", "495 W, AC input 230 V (sample)"), hwPart("power", "PSU redundancy", "ok", "Full")] : []),
+    ...["System Board Fan1", "System Board Fan2", "System Board Fan3", "System Board Fan4"].map((n, i) => hwPart("fan", n, "ok", "Ok", `${5280 + i * 120} RPM (sample)`)),
+    hwPart("fan", "Fan redundancy", "ok", "Full"),
+    hwPart("temperature", "System Board Inlet Temp", "ok", "Ok", "22 C, warning above 42 C (sample)"),
+    hwPart("temperature", "System Board Exhaust Temp", "ok", "Ok", "34 C, warning above 70 C (sample)"),
+    hwPart("temperature", "CPU1 Temp", "ok", "Ok", "48 C, warning above 89 C (sample)"),
+    hwPart("voltage", "System Board 3.3V PG", "ok", "Good"),
+    hwPart("voltage", "PS1 Voltage 1", "ok", "Ok", "230 V (sample)"),
+    hwPart("processor", "CPU1", "ok", "Present", "Example Xeon, 6 cores (sample)"),
+    hwPart("battery", "System Board CMOS Battery", "ok", "Present"),
+    hwPart("battery", "PERC1 ROMB Battery", "ok", "Ready"),
+    hwPart("intrusion", "Main chassis intrusion", "ok", "Not breached"),
+    hwPart("storage", "PERC H330 Adapter (sample)", "ok", "Ok"),
+  ];
+  const hwCats = (over = {}) => ({ memory: "ok", power: "ok", fan: "ok", temperature: "ok", voltage: "ok", processor: "ok", battery: "ok", intrusion: "ok", storage: "ok", ...over });
+  const hwAllOk = (ago) => ({ collectedAt: iso(ago), source: "omsa", overall: "ok", categories: hwCats(), components: hwHealthyParts({ withB3: true, withPs2: true }) });
+  const hwFailing = (ago) => ({
+    collectedAt: iso(ago), source: "omsa", overall: "critical",
+    categories: hwCats({ memory: "warning", power: "critical" }),
+    components: [
+      hwPart("power", "PS 2", "critical", "Lost", "Power supply detected a failure: AC input lost (sample)"),
+      hwPart("power", "PSU redundancy", "critical", "Lost", "Only one power supply is running (sample)"),
+      hwPart("memory", "DIMM_B3", "warning", "Non-critical", "Pre-failure: correctable error rate over the limit (sample)"),
+      ...hwHealthyParts(),
+    ],
+  });
   const wsbJob = (ago, result, err) => ({ startTime: iso(ago), jobType: "Backup", result, jobState: "Completed", errorDescription: err || null });
 
   // ---------------------------------------------------------------------
@@ -888,8 +926,16 @@ function buildFixtures(now) {
     domain: "nwd.sample.example", ramGB: 64, cpu: "Example Xeon E-2236 @ 3.40GHz", cDrive: [446, 302],
     volumes: [vol("C:", 446, 302), vol("D:", 1862, 1203, { label: "Shares" })],
     drives: [drive("PERC H330 Adapter Virtual Disk", 446.63), drive("Example USB Backup Drive 4TB", 3726, { iface: "USB", vendorId: "VID_1234", productId: "PID_5678", mfr: "Example Storage" })],
+    // Dell hardware: a pre-failure DIMM for 3 days and a power supply lost
+    // 6 hours ago (redundancy lost with it). Storage stays healthy.
+    agentVersion: HW_AGENT,
+    top: { hwAlertState: { baselineAt: iso(40 * D), items: [
+      { key: "memory|b3", category: "memory", component: "DIMM_B3", status: "warning", since: iso(3 * D), entryAt: iso(3 * D), entryStatus: "warning", notifiedAt: iso(3 * D), notifiedStatus: "warning", fromState: true },
+      { key: "power|ps2", category: "power", component: "PS 2", status: "critical", since: iso(6 * H), entryAt: iso(6 * H), entryStatus: "critical", notifiedAt: iso(6 * H), notifiedStatus: "critical", fromState: true },
+      { key: "power|psuredundancy", category: "power", component: "PSU redundancy", status: "critical", since: iso(6 * H), entryAt: iso(6 * H), entryStatus: "critical", notifiedAt: iso(6 * H), notifiedStatus: "critical", fromState: true },
+    ] } },
     probes: {
-      omsa: omsaOk(), idrac: idrac(), sentinelone: s1("running"), logmein: lmi("NWD-SRV-01", { state: null, startType: null }),
+      omsa: { ...omsaOk(), hardware: hwFailing(2 * H) }, idrac: idrac(), sentinelone: s1("running"), logmein: lmi("NWD-SRV-01", { state: null, startType: null }),
       wsb: {
         installed: true, version: "10.0.20348", hasPolicy: true,
         lastBackupTime: iso(9 * H), lastBackupResult: "Success", lastSuccessfulBackup: iso(9 * H), nextBackupTime: ahead(15 * H),
@@ -1354,9 +1400,12 @@ function buildFixtures(now) {
   });
   endpoint({
     host: "LRV-ADMIN-01", client: "lrv", hw: "t150", os: "s2019", tag: "SAMPLE12", int: "10.60.10.5", ext: "192.0.2.140", isp: 1, domain: "lrv.sample.example",
+    // Dell hardware: every part OK now (an inlet temperature warning and a
+    // cover opened yesterday are back to normal; see the activity rows).
+    agentVersion: HW_AGENT,
     probes: {
       idrac: idrac(),
-      omsa: omsaOk(),
+      omsa: { ...omsaOk(), hardware: hwAllOk(2 * H) },
       wsb: {
         installed: true, version: "10.0.17763", hasPolicy: true, numberOfVersions: 0, nextBackupTime: ahead(6 * H), frequency: "Daily at 21:30", schedule: ["21:30"],
         targets: [{ path: "\\\\?\\Volume{00000000-0000-0000-0000-000000000301}", label: "LRV-ADMIN-01 DISK_01", type: "Disk", sizeBytes: 4000787030016, freeBytes: 4000000000000, formatDate: iso(1 * D) }],
@@ -1467,6 +1516,20 @@ function buildFixtures(now) {
   connPair("NWD-SRV-01", 14 * D, 2 * H + 10 * MIN, "worker_down");
   planned("NWD-SRV-01", 20 * D, true, "NWD\\it-admin", "shutdown.exe", "Application: Maintenance (Planned)", { comment: "RAM upgrade (sample)" });
   bootEv("NWD-SRV-01", 20 * D - 4 * MIN);
+  // Dell hardware log entries (agent 0.14.59+, kind "hardware"): a power
+  // supply lost with its redundancy, a pre-failure DIMM reported by OMSA
+  // and by the iDRAC, a fan warning that went back to normal, a storage
+  // entry and a hardware log entry. OMSA event IDs follow Dell's table;
+  // the iDRAC message IDs and every text are sample values.
+  const hwEv = (agoMs, cause, detail) => ev("NWD-SRV-01", agoMs, "hardware", cause, detail, { tag: detail.source === "idrac" ? "idrac" : "omsa" });
+  evIds.hwPs2 = hwEv(6 * H, "Power supply critical: PS 2", { category: "power", severity: "critical", source: "omsa", eventId: 1354, component: "PS 2", message: "Power supply detected a failure. Sensor location: PS 2. Power supply state: Present, AC lost (sample)", cleared: false });
+  evIds.hwRedundancy = hwEv(6 * H - 20e3, "Power supply critical: PSU redundancy", { category: "power", severity: "critical", source: "omsa", eventId: 1304, component: "PSU redundancy", message: "Redundancy lost. Redundancy unit: System Board PS Redundancy (sample)", cleared: false });
+  evIds.hwB3 = hwEv(3 * D, "Memory warning: DIMM_B3", { category: "memory", severity: "warning", source: "omsa", eventId: 1403, component: "DIMM_B3", message: "Memory device status is non-critical. Memory device location: DIMM_B3. Possible cause: single bit warning error rate exceeded (sample)", cleared: false });
+  evIds.hwB3Idrac = hwEv(3 * D + 4 * MIN, "Memory warning: DIMM B3", { category: "memory", severity: "warning", source: "idrac", eventId: "MEM0701", component: "DIMM_B3", message: "Correctable memory error rate exceeded for DIMM_B3 (sample)", cleared: false });
+  evIds.hwFanBack = hwEv(5 * D, "Fan back to normal: System Board Fan3", { category: "fan", severity: "info", source: "omsa", eventId: 1102, component: "System Board Fan3", message: "Fan sensor returned to a normal value. Sensor location: System Board Fan3 RPM (sample)", cleared: true });
+  evIds.hwFanWarn = hwEv(5 * D + 2 * H, "Fan warning: System Board Fan3", { category: "fan", severity: "warning", source: "omsa", eventId: 1103, component: "System Board Fan3", message: "Fan sensor detected a warning value. Sensor location: System Board Fan3 RPM, reading 1320 RPM (sample)", cleared: false });
+  evIds.hwStorage = hwEv(9 * D, "Storage warning: Physical Disk 0:1:1", { category: "storage", severity: "warning", source: "omsa", eventId: 2335, component: "Physical Disk 0:1:1", message: "Patrol read found and corrected a media error on Physical Disk 0:1:1 (sample)", cleared: false });
+  evIds.hwLog = hwEv(11 * D, "Hardware warning: Hardware log", { category: "other", severity: "warning", source: "omsa", eventId: 1553, component: "Hardware log", message: "Log size is near or at capacity (sample)", cleared: false });
 
   // HSL-PARTNER-LT: a laptop. Every working day: wake, Wi-Fi on, a
   // network swap at lunch, Wi-Fi off, sleep. Today a VPN flapped eight
@@ -1559,6 +1622,30 @@ function buildFixtures(now) {
   // Older than the laptop's first 50 events: the drawer shows this fleet
   // row until Show older loads the event itself.
   mirror("HSL-PARTNER-LT", "hsl", "endpoint_unexpected_shutdown", evIds.ltBattery, 7 * D + 18 * H - 2 * MIN);
+
+  // Dell hardware activity (worker 0.7.0, type hw_<category>). A row
+  // built from a log entry carries its time in details.at; a state change
+  // seen at check-in has at: null. The 3-day DIMM entries from OMSA and
+  // the iDRAC make one row, as the worker merges them.
+  const hwAct = (h, client, cat, loggedAgo, d) => act(loggedAgo, `hw_${cat}`, host(h), client, {
+    severity: d.severity, source: d.source || null, component: d.component || null, state: d.state || null,
+    message: d.message || null, eventId: d.eventId ?? null, cleared: d.cleared === true, at: d.atAgo == null ? null : iso(d.atAgo),
+  }, agentActor(h));
+  const hwEvDetail = (id) => evDoc("NWD-SRV-01", id).detail;
+  const fromEv = (id, atAgo, extra = {}) => ({ ...hwEvDetail(id), atAgo, ...extra });
+  hwAct("NWD-SRV-01", "nwd", "power", 6 * H - 1 * MIN, fromEv(evIds.hwPs2, 6 * H, { state: "Lost" }));
+  hwAct("NWD-SRV-01", "nwd", "power", 6 * H - 1 * MIN, fromEv(evIds.hwRedundancy, 6 * H - 20e3, { state: "Lost" }));
+  hwAct("NWD-SRV-01", "nwd", "memory", 3 * D - 1 * MIN, fromEv(evIds.hwB3, 3 * D, { state: "Non-critical" }));
+  hwAct("NWD-SRV-01", "nwd", "fan", 5 * D - 1 * MIN, fromEv(evIds.hwFanBack, 5 * D));
+  hwAct("NWD-SRV-01", "nwd", "fan", 5 * D + 2 * H - 1 * MIN, fromEv(evIds.hwFanWarn, 5 * D + 2 * H));
+  hwAct("NWD-SRV-01", "nwd", "storage", 9 * D - 1 * MIN, fromEv(evIds.hwStorage, 9 * D));
+  hwAct("NWD-SRV-01", "nwd", "other", 11 * D - 1 * MIN, fromEv(evIds.hwLog, 11 * D));
+  // LRV-ADMIN-01 (all OK now): an inlet temperature warning that cleared,
+  // and the cover opened and closed, reported by the iDRAC.
+  hwAct("LRV-ADMIN-01", "lrv", "temperature", 20 * H, { severity: "warning", source: "omsa", eventId: 1053, component: "System Board Inlet Temp", state: "Non-critical", message: "Temperature sensor detected a warning value. Sensor location: System Board Inlet Temp, reading 43 C (sample)", atAgo: 20 * H + 1 * MIN });
+  hwAct("LRV-ADMIN-01", "lrv", "temperature", 17 * H, { severity: "info", source: null, component: "System Board Inlet Temp", state: "Ok", cleared: true, atAgo: null });
+  hwAct("LRV-ADMIN-01", "lrv", "intrusion", 30 * H, { severity: "critical", source: "idrac", eventId: "INT0001", component: "Main chassis intrusion", state: "Breached", message: "The chassis is open while the power is on (sample)", atAgo: 30 * H + 2 * MIN });
+  hwAct("LRV-ADMIN-01", "lrv", "intrusion", 29 * H, { severity: "info", source: "idrac", eventId: "INT0002", component: "Main chassis intrusion", message: "The chassis is closed while the power is on (sample)", cleared: true, atAgo: 29 * H + 1 * MIN });
 
   return docs;
 }
