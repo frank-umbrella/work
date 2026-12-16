@@ -970,7 +970,13 @@ function agentSupportsLogmeinEnable(version) {
 
 // Read a time field written by firestoreSetDoc. ISO strings are stored as
 // timestampValue by jsToFsValue, so reading .stringValue alone returns
-// undefined; accept either.
+// undefined; accept either. Every read of a stored time goes through
+// here: before worker 0.6.1 most alert state (omsa / cDriveLow / wsb /
+// backupDiskAge first-warn and last-notified times, the previous WSB
+// attempt, intakeFirstSeenAt, offline periods, pending WSB failures)
+// read .stringValue only, so every throttle saw "never" and every
+// check-in re-sent. Compare two times with sameInstant, not ===:
+// Firestore hands timestamps back in UTC, not as written.
 function fsTimeString(field) {
   if (!field || typeof field !== 'object') return null;
   return field.timestampValue || field.stringValue || null;
@@ -2527,7 +2533,7 @@ async function handleCheckin(request, env, ctx) {
   // multiple times for one persistent condition. Preserve the timestamp
   // through "unknown" so a transient probe miss can't trip the re-fire.
   const omsaCurrent = report?.omsa;
-  const omsaPrevWarnAt = existing?.fields?.omsaFirstWarnAt?.stringValue || null;
+  const omsaPrevWarnAt = fsTimeString(existing?.fields?.omsaFirstWarnAt);
   const omsaInstalled = omsaCurrent?.installed === true;
   const omsaRollup = omsaCurrent?.healthRollup;
   const omsaIsNonOk = omsaInstalled && (omsaRollup === 'warn' || omsaRollup === 'bad');
@@ -2550,7 +2556,7 @@ async function handleCheckin(request, env, ctx) {
   // could forget about a chronic warning. Now: fire on transition AND
   // re-fire weekly while still bad as a reminder. Recovery (back to OK)
   // clears the timestamp so the next occurrence re-arms immediately.
-  const omsaPrevLastNotifiedAt = existing?.fields?.omsaLastNotifiedAt?.stringValue || null;
+  const omsaPrevLastNotifiedAt = fsTimeString(existing?.fields?.omsaLastNotifiedAt);
   const nowMs = Date.now();
   const omsaShouldNotify = omsaIsNonOk
     && shouldSendRecurringAlert(omsaPrevLastNotifiedAt, nowMs);
@@ -2601,7 +2607,7 @@ async function handleCheckin(request, env, ctx) {
   // threshold. Preserve the timestamp through no-measurement check-ins.
   const cDriveHasMeasurement = cDriveFreeGB !== null && cDriveFreePct !== null;
   const cDriveDefinitivelyOk = cDriveHasMeasurement && !cDriveIsLow;
-  const cDrivePrevWarnAt = existing?.fields?.cDriveLowFirstWarnAt?.stringValue || null;
+  const cDrivePrevWarnAt = fsTimeString(existing?.fields?.cDriveLowFirstWarnAt);
   let cDriveLowFirstWarnAt;
   if (cDriveIsLow && !cDrivePrevWarnAt) {
     cDriveLowFirstWarnAt = nowIso;          // OK -> low (fresh warning)
@@ -2618,7 +2624,7 @@ async function handleCheckin(request, env, ctx) {
 
   // 7-day recurring throttle for C: drive low. Fires on OK->low transition
   // AND weekly while still low. Same recovery semantics as OMSA.
-  const cDriveLowPrevLastNotifiedAt = existing?.fields?.cDriveLowLastNotifiedAt?.stringValue || null;
+  const cDriveLowPrevLastNotifiedAt = fsTimeString(existing?.fields?.cDriveLowLastNotifiedAt);
   const cDriveLowShouldNotify = cDriveIsLow
     && shouldSendRecurringAlert(cDriveLowPrevLastNotifiedAt, nowMs);
   let cDriveLowLastNotifiedAt;
@@ -2640,13 +2646,15 @@ async function handleCheckin(request, env, ctx) {
   const wsbInstalled = wsbCurrent?.installed === true;
   const wsbCurrentResult = wsbCurrent?.lastBackupResult;
   const wsbCurrentTime = wsbCurrent?.lastBackupTime;
-  const wsbPrevTime = wsbPrev?.lastBackupTime?.stringValue || null;
+  // The agent sends lastBackupTime with its UTC offset, so it is stored
+  // as a timestamp and comes back in UTC: compare instants, not strings.
+  const wsbPrevTime = fsTimeString(wsbPrev?.lastBackupTime);
   const wsbNewFailure = (
     wsbInstalled
     && wsbCurrentResult
     && wsbCurrentResult !== 'Success'
     && wsbCurrentTime
-    && wsbCurrentTime !== wsbPrevTime  // new attempt since last check-in (or never seen)
+    && !sameInstant(wsbCurrentTime, wsbPrevTime)  // new attempt since last check-in (or never seen)
   );
 
   // 7-day recurring throttle for WSB failure email/webhook. Previously
@@ -2661,7 +2669,7 @@ async function handleCheckin(request, env, ctx) {
     && wsbCurrentResult !== 'Success'
     && wsbCurrentTime;
   const wsbRecovered = wsbInstalled && wsbCurrentResult === 'Success';
-  const wsbPrevLastNotifiedAt = existing?.fields?.wsbLastNotifiedAt?.stringValue || null;
+  const wsbPrevLastNotifiedAt = fsTimeString(existing?.fields?.wsbLastNotifiedAt);
   const wsbShouldNotify = wsbCurrentlyFailing
     && shouldSendRecurringAlert(wsbPrevLastNotifiedAt, nowMs);
   let wsbLastNotifiedAt;
@@ -2690,17 +2698,21 @@ async function handleCheckin(request, env, ctx) {
     return arr.map(v => {
       const m = v.mapValue?.fields || {};
       const out = {};
-      if (m.attemptedAt?.stringValue) out.attemptedAt = m.attemptedAt.stringValue;
+      const attemptedAt = fsTimeString(m.attemptedAt);
+      if (attemptedAt)                out.attemptedAt = attemptedAt;
       if (m.result?.stringValue)      out.result      = m.result.stringValue;
       if (m.detail?.stringValue)      out.detail      = m.detail.stringValue;
       return out;
-    });
+    }).filter(p => p.attemptedAt);
+    // Every real entry has an attempt time. One without it can only be a
+    // leftover from the pre-0.6.1 read bug; it is dropped above rather
+    // than listed as a dateless failure in the next digest.
   })();
   let wsbPendingFailures = wsbPendingPrev.slice();
   // Append the new failure (if any) -- dedup by attemptedAt so a
   // re-checkin of the same attempt doesn't double-count.
   if (wsbNewFailure) {
-    const alreadyIn = wsbPendingFailures.some(p => p.attemptedAt === wsbCurrentTime);
+    const alreadyIn = wsbPendingFailures.some(p => sameInstant(p.attemptedAt, wsbCurrentTime));
     if (!alreadyIn) {
       wsbPendingFailures.push({
         attemptedAt: wsbCurrentTime,
@@ -2728,6 +2740,24 @@ async function handleCheckin(request, env, ctx) {
   } else if (wsbRecovered || !wsbInstalled) {
     wsbPendingFailures = [];
   }
+
+  // ----- 3g. Hyper-V checkpoint files + WSB warnings (worker 0.6.0) -----
+  // Both read their stored state through fsTimeString so the throttle
+  // holds whether Firestore hands back timestampValue or stringValue.
+  const hypervCurrent = report?.hyperv;
+  const hypervPrevPaths = (existing?.fields?.hypervAvhdxPaths?.arrayValue?.values || [])
+    .map((v) => v?.stringValue)
+    .filter(Boolean);
+  const hypervDecision = decideHypervAvhdxAlert({
+    hyperv: hypervCurrent,
+    prevPaths: hypervPrevPaths,
+    prevLastNotifiedAt: fsTimeString(existing?.fields?.hypervAvhdxLastNotifiedAt),
+    nowMs,
+  });
+  const wsbWarnDecision = decideWsbWarningsAlert({
+    wsb: wsbCurrent,
+    prevJobAt: fsTimeString(existing?.fields?.wsbWarningsJobAt),
+  });
 
   // ----- 3f. Detect aged primary backup disk (warn-level advisory) -----
   // Picks the target whose newestBackup is the latest -- that's the disk
@@ -2765,7 +2795,7 @@ async function handleCheckin(request, env, ctx) {
   // "WSB no longer relevant on this host" also clears the gate -- if
   // WSB is uninstalled or reports installed=false, no point tracking.
   const wsbNoLongerInstalled = !wsbInstalled;
-  const backupDiskAgePrevWarnAt = existing?.fields?.backupDiskAgeFirstWarnAt?.stringValue || null;
+  const backupDiskAgePrevWarnAt = fsTimeString(existing?.fields?.backupDiskAgeFirstWarnAt);
   let backupDiskAgeFirstWarnAt;
   if (backupDiskAged && !backupDiskAgePrevWarnAt) {
     backupDiskAgeFirstWarnAt = nowIso;            // OK -> aged (fresh warning)
@@ -2783,7 +2813,7 @@ async function handleCheckin(request, env, ctx) {
   // 7-day recurring throttle for backup-disk-aged. Fires on transition
   // AND weekly reminder while still aged. Recovery (disk swapped or
   // threshold bumped past current age) clears the gate.
-  const backupDiskAgePrevLastNotifiedAt = existing?.fields?.backupDiskAgeLastNotifiedAt?.stringValue || null;
+  const backupDiskAgePrevLastNotifiedAt = fsTimeString(existing?.fields?.backupDiskAgeLastNotifiedAt);
   const backupDiskAgeShouldNotify = backupDiskAged
     && shouldSendRecurringAlert(backupDiskAgePrevLastNotifiedAt, nowMs);
   let backupDiskAgeLastNotifiedAt;
@@ -2952,19 +2982,32 @@ async function handleCheckin(request, env, ctx) {
     return arr.map((v) => {
       const m = v.mapValue?.fields || {};
       const out = {};
-      if (m.startedAt?.stringValue)    out.startedAt    = m.startedAt.stringValue;
-      if (m.endedAt?.stringValue)      out.endedAt      = m.endedAt.stringValue;
+      const startedAt = fsTimeString(m.startedAt);
+      const endedAt = fsTimeString(m.endedAt);
+      if (startedAt)                   out.startedAt    = startedAt;
+      if (endedAt)                     out.endedAt      = endedAt;
       if (m.reason?.stringValue)       out.reason       = m.reason.stringValue;
       if (m.durationSec?.integerValue !== undefined) out.durationSec = parseInt(m.durationSec.integerValue, 10);
       if (m.durationSec?.doubleValue !== undefined)  out.durationSec = m.durationSec.doubleValue;
       if (m.attempts?.integerValue !== undefined)    out.attempts    = parseInt(m.attempts.integerValue, 10);
       return out;
-    });
+    }).filter((p) => p.startedAt);
+    // A stored period with no start can only be a leftover from the
+    // pre-0.6.1 read bug (all such entries collapsed into one dateless
+    // row); the chart cannot place it, so it is dropped above.
   })();
-  const periodKey = (p) => `${p.startedAt}|${p.endedAt || ''}`;
+  // Dedupe by the start instant. Stored starts come back from Firestore
+  // in its own UTC form, so key on the parsed time, not the raw string;
+  // otherwise one period would be listed twice. The agent's copy wins.
+  const periodKey = (p) => {
+    const t = Date.parse(p?.startedAt);
+    return Number.isFinite(t) ? `t${t}` : `s${p?.startedAt}`;
+  };
   const mergedMap = new Map();
   for (const p of previousPeriods) mergedMap.set(periodKey(p), p);
-  for (const p of reportedPeriods) mergedMap.set(periodKey(p), p);
+  for (const p of reportedPeriods) {
+    if (p && typeof p === 'object' && p.startedAt) mergedMap.set(periodKey(p), p);
+  }
   // Prune anything ended >30 days ago. Keep periods with no endedAt
   // (shouldn't happen on a successful check-in but defensive).
   const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
@@ -2972,7 +3015,14 @@ async function handleCheckin(request, env, ctx) {
     if (!p.endedAt) return true;
     const t = Date.parse(p.endedAt);
     return isNaN(t) ? true : t >= cutoff;
-  }).sort((a, b) => (a.startedAt || '').localeCompare(b.startedAt || ''));
+  }).sort((a, b) => {
+    // By instant: stored (UTC from Firestore) and reported starts may be
+    // written differently, so a plain string sort could misorder them.
+    const ta = Date.parse(a.startedAt);
+    const tb = Date.parse(b.startedAt);
+    if (Number.isFinite(ta) && Number.isFinite(tb)) return ta - tb;
+    return String(a.startedAt || '').localeCompare(String(b.startedAt || ''));
+  });
 
   // Intake-email tracking values are referenced inside statusUpdate below
   // (intakeFirstSeenAt + intakeEmailSent), so the calculations MUST be
@@ -2993,7 +3043,7 @@ async function handleCheckin(request, env, ctx) {
   // and we STILL haven't sent (host kept going offline, e.g.) just
   // send on the next check-in regardless -- better late than never.
   const intakeAlreadySent = existing?.fields?.intakeEmailSent?.booleanValue === true;
-  const intakeFirstSeenAtPrev = existing?.fields?.intakeFirstSeenAt?.stringValue || null;
+  const intakeFirstSeenAtPrev = fsTimeString(existing?.fields?.intakeFirstSeenAt);
   const intakeStaleMs = intakeFirstSeenAtPrev
     ? (nowMs - Date.parse(intakeFirstSeenAtPrev))
     : 0;
@@ -3087,6 +3137,17 @@ async function handleCheckin(request, env, ctx) {
     // "WSB pending-failures accumulator" block earlier in this
     // function for the bookkeeping logic.
     wsbPendingFailures,
+    // Hyper-V checkpoint-file alert state (worker 0.6.0): the flagged
+    // paths last seen (lower-cased, sorted, capped) and when the last
+    // email / chat message went out. Only written when this check-in
+    // carried a usable report.hyperv, so a thin report keeps the state.
+    ...(hypervDecision.usable ? {
+      hypervAvhdxPaths: hypervDecision.nextPaths,
+      hypervAvhdxLastNotifiedAt: hypervDecision.nextLastNotifiedAt,
+    } : {}),
+    // lastBackupTime of the last WSB job that got a "completed with
+    // warnings" alert. One alert per job.
+    ...(wsbWarnDecision.fire ? { wsbWarningsJobAt: wsbWarnDecision.jobAt } : {}),
     // Mirror the per-subsystem monitoring flags + snooze timestamp
     // from the agent's config doc into the status doc. The dashboard's
     // fleet listener has the agent doc but doesn't (cheaply) have the
@@ -3131,7 +3192,10 @@ async function handleCheckin(request, env, ctx) {
     // the rich Veeam/WSB/OMSA/etc. data because of a single hiccupy
     // check-in. The drawer rightly trusts whatever report is in the
     // doc, so a partial overwrite would blank entire panels.
-    ...(incomingReportLooksComplete ? { report } : {}),
+    // capReportForStorage trims the Hyper-V and WSB-issue arrays so a
+    // host with hundreds of checkpoint files stays well under
+    // Firestore's 1 MiB document limit.
+    ...(incomingReportLooksComplete ? { report: capReportForStorage(report) } : {}),
     // Promoted to top-level so the dashboard can render it without
     // descending into report.collectedAt on every row, AND can detect
     // a "data stale" condition (reportCollectedAt much older than
@@ -3644,6 +3708,112 @@ async function handleCheckin(request, env, ctx) {
     }
   }
 
+  // ----- 7c. Hyper-V checkpoint files found (worker 0.6.0) -----
+  // Fires when a flagged .avhdx path appears that was not flagged at the
+  // last check-in, then at most every 7 days while any remain. Same
+  // per-endpoint gates as the WSB alert (enabled, monitor flag, host
+  // snooze, per-event snooze 'hyperv', retired). Read-only: Watchtower
+  // reports the files, it never merges or deletes them.
+  const hypervGatesOpen = config.enabled && config.monitorHyperv !== false
+    && !isAlertsSnoozed(config) && !isEventSnoozed(config, 'hyperv') && !isRetired;
+  if (hypervDecision.logFound && hypervGatesOpen) {
+    const msg = buildHypervAvhdxMessage(hypervCurrent, hypervDecision.flagged);
+    ctx.waitUntil(logActivity(env, accessToken, {
+      type: 'hyperv_avhdx_found',
+      actor: { type: 'agent', id: pcId },
+      target: { type: 'host', id: pcId, label: hostname },
+      client: resolvedClient,
+      details: {
+        fileCount: msg.fileCount,
+        totalBytes: msg.totalBytes,
+        running: msg.running.slice(0, 10),
+        newPaths: hypervDecision.newPaths.slice(0, 20),
+      },
+    }));
+  }
+  if (hypervDecision.logCleared) {
+    ctx.waitUntil(logActivity(env, accessToken, {
+      type: 'hyperv_avhdx_cleared',
+      actor: { type: 'agent', id: pcId },
+      target: { type: 'host', id: pcId, label: hostname },
+      client: resolvedClient,
+      details: { previousCount: hypervPrevPaths.length },
+    }));
+  }
+  if (hypervDecision.notify && hypervGatesOpen) {
+    const msg = buildHypervAvhdxMessage(hypervCurrent, hypervDecision.flagged);
+    const hvPayload = {
+      event: 'hyperv_avhdx_found',
+      pcId,
+      hostname,
+      client: resolvedClient,
+      reminder: hypervDecision.reminder,
+      fileCount: msg.fileCount,
+      totalBytes: msg.totalBytes,
+      running: msg.running,
+      lines: msg.lines,
+      when: nowIso,
+    };
+    if (config.emailEnabled && env.RESEND_API_KEY && notifPrefs.emailHypervAvhdx === true) {
+      ctx.waitUntil(
+        sendHypervAvhdxEmail(env, { ...hvPayload, groups: msg.groups })
+          .catch((e) => console.error('Hyper-V checkpoint email failed:', e))
+      );
+    }
+    if (chatAlertAllowed(notifPrefs, config, effectiveWebhookUrl, 'hypervAvhdx')) {
+      ctx.waitUntil(
+        postWebhook(effectiveWebhookUrl, hvPayload).catch((e) => console.error('Webhook POST failed:', e))
+      );
+    }
+  }
+
+  // ----- 7d. WSB completed with warnings (worker 0.6.0) -----
+  // Once per job, only for a job whose result is Success (a failed job
+  // already goes through 7b), so one job never gets both alerts.
+  if (wsbWarnDecision.fire && config.enabled && config.monitorWsb !== false && !isAlertsSnoozed(config) && !isEventSnoozed(config, 'wsb') && !isRetired) {
+    const issues = Array.isArray(wsbCurrent?.lastJobIssues) ? wsbCurrent.lastJobIssues : [];
+    let reasons = wsbIssueReasons(issues);
+    if (!reasons.length) {
+      reasons = [wsbCurrent?.detail || 'Windows Server Backup reported skipped or inconsistent components'];
+    }
+    const hvFlagged = hypervDecision.usable ? hypervDecision.flagged : flaggedAvhdx(hypervCurrent);
+    let avhdxLine = null;
+    if (hvFlagged.length) {
+      const paths = hvFlagged.map((f) => f.path);
+      avhdxLine = `This host also has ${paths.length} Hyper-V checkpoint file${paths.length === 1 ? '' : 's'} older than a day: ${paths.slice(0, 10).join('; ')}${paths.length > 10 ? `; and ${paths.length - 10} more` : ''}`;
+    }
+    const components = wsbWarningComponents(issues);
+    ctx.waitUntil(logActivity(env, accessToken, {
+      type: 'wsb_warnings',
+      actor: { type: 'agent', id: pcId },
+      target: { type: 'host', id: pcId, label: hostname },
+      client: resolvedClient,
+      details: { attemptedAt: wsbWarnDecision.jobAt, components, reasons, avhdxCount: hvFlagged.length },
+    }));
+    const warnPayload = {
+      event: 'wsb_backup_warnings',
+      pcId,
+      hostname,
+      client: resolvedClient,
+      tool: 'Windows Server Backup',
+      attemptedAt: wsbWarnDecision.jobAt,
+      components,
+      reasons,
+      avhdxLine,
+      when: nowIso,
+    };
+    if (config.emailEnabled && env.RESEND_API_KEY && notifPrefs.emailWsbWarnings === true) {
+      ctx.waitUntil(
+        sendWsbWarningsEmail(env, warnPayload).catch((e) => console.error('WSB warnings email failed:', e))
+      );
+    }
+    if (chatAlertAllowed(notifPrefs, config, effectiveWebhookUrl, 'wsbWarnings')) {
+      ctx.waitUntil(
+        postWebhook(effectiveWebhookUrl, warnPayload).catch((e) => console.error('Webhook POST failed:', e))
+      );
+    }
+  }
+
   // ----- 8. Self-clear forceUpdate once the agent has caught up -----
   // The /force-update admin endpoint writes config.forceUpdate=true.
   // Agent's checkin.py then runs the updater regardless of autoUpdate.
@@ -3902,6 +4072,9 @@ function readConfig(doc) {
     monitorWsb: true,
     monitorOmsa: true,
     monitorDisk: true,
+    // Hyper-V checkpoint-file alert (worker 0.6.0). Same meaning as the
+    // flags above; the dashboard can write monitorHyperv=false.
+    monitorHyperv: true,
     // Snooze-all timestamp. When set + in the future, all email +
     // webhook fires for this host are skipped regardless of which
     // subsystem triggered. Lets the operator silence a host that's
@@ -3947,6 +4120,7 @@ function readConfig(doc) {
     monitorWsb: fieldBool(doc.fields.monitorWsb, defaults.monitorWsb),
     monitorOmsa: fieldBool(doc.fields.monitorOmsa, defaults.monitorOmsa),
     monitorDisk: fieldBool(doc.fields.monitorDisk, defaults.monitorDisk),
+    monitorHyperv: fieldBool(doc.fields.monitorHyperv, defaults.monitorHyperv),
     // fsTimeString: the dashboard writes a string, but accept a timestamp too.
     alertsSnoozeUntil: fsTimeString(doc.fields.alertsSnoozeUntil),
     lifecycle: doc.fields.lifecycle?.stringValue === 'retired' ? 'retired' : 'active',
@@ -3959,7 +4133,10 @@ function readConfig(doc) {
       for (const [kind, v] of Object.entries(m)) {
         const inner = v?.mapValue?.fields || {};
         out[kind] = {
-          until:  inner.until?.stringValue || null,
+          // fsTimeString: the dashboard writes a string, but accept a
+          // timestamp too (worker 0.6.0; before, a timestampValue here
+          // read as "not snoozed").
+          until:  fsTimeString(inner.until),
           by:     inner.by?.stringValue || null,
           reason: inner.reason?.stringValue || null,
         };
@@ -4072,6 +4249,7 @@ const EVENT_KIND_LABEL = {
   wsb:           'WSB backup',
   disk:          'C: drive low',
   backupDiskAge: 'WSB backup disk age',
+  hyperv:        'Hyper-V checkpoint files',
 };
 
 // Wrap an email's body content with the standard branded chrome.
@@ -4347,6 +4525,407 @@ async function sendIntakeEmail(env, { pcId, hostname, client, agentVersion, when
 // Fire-and-forget (no await) when called from handleCheckin — activity
 // logging shouldn't block the agent's response on Firestore latency.
 // ─────────────────────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────────────
+// Hyper-V checkpoint files + WSB "completed with warnings" (worker 0.6.0)
+// ─────────────────────────────────────────────────────────────────────
+//
+// Agent 0.14.58 reports report.hyperv (VMs, attached disks and every
+// .avhdx / .avhd differencing disk found next to them) and, in
+// report.wsb, lastJobIssues + lastJobWarnings parsed from WSB's own
+// Backup_Error log. Watchtower only reports these; it never touches a VM.
+//
+// Throttle state lives on the agent doc and is read with fsTimeString:
+// jsToFsValue stores every ISO string as timestampValue, so reading
+// .stringValue alone returns undefined and the throttle never holds.
+
+const HYPERV_AVHDX_MIN_AGE_HOURS = 24;
+const HYPERV_USER_CHECKPOINT_MIN_AGE_HOURS = 7 * 24;
+const HYPERV_STORED_AVHDX_CAP = 200;      // report.hyperv.avhdx kept in Firestore
+const HYPERV_STORED_VMS_CAP = 100;
+const HYPERV_STORED_DISKS_PER_VM = 64;
+const HYPERV_STORED_CHECKPOINTS_PER_VM = 50;
+const HYPERV_ALERT_PATHS_PER_VM = 10;     // paths per VM in one message
+const HYPERV_ALERT_DETAIL_MAX_CHARS = 8000; // keeps Google Chat under its size limit
+const HYPERV_TRACKED_PATHS_CAP = 300;     // hypervAvhdxPaths on the agent doc
+const WSB_STORED_ISSUES_CAP = 50;
+
+// Plain English for the VSS / WSB codes that show up in WSB logs. Same
+// table as the agent's probes/wsb.py WSB_CODE_TEXT.
+const WSB_CODE_TEXT = {
+  '80780175': 'Component was skipped from the shadow copy, so it is not in this backup',
+  '800423F0': 'Inconsistent shadow copy: the snapshot is missing volumes the writer needs',
+  '800423F1': 'Writer ran out of memory or other resources',
+  '800423F2': 'Writer timed out between freeze and thaw',
+  '800423F3': 'Transient writer error; a retry may succeed',
+  '800423F4': 'Non-retryable writer error (for Hyper-V: could not create the backup checkpoint)',
+  '80042336': 'Partial writer failure: some components failed',
+  '80042409': 'Writer status not available (too many backup sessions)',
+  '80004005': 'Unspecified failure (E_FAIL)',
+};
+
+function describeWsbCode(code) {
+  if (code === null || code === undefined) return null;
+  const k = String(code).trim().replace(/^0x/i, '').toUpperCase();
+  return WSB_CODE_TEXT[k] || null;
+}
+
+function _capStrMax(v, max) {
+  if (typeof v !== 'string') return v;
+  return v.length > max ? v.slice(0, max) : v;
+}
+
+// Copy of the report with the new sections capped so one host with
+// hundreds of checkpoint files cannot push the agent doc toward
+// Firestore's 1 MiB limit. The agent already caps avhdx at 500 sorted
+// attached-first then oldest-first; we keep the first 200 of that order.
+// avhdxCount / avhdxTotalBytes stay the true totals.
+function capReportForStorage(report) {
+  if (!report || typeof report !== 'object') return report;
+  let out = report;
+  const hv = report.hyperv;
+  if (hv && typeof hv === 'object') {
+    const h = { ...hv };
+    if (Array.isArray(h.avhdx)) {
+      const sorted = h.avhdx.slice().sort((a, b) => {
+        const aa = a && a.attached ? 0 : 1;
+        const bb = b && b.attached ? 0 : 1;
+        if (aa !== bb) return aa - bb;
+        const ta = Date.parse((a && a.createdAt) || '') || Infinity;
+        const tb = Date.parse((b && b.createdAt) || '') || Infinity;
+        return ta - tb;
+      });
+      if (sorted.length > HYPERV_STORED_AVHDX_CAP) {
+        h.avhdx = sorted.slice(0, HYPERV_STORED_AVHDX_CAP);
+        h.truncated = true;
+      } else {
+        h.avhdx = sorted;
+      }
+    }
+    if (Array.isArray(h.vms)) {
+      h.vms = h.vms.slice(0, HYPERV_STORED_VMS_CAP).map((vm) => {
+        if (!vm || typeof vm !== 'object') return vm;
+        const v = { ...vm };
+        if (Array.isArray(v.disks)) v.disks = v.disks.slice(0, HYPERV_STORED_DISKS_PER_VM);
+        if (Array.isArray(v.checkpoints)) v.checkpoints = v.checkpoints.slice(0, HYPERV_STORED_CHECKPOINTS_PER_VM);
+        return v;
+      });
+    }
+    if (Array.isArray(h.scannedDirs)) h.scannedDirs = h.scannedDirs.slice(0, 50);
+    out = { ...out, hyperv: h };
+  }
+  const w = report.wsb;
+  if (w && typeof w === 'object' && Array.isArray(w.lastJobIssues)) {
+    out = {
+      ...out,
+      wsb: {
+        ...w,
+        lastJobIssues: w.lastJobIssues.slice(0, WSB_STORED_ISSUES_CAP).map((i) => {
+          if (!i || typeof i !== 'object') return i;
+          const c = { ...i };
+          for (const k of ['component', 'errorMessage', 'detailedMessage', 'logFile']) c[k] = _capStrMax(c[k], 500);
+          return c;
+        }),
+      },
+    };
+  }
+  return out;
+}
+
+// Which .avhdx files deserve an alert. All must be 24 hours old or more
+// (files appear normally while a backup runs). Then:
+//   attached to a VM (the VM runs from it)   any verdict except replica
+//   orphaned / backup_leftover / unknown     yes
+//   user_checkpoint                          only after 7 days
+//   replica                                  never
+// Files with no known age are skipped.
+function flaggedAvhdx(hyperv) {
+  if (!hyperv || !Array.isArray(hyperv.avhdx)) return [];
+  return hyperv.avhdx.filter((f) => {
+    if (!f || typeof f.path !== 'string' || !f.path) return false;
+    const age = typeof f.ageHours === 'number' ? f.ageHours : null;
+    if (age === null || age < HYPERV_AVHDX_MIN_AGE_HOURS) return false;
+    if (f.verdict === 'replica') return false;
+    if (f.attached === true) return true;
+    if (f.verdict === 'orphaned' || f.verdict === 'backup_leftover' || f.verdict === 'unknown') return true;
+    if (f.verdict === 'user_checkpoint') return age >= HYPERV_USER_CHECKPOINT_MIN_AGE_HOURS;
+    return false;
+  });
+}
+
+// True when this check-in tells us something definite about the host's
+// checkpoint files (so an empty list really means "none"). A missing
+// section (older agent, probe timeout) or a failed probe with no data
+// keeps the stored state as it is.
+function hypervReportUsable(hyperv) {
+  if (!hyperv || typeof hyperv !== 'object') return false;
+  if (hyperv.isHost === false) return true;
+  if (hyperv.isHost !== true || !Array.isArray(hyperv.avhdx)) return false;
+  if (hyperv._error && hyperv.avhdx.length === 0 && !(Array.isArray(hyperv.vms) && hyperv.vms.length)) return false;
+  return true;
+}
+
+function _trackedPathKey(p) {
+  return String(p || '').replace(/\//g, '\\').toLowerCase();
+}
+
+// Pure decision for the "Hyper-V checkpoint files found" alert.
+//   input: { hyperv, prevPaths: string[] (stored, lower-cased),
+//            prevLastNotifiedAt: ISO|null, nowMs }
+//   out:   { usable, flagged, newPaths, notify, reminder, logFound,
+//            logCleared, nextPaths, nextLastNotifiedAt }
+// Fires when a flagged path appears that was not flagged before, then at
+// most every 7 days while any flagged file remains. Paths that go away
+// do not fire; the list becoming empty logs hyperv_avhdx_cleared.
+function decideHypervAvhdxAlert(input) {
+  const { hyperv, prevLastNotifiedAt, nowMs } = input;
+  const prevPaths = Array.isArray(input.prevPaths) ? input.prevPaths : [];
+  const nowIso = new Date(nowMs).toISOString();
+  if (!hypervReportUsable(hyperv)) {
+    return {
+      usable: false, flagged: [], newPaths: [], notify: false, reminder: false,
+      logFound: false, logCleared: false, nextPaths: undefined, nextLastNotifiedAt: undefined,
+    };
+  }
+  const flagged = hyperv.isHost === true ? flaggedAvhdx(hyperv) : [];
+  const cur = Array.from(new Set(flagged.map((f) => _trackedPathKey(f.path)))).sort();
+  const curTracked = cur.slice(0, HYPERV_TRACKED_PATHS_CAP);
+  const prevSet = new Set(prevPaths.map(_trackedPathKey));
+  const newPaths = curTracked.filter((p) => !prevSet.has(p));
+  if (!cur.length) {
+    return {
+      usable: true, flagged: [], newPaths: [], notify: false, reminder: false,
+      logFound: false, logCleared: prevPaths.length > 0,
+      nextPaths: [], nextLastNotifiedAt: null,
+    };
+  }
+  const isNew = newPaths.length > 0;
+  const reminder = !isNew && shouldSendRecurringAlert(prevLastNotifiedAt, nowMs);
+  const notify = isNew || reminder;
+  return {
+    usable: true, flagged, newPaths, notify, reminder,
+    logFound: isNew, logCleared: false,
+    nextPaths: curTracked,
+    nextLastNotifiedAt: notify ? nowIso : (prevLastNotifiedAt || null),
+  };
+}
+
+function fmtBytes(n) {
+  const b = Number(n);
+  if (!Number.isFinite(b) || b < 0) return '?';
+  if (b < 1024) return `${b} B`;
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let v = b / 1024;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+  return `${v >= 100 ? Math.round(v) : Math.round(v * 10) / 10} ${units[i]}`;
+}
+
+function fmtAgeHours(h) {
+  if (typeof h !== 'number' || !Number.isFinite(h)) return 'age unknown';
+  if (h < 48) return `${Math.round(h)} hours old`;
+  return `${Math.floor(h / 24)} days old`;
+}
+
+function avhdxVerdictWords(f) {
+  switch (f && f.verdict) {
+    case 'orphaned':
+      return f.attached
+        ? 'the VM is running on it but Hyper-V lists no checkpoints (broken chain)'
+        : 'no checkpoint uses it (orphaned)';
+    case 'backup_leftover': return 'left behind by a backup checkpoint';
+    case 'user_checkpoint': return f.attached ? 'checkpoint the VM is running on' : 'checkpoint someone made';
+    case 'replica': return 'Hyper-V Replica';
+    default: return 'cause unknown';
+  }
+}
+
+function _dirOf(p) {
+  const s = String(p || '').replace(/\//g, '\\');
+  const i = s.lastIndexOf('\\');
+  return i > 0 ? s.slice(0, i) : s;
+}
+
+// Message content for the alert, shared by email and chat.
+//   running   one line per VM that runs from a flagged checkpoint file
+//   groups    per VM: { vmName, count, totalBytes, folders, files:[line], more }
+//   lines     flat text lines (running first), capped for chat size
+function buildHypervAvhdxMessage(hyperv, flagged) {
+  const vms = Array.isArray(hyperv && hyperv.vms) ? hyperv.vms : [];
+  const byId = new Map(vms.filter((v) => v && v.id).map((v) => [String(v.id).toLowerCase(), v]));
+  const running = [];
+  const seenRunning = new Set();
+  for (const f of flagged) {
+    if (!f.attached) continue;
+    const key = String(f.vmId || f.vmName || f.path).toLowerCase();
+    if (seenRunning.has(key)) continue;
+    seenRunning.add(key);
+    const vm = f.vmId ? byId.get(String(f.vmId).toLowerCase()) : null;
+    const count = vm && typeof vm.avhdxCount === 'number' ? vm.avhdxCount : flagged.filter((x) => x.vmId === f.vmId).length;
+    const oldest = (vm && vm.oldestAvhdxAt) || f.createdAt || null;
+    const total = vm && typeof vm.avhdxTotalBytes === 'number' ? vm.avhdxTotalBytes : f.sizeBytes;
+    running.push(`${f.vmName || 'Unknown VM'} is running from a checkpoint file: ${f.path}, ${count} checkpoint file${count === 1 ? '' : 's'}, oldest ${oldest ? String(oldest).slice(0, 10) : 'unknown'}, ${fmtBytes(total)} total`);
+  }
+
+  const groupMap = new Map();
+  for (const f of flagged) {
+    const name = f.vmName || 'No VM (not attached to any VM)';
+    if (!groupMap.has(name)) groupMap.set(name, []);
+    groupMap.get(name).push(f);
+  }
+  const groups = [];
+  for (const [vmName, files] of groupMap) {
+    const sorted = files.slice().sort((a, b) => (b.attached === true) - (a.attached === true)
+      || ((b.ageHours || 0) - (a.ageHours || 0)));
+    const shown = sorted.slice(0, HYPERV_ALERT_PATHS_PER_VM);
+    groups.push({
+      vmName,
+      count: files.length,
+      totalBytes: files.reduce((s, f) => s + (Number(f.sizeBytes) || 0), 0),
+      folders: Array.from(new Set(files.map((f) => f.dir || _dirOf(f.path)))).slice(0, 5),
+      files: shown.map((f) => `${f.path} - ${fmtBytes(f.sizeBytes)} - ${fmtAgeHours(f.ageHours)} - ${avhdxVerdictWords(f)}`),
+      more: Math.max(0, files.length - shown.length),
+    });
+  }
+
+  const lines = [...running];
+  for (const g of groups) {
+    lines.push(`${g.vmName}: ${g.count} file${g.count === 1 ? '' : 's'}, ${fmtBytes(g.totalBytes)}, in ${g.folders.join('; ')}`);
+    for (const l of g.files) lines.push(`  ${l}`);
+    if (g.more) lines.push(`  and ${g.more} more`);
+  }
+  let used = 0;
+  const capped = [];
+  for (const l of lines) {
+    if (used + l.length + 1 > HYPERV_ALERT_DETAIL_MAX_CHARS) {
+      capped.push(`(message shortened; ${flagged.length} files in total, see the dashboard)`);
+      break;
+    }
+    capped.push(l);
+    used += l.length + 1;
+  }
+  return {
+    running,
+    groups,
+    lines: capped,
+    fileCount: flagged.length,
+    totalBytes: flagged.reduce((s, f) => s + (Number(f.sizeBytes) || 0), 0),
+  };
+}
+
+// Pure decision for the WSB "completed with warnings" alert: once per
+// job (keyed on lastBackupTime), only when the job itself succeeded, so
+// a failed job (which already gets the failure alert) never alerts twice.
+//   input: { wsb, prevJobAt }  out: { fire, jobAt, nextJobAt }
+function decideWsbWarningsAlert(input) {
+  const w = input && input.wsb;
+  const prevJobAt = (input && input.prevJobAt) || null;
+  const none = { fire: false, jobAt: null, nextJobAt: prevJobAt };
+  if (!w || w.installed !== true) return none;
+  const jobAt = w.lastBackupTime || null;
+  if (!jobAt) return none;
+  if (w.lastBackupResult !== 'Success') return none;
+  const issues = Array.isArray(w.lastJobIssues) ? w.lastJobIssues : [];
+  if (w.lastJobWarnings !== true && issues.length === 0) return none;
+  if (sameInstant(prevJobAt, jobAt)) return none;
+  return { fire: true, jobAt, nextJobAt: jobAt };
+}
+
+// One line per distinct problem: "<component>: <plain text> (<code>)".
+function wsbIssueReasons(issues, max = 10) {
+  const list = Array.isArray(issues) ? issues : [];
+  const seen = new Set();
+  const out = [];
+  for (const i of list) {
+    if (!i || typeof i !== 'object') continue;
+    const code = i.error ? String(i.error).toUpperCase() : null;
+    const main = describeWsbCode(code) || i.errorMessage || 'Error';
+    const det = i.detailedError ? String(i.detailedError).toUpperCase() : null;
+    const detText = det ? (describeWsbCode(det) || i.detailedMessage || null) : null;
+    const line = `${i.component || 'Backup'}: ${main}${code ? ` (${code})` : ''}${det ? `; ${detText || 'detail'} (${det})` : ''}`;
+    if (seen.has(line)) continue;
+    seen.add(line);
+    out.push(line);
+  }
+  const shown = out.slice(0, max);
+  if (out.length > max) shown.push(`and ${out.length - max} more`);
+  return shown;
+}
+
+function wsbWarningComponents(issues) {
+  return Array.from(new Set((Array.isArray(issues) ? issues : [])
+    .map((i) => i && i.component).filter(Boolean))).slice(0, 20);
+}
+
+function hypervAvhdxFacts(p) {
+  const facts = [];
+  if (p.running && p.running.length) {
+    facts.push({ label: 'Running from a checkpoint file', value: p.running.join('\n'), icon: 'STAR' });
+  }
+  facts.push({ label: 'Checkpoint files', value: `${p.fileCount} file${p.fileCount === 1 ? '' : 's'}, ${fmtBytes(p.totalBytes)}${p.reminder ? ' (weekly reminder)' : ''}`, icon: 'DESCRIPTION' });
+  if (p.lines && p.lines.length) {
+    const detail = p.lines.slice(p.running ? p.running.length : 0).join('\n');
+    if (detail) facts.push({ label: 'Files', value: detail, icon: 'DESCRIPTION' });
+  }
+  return facts;
+}
+
+function wsbWarningsFacts(p) {
+  const facts = [];
+  if (p.attemptedAt) facts.push({ label: 'Backup', value: `started ${fmtWhen(p.attemptedAt)}, finished with warnings`, icon: 'CLOCK' });
+  if (p.components && p.components.length) facts.push({ label: 'Affected', value: p.components.join(', '), icon: 'BOOKMARK' });
+  if (p.reasons && p.reasons.length) facts.push({ label: 'Reasons', value: p.reasons.join('\n'), icon: 'DESCRIPTION' });
+  if (p.avhdxLine) facts.push({ label: 'Checkpoint files on this host', value: p.avhdxLine, icon: 'STAR' });
+  return facts;
+}
+
+async function sendHypervAvhdxEmail(env, p) {
+  const severity = p.running && p.running.length ? 'critical' : 'warn';
+  const subject = `[Watchtower] ${p.hostname} · Hyper-V checkpoint files found · ${p.fileCount} file${p.fileCount === 1 ? '' : 's'}${p.running && p.running.length ? ' · VM running from a checkpoint' : ''}`;
+  const runningHtml = (p.running || []).map((l) => `<div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:10px 14px;margin-bottom:10px;color:#7f1d1d;font-size:13.5px;line-height:1.5;"><b>${escapeHtml(l)}</b></div>`).join('');
+  const groupsHtml = (p.groups || []).map((g) => `
+    <div style="margin:14px 0 6px;font-size:13px;color:#1a1f2b;"><b>${escapeHtml(g.vmName)}</b>: ${g.count} file${g.count === 1 ? '' : 's'}, ${escapeHtml(fmtBytes(g.totalBytes))}, in ${escapeHtml(g.folders.join('; '))}</div>
+    <div style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px;color:#475063;line-height:1.6;word-break:break-all;">
+      ${g.files.map((l) => `<div>${escapeHtml(l)}</div>`).join('')}
+      ${g.more ? `<div>and ${g.more} more</div>` : ''}
+    </div>`).join('');
+  const bodyHtml = `
+    <p style="font-size:15px;color:#1a1f2b;line-height:1.55;margin:0 0 16px;">
+      Checkpoint (.avhdx) files older than a day were found on this Hyper-V host. They can stop backups from completing cleanly, and a VM that runs from a checkpoint file for a long time leaves its main disk out of date. Watchtower only reports this; it has not changed anything. Review in Hyper-V Manager before merging or deleting anything.
+    </p>
+    ${runningHtml}
+    ${groupsHtml}
+  `;
+  const html = renderEmailShell({
+    client: p.client, hostname: p.hostname, pcId: p.pcId,
+    headline: 'Hyper-V checkpoint files found',
+    severity,
+    bandText: `Hyper-V · ${p.fileCount} checkpoint file${p.fileCount === 1 ? '' : 's'}${p.reminder ? ' · weekly reminder' : ''}`,
+    bodyHtml,
+    eventKind: 'hyperv',
+  });
+  await postResendEmail(env, { subject, html });
+}
+
+async function sendWsbWarningsEmail(env, p) {
+  const subject = `[Watchtower] ${p.hostname} · Windows Server Backup completed with warnings`;
+  const bodyHtml = `
+    <p style="font-size:15px;color:#1a1f2b;line-height:1.55;margin:0 0 16px;">
+      The last Windows Server Backup job${p.attemptedAt ? ` (started ${escapeHtml(fmtWhen(p.attemptedAt))})` : ''} finished, but some components were skipped or inconsistent, so they may not be in this backup.
+    </p>
+    ${(p.reasons || []).map((l) => `<div style="font-size:13px;color:#78350f;background:#fef3c7;border:1px solid #fcd34d;border-radius:8px;padding:8px 12px;margin-bottom:8px;line-height:1.5;">${escapeHtml(l)}</div>`).join('')}
+    ${p.avhdxLine ? `<div style="font-size:13px;color:#7f1d1d;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:8px 12px;margin-top:12px;line-height:1.5;word-break:break-all;">${escapeHtml(p.avhdxLine)}</div>` : ''}
+  `;
+  const html = renderEmailShell({
+    client: p.client, hostname: p.hostname, pcId: p.pcId,
+    headline: 'Backup completed with warnings',
+    severity: 'warn',
+    bandText: 'Windows Server Backup · warnings',
+    bodyHtml,
+    eventKind: 'wsb',
+  });
+  await postResendEmail(env, { subject, html });
+}
+
 async function logActivity(env, accessToken, event) {
   const nowIso = new Date().toISOString();
   const id = `${nowIso.replace(/[:.]/g, '-')}-${randomShortId()}`;
@@ -4905,6 +5484,17 @@ function eventMeta(p) {
         severity: 'info',
         context: `${p.from || '?'} to ${p.to || '?'}${p.forced ? ' (forced)' : ''}`,
       };
+    case 'hyperv_avhdx_found': {
+      const n = p.fileCount || 0;
+      const running = p.running && p.running.length;
+      return {
+        headline: 'Hyper-V checkpoint files found',
+        severity: running ? 'critical' : 'warn',
+        context: `${running ? `${p.running.length} VM${p.running.length === 1 ? '' : 's'} running from a checkpoint, ` : ''}${n} file${n === 1 ? '' : 's'}, ${fmtBytes(p.totalBytes)}${p.reminder ? ' (reminder)' : ''}`,
+      };
+    }
+    case 'wsb_backup_warnings':
+      return { headline: 'Windows Server Backup completed with warnings', severity: 'warn', context: p.components && p.components.length ? `${p.components.length} component${p.components.length === 1 ? '' : 's'} affected` : null };
     case 'logmein_down':
       return { headline: 'LogMeIn Went Offline', severity: 'warn', context: p.cause || null };
     case 'endpoint_unexpected_shutdown':
@@ -5055,6 +5645,12 @@ function _slackFacts(p) {
     case 'endpoint_crash':
       for (const f of endpointEventFacts(p)) add(f.label, f.value);
       break;
+    case 'hyperv_avhdx_found':
+      for (const f of hypervAvhdxFacts(p)) add(f.label, String(f.value).slice(0, 1900));
+      break;
+    case 'wsb_backup_warnings':
+      for (const f of wsbWarningsFacts(p)) add(f.label, String(f.value).slice(0, 1900));
+      break;
   }
   if (p.when) add('When', fmtWhen(p.when));
   // Slack caps `fields` at 10; truncate if we got carried away.
@@ -5124,6 +5720,12 @@ function buildTeamsMessageCard(p, summary, meta) {
     case 'endpoint_unexpected_shutdown':
     case 'endpoint_crash':
       for (const f of endpointEventFacts(p)) facts.push({ name: f.label, value: f.value });
+      break;
+    case 'hyperv_avhdx_found':
+      for (const f of hypervAvhdxFacts(p)) facts.push({ name: f.label, value: escapeHtml(f.value).replace(/\n/g, '<br>') });
+      break;
+    case 'wsb_backup_warnings':
+      for (const f of wsbWarningsFacts(p)) facts.push({ name: f.label, value: escapeHtml(f.value).replace(/\n/g, '<br>') });
       break;
   }
 
@@ -5209,6 +5811,12 @@ function buildDiscordEmbed(p, summary, meta) {
     case 'endpoint_unexpected_shutdown':
     case 'endpoint_crash':
       for (const f of endpointEventFacts(p)) fields.push({ name: f.label, value: f.value, inline: false });
+      break;
+    case 'hyperv_avhdx_found':
+      for (const f of hypervAvhdxFacts(p)) fields.push({ name: f.label, value: String(f.value).slice(0, 1024), inline: false });
+      break;
+    case 'wsb_backup_warnings':
+      for (const f of wsbWarningsFacts(p)) fields.push({ name: f.label, value: String(f.value).slice(0, 1024), inline: false });
       break;
   }
   if (p.when) fields.push({ name: 'When', value: fmtWhen(p.when), inline: true });
@@ -5354,6 +5962,12 @@ function buildGoogleChatCard(p, summary, meta) {
     case 'endpoint_crash':
       for (const f of endpointEventFacts(p)) widgets.push(_gchatFact(f.label, escapeHtml(f.value), f.icon));
       break;
+    case 'hyperv_avhdx_found':
+      for (const f of hypervAvhdxFacts(p)) widgets.push(_gchatFact(f.label, escapeHtml(f.value), f.icon));
+      break;
+    case 'wsb_backup_warnings':
+      for (const f of wsbWarningsFacts(p)) widgets.push(_gchatFact(f.label, escapeHtml(f.value), f.icon));
+      break;
   }
 
   if (p.when) widgets.push(_gchatFact('When', fmtWhen(p.when), 'CLOCK'));
@@ -5444,6 +6058,10 @@ function humanSummary(p) {
       return `${prefix} · ${host} decommissioned by admin`;
     case 'agent_updated':
       return `${prefix} · ${p.direction === 'downgrade' ? 'Agent downgraded' : 'Agent updated'} on ${host}: ${p.from || '?'} to ${p.to || '?'}${p.forced ? ' (forced from the dashboard)' : ''}`;
+    case 'hyperv_avhdx_found':
+      return `${prefix} · ${p.running && p.running.length ? `VM running from a checkpoint file on ${host}` : `Hyper-V checkpoint files found on ${host}`} (${p.fileCount || 0} file${p.fileCount === 1 ? '' : 's'})`;
+    case 'wsb_backup_warnings':
+      return `${prefix} · Windows Server Backup completed with warnings on ${host}`;
     case 'logmein_down':
       return `${prefix} · LogMeIn went offline on endpoint ${host}`;
     case 'endpoint_unexpected_shutdown':
@@ -5536,7 +6154,14 @@ const WEBHOOK_PREF_KEYS = {
   backupFailure: ['webhookBackupFailure', true],
   agentUpdated: ['webhookAgentUpdated', false],
   endpointEvents: ['webhookEndpointEvents', false],
+  // Worker 0.6.0: new alert types, chat on by default.
+  wsbWarnings: ['webhookWsbWarnings', true],
+  hypervAvhdx: ['webhookHypervAvhdx', true],
 };
+
+// Email switches for alert types added after the NOTIF_KEYS set. These
+// default OFF: only an explicit true sends email.
+const EMAIL_OPT_IN_KEYS = ['emailEndpointEvents', 'emailWsbWarnings', 'emailHypervAvhdx'];
 
 // Pure: settings/notifications document (Firestore REST shape, or null)
 // -> plain prefs object with every default filled in. Only a real
@@ -5547,9 +6172,9 @@ function notificationPrefsFromDoc(doc) {
   // settings doc has never been written.
   for (const k of NOTIF_KEYS) out[k] = true;
   for (const [field, dflt] of Object.values(WEBHOOK_PREF_KEYS)) out[field] = dflt;
-  // Endpoint event email (worker 0.4.0): default OFF, only an explicit
-  // true turns it on.
-  out.emailEndpointEvents = false;
+  // Endpoint event email (worker 0.4.0) and the 0.6.0 WSB-warnings and
+  // Hyper-V checkpoint emails: default OFF, only an explicit true.
+  for (const k of EMAIL_OPT_IN_KEYS) out[k] = false;
   const f = doc && doc.fields;
   if (!f) return out;
   for (const k of NOTIF_KEYS) {
@@ -5561,7 +6186,7 @@ function notificationPrefsFromDoc(doc) {
     if (typeof v === 'boolean') out[field] = v;
   }
   out.webhookAgentUpdated = agentUpdatedPrefFromDoc(doc);
-  out.emailEndpointEvents = f.emailEndpointEvents?.booleanValue === true;
+  for (const k of EMAIL_OPT_IN_KEYS) out[k] = f[k]?.booleanValue === true;
   return out;
 }
 

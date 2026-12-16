@@ -72,12 +72,23 @@ def _hyperv_parent_host():
                     return None
             netbios = _read("PhysicalHostName") or _read("HostName")
             fqdn = _read("PhysicalHostNameFullyQualified")
+            # The VM's own identity as the host knows it (agent 0.14.58+).
+            # VirtualMachineId is the same GUID as Get-VM's VMId on the
+            # host, so the dashboard can match this guest to the host's
+            # report.hyperv.vms[].id. Lower-cased to match the host side.
+            vm_id = _read("VirtualMachineId")
+            vm_name = _read("VirtualMachineName")
             # Prefer the bare name for matching against other Watchtower
             # endpoints (which report cs.Name = NetBIOS), keep FQDN as
             # a tooltip detail. Empty NetBIOS = nothing to surface.
             if not netbios:
                 return None
-            return {"name": netbios, "fqdn": fqdn}
+            return {
+                "name": netbios,
+                "fqdn": fqdn,
+                "vmId": vm_id.strip("{}").lower() if vm_id else None,
+                "vmName": vm_name,
+            }
     except (FileNotFoundError, OSError):
         return None
 

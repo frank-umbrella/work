@@ -54,11 +54,12 @@ function test(name, fn) {
 const fsDoc = (obj) => ({ fields: Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, typeof v === 'boolean' ? { booleanValue: v } : { stringValue: String(v) }])) });
 
 // Types that already posted a chat message before 0.5.0: default ON.
-const CHAT_ON_TYPES = ['intake', 'ipChange', 'omsaWarning', 'diskLow', 'backupDiskAged', 'backupFailure'];
+const CHAT_ON_TYPES = ['intake', 'ipChange', 'omsaWarning', 'diskLow', 'backupDiskAged', 'backupFailure', 'wsbWarnings', 'hypervAvhdx'];
 const CHAT_FIELD = {
   intake: 'webhookIntake', ipChange: 'webhookIpChange', omsaWarning: 'webhookOmsaWarning',
   diskLow: 'webhookDiskLow', backupDiskAged: 'webhookBackupDiskAged', backupFailure: 'webhookBackupFailure',
   agentUpdated: 'webhookAgentUpdated', endpointEvents: 'webhookEndpointEvents',
+  wsbWarnings: 'webhookWsbWarnings', hypervAvhdx: 'webhookHypervAvhdx',
 };
 const URL_GCHAT = 'https://chat.googleapis.com/v1/spaces/SAMPLE/messages?key=x&token=y';
 const CFG = { enabled: true, webhookEnabled: null };
@@ -170,7 +171,7 @@ test('every check-in chat send is gated by its own type', () => {
   }
   assert.ok(raw.includes("prefOn: webhookTypeOn(notifPrefs, 'agentUpdated')"), 'agent updated reads the shared switch');
   const sends = raw.match(/postWebhook\((effectiveWebhookUrl|ac\.webhookUrl),/g) || [];
-  assert.equal(sends.length, 8, 'six check-in types + agent updated + endpoint events');
+  assert.equal(sends.length, 10, 'eight check-in types + agent updated + endpoint events');
 });
 
 test('agent updated decision unchanged when the switch is read through the helper', () => {

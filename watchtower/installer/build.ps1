@@ -172,6 +172,7 @@ if (-not $SkipPyInstaller) {
             --hidden-import probes.defender `
             --hidden-import probes.veeam `
             --hidden-import probes.wsb `
+            --hidden-import probes.hyperv `
             --hidden-import probes.carbonite `
             --hidden-import probes.ibackup `
             --hidden-import probes.logmein `
