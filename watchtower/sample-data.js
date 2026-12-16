@@ -931,8 +931,94 @@ function buildFixtures(now) {
   // ---------------------------------------------------------------------
   // Harbor Street Law
   // ---------------------------------------------------------------------
+  // Hyper-V details (v0.14.191, agent 0.14.58+) for HSL-HYP-01. All names
+  // and paths are fictional. Four VMs:
+  //   HSL-DC-01      healthy generation 2 VM; its own agent agrees on uptime
+  //   HSL-FILE-01    the bad case: running from an .avhdx for 13 days with
+  //                  40 checkpoint files back to June, none listed by
+  //                  Hyper-V; Windows restarted inside it while the VM
+  //                  kept running (uptime mismatch); WSB skipped it
+  //   HSL-PRINT-01   generation 1, boots from IDE; a checkpoint made on
+  //                  purpose 6 hours ago (the "under 24 hours" case)
+  //   HSL-CASEDB-01  a Replica copy, off, with replica recovery points
+  // Plus two .avhdx files in an old folder that no VM points at.
+  const HV_DIR = "E:\\Hyper-V\\Virtual Hard Disks";
+  const hvGuid = (n) => {
+    const h = (x, len) => ((x * 2654435761) >>> 0).toString(16).padStart(8, "0").repeat(2).slice(0, len).toUpperCase();
+    return `${h(n + 1, 8)}-${h(n + 7, 4)}-4${h(n + 3, 3)}-9${h(n + 5, 3)}-${h(n + 11, 12)}`;
+  };
+  const GB = 1073741824;
+  const hvFile = (dir, name, o) => ({ path: `${dir}\\${name}`, fileName: name, dir, sizeBytes: o.size, createdAt: iso(o.ago), modifiedAt: iso(o.modAgo ?? Math.max(0, o.ago - 2 * H)), ageHours: Math.round(((o.ago - 2 * H) / H) * 10) / 10, vmId: o.vmId ?? null, vmName: o.vmName ?? null, attached: !!o.attached, verdict: o.verdict });
+  const hvVm = {
+    dc: { id: "5a3e1c20-0000-4000-8000-00000000dc01", name: "HSL-DC-01" },
+    file: { id: "5a3e1c20-0000-4000-8000-0000000f1e01", name: "HSL-FILE-01" },
+    print: { id: "5a3e1c20-0000-4000-8000-00000000b701", name: "HSL-PRINT-01" },
+    casedb: { id: "5a3e1c20-0000-4000-8000-00000000cd01", name: "HSL-CASEDB-01" },
+  };
+  const fileDir = `${HV_DIR}\\HSL-FILE-01\\Client files archive`;
+  const fileAvhdx = [];
+  for (let i = 0; i < 40; i++) {
+    // 185 days ago (June) down to 13 days ago, roughly every 4.4 days.
+    const ago = Math.round((185 - i * 4.4) * D);
+    const last = i === 39;
+    fileAvhdx.push(hvFile(fileDir, `HSL-FILE-01_Data_${hvGuid(i)}.avhdx`, {
+      ago, modAgo: last ? 20 * MIN : ago - 3 * H, size: Math.round((last ? 214 : 2 + ((i * 37) % 29)) * GB),
+      vmId: hvVm.file.id, vmName: hvVm.file.name, attached: last,
+      verdict: i % 4 === 3 ? "orphaned" : "backup_leftover",
+    }));
+  }
+  const printAvhdx = hvFile(`${HV_DIR}\\HSL-PRINT-01`, `HSL-PRINT-01_${hvGuid(90)}.avhdx`, { ago: 6 * H, modAgo: 5 * MIN, size: Math.round(1.3 * GB), vmId: hvVm.print.id, vmName: hvVm.print.name, attached: true, verdict: "user_checkpoint" });
+  const replicaAvhdx = [14, 7, 1].map((dAgo, i) => hvFile(`${HV_DIR}\\Replica\\HSL-CASEDB-01`, `HSL-CASEDB-01_${hvGuid(120 + i)}.avhdx`, { ago: dAgo * D, size: Math.round((4 + i) * GB), vmId: hvVm.casedb.id, vmName: hvVm.casedb.name, verdict: "replica" }));
+  const looseAvhdx = [hvFile(`${HV_DIR}\\Old`, `OLD-SCAN-VM_${hvGuid(200)}.avhdx`, { ago: 400 * D, size: Math.round(11 * GB), verdict: "orphaned" }),
+    hvFile(`${HV_DIR}\\Old`, `OLD-SCAN-VM_${hvGuid(201)}.avhdx`, { ago: 380 * D, size: Math.round(3 * GB), verdict: "unknown" })];
+  const allAvhdx = [...fileAvhdx, printAvhdx, ...replicaAvhdx, ...looseAvhdx];
+  const sumBytes = (list) => list.reduce((s, f) => s + f.sizeBytes, 0);
+  const hvDisk = (type, num, loc, dir, name, sizeGB, o = {}) => ({ controllerType: type, controllerNumber: num, controllerLocation: loc, path: `${dir}\\${name}`, fileName: name, isAvhdx: /\.avhdx$/i.test(name), sizeBytes: Math.round(sizeGB * GB), exists: o.exists !== false });
+  const hypervSample = {
+    isHost: true, collectedAt: iso(2 * H),
+    defaultVhdPath: HV_DIR, defaultVmPath: "E:\\Hyper-V",
+    vms: [
+      { ...hvVm.dc, state: "Running", generation: 2, configVersion: "10.0", uptimeSec: Math.round((3 * D + 2 * H + 2 * MIN) / 1000),
+        checkpointsEnabled: true, checkpointType: "Production", automaticCheckpoints: false,
+        autoStartAction: "StartIfRunning", autoStartDelaySec: 0, autoStopAction: "ShutDown", replicationMode: "None",
+        disks: [hvDisk("SCSI", 0, 0, `${HV_DIR}\\HSL-DC-01`, "HSL-DC-01_OS.vhdx", 127)],
+        checkpoints: [], runningOnAvhdx: false, avhdxCount: 0, avhdxTotalBytes: 0, oldestAvhdxAt: null },
+      { ...hvVm.file, state: "Running", generation: 2, configVersion: "9.0", uptimeSec: Math.round((41 * D - 2 * H) / 1000),
+        checkpointsEnabled: true, checkpointType: "Standard", automaticCheckpoints: true,
+        autoStartAction: "Start", autoStartDelaySec: 120, autoStopAction: "Save", replicationMode: "None",
+        disks: [
+          hvDisk("SCSI", 0, 0, `${HV_DIR}\\HSL-FILE-01`, "HSL-FILE-01_OS.vhdx", 127),
+          { ...hvDisk("SCSI", 0, 1, fileDir, fileAvhdx[39].fileName, 214) },
+        ],
+        checkpoints: [], runningOnAvhdx: true, avhdxCount: fileAvhdx.length, avhdxTotalBytes: sumBytes(fileAvhdx), oldestAvhdxAt: fileAvhdx[0].createdAt },
+      { ...hvVm.print, state: "Running", generation: 1, configVersion: "8.0", uptimeSec: Math.round((12 * D) / 1000),
+        checkpointsEnabled: true, checkpointType: "Standard", automaticCheckpoints: false,
+        autoStartAction: "Start", autoStartDelaySec: 300, autoStopAction: "TurnOff", replicationMode: "None",
+        disks: [
+          hvDisk("IDE", 0, 0, `${HV_DIR}\\HSL-PRINT-01`, printAvhdx.fileName, 60),
+          hvDisk("SCSI", 0, 0, `${HV_DIR}\\HSL-PRINT-01`, "HSL-PRINT-01_Spool.vhdx", 40),
+        ],
+        checkpoints: [{ name: "Before print driver update (sample)", type: "Standard", createdAt: printAvhdx.createdAt, parentName: null }],
+        runningOnAvhdx: true, avhdxCount: 1, avhdxTotalBytes: printAvhdx.sizeBytes, oldestAvhdxAt: printAvhdx.createdAt },
+      { ...hvVm.casedb, state: "Off", generation: 2, configVersion: "10.0", uptimeSec: 0,
+        checkpointsEnabled: true, checkpointType: "Production", automaticCheckpoints: false,
+        autoStartAction: "Nothing", autoStartDelaySec: 0, autoStopAction: "TurnOff", replicationMode: "Replica",
+        disks: [hvDisk("SCSI", 0, 0, `${HV_DIR}\\Replica\\HSL-CASEDB-01`, "HSL-CASEDB-01_OS.vhdx", 200)],
+        checkpoints: replicaAvhdx.map((f, i) => ({ name: `Recovery point ${i + 1} (sample)`, type: "Replica", createdAt: f.createdAt, parentName: i ? `Recovery point ${i} (sample)` : null })),
+        runningOnAvhdx: false, avhdxCount: replicaAvhdx.length, avhdxTotalBytes: sumBytes(replicaAvhdx), oldestAvhdxAt: replicaAvhdx[0].createdAt },
+    ],
+    avhdx: allAvhdx,
+    avhdxCount: allAvhdx.length, avhdxTotalBytes: sumBytes(allAvhdx),
+    scannedDirs: [HV_DIR, `${HV_DIR}\\HSL-FILE-01`, fileDir, `${HV_DIR}\\HSL-PRINT-01`, `${HV_DIR}\\Replica\\HSL-CASEDB-01`, `${HV_DIR}\\Old`],
+    truncated: false,
+  };
+  const hvSkip = (component, detailedError, detailedMessage) => ({
+    component, error: "80780175", errorMessage: "Component was skipped from volume shadow copy.",
+    detailedError, detailedMessage, logFile: "C:\\Windows\\Logs\\WindowsServerBackup\\Backup_Error-sample.log", at: iso(10 * H),
+  });
   endpoint({
     host: "HSL-HYP-01", client: "hsl", hw: "r650", os: "s2022", tag: "SAMPLE6", int: "10.30.0.5", ext: "198.51.100.20", isp: 1,
+    agentVersion: "0.14.58",
     ipGeo: IPGEO_SAMPLE_CABLE,
     domain: "hsl.sample.example", isHypervisor: true, ramGB: 256, cpu: "Example Xeon Silver 4310 @ 2.10GHz", cDrive: [222, 118],
     volumes: [vol("C:", 222, 118), vol("E:", 7450, 2210, { label: "VMs" })],
@@ -958,7 +1044,14 @@ function buildFixtures(now) {
           wsbJob(34 * H, "Failed", "The network path was not found. (sample)"),
           wsbJob(2 * D + 3 * H, "Success"), wsbJob(3 * D + 3 * H, "Success"),
         ],
+        // Agent 0.14.58+: the last job's warnings and skipped items.
+        lastJobWarnings: true,
+        lastJobIssues: [
+          hvSkip("HSL-FILE-01", "800423F4", "The writer experienced a non-transient error. If the backup process is retried, the error is likely to reoccur."),
+          hvSkip("HSL-PRINT-01", "800423F3", "The writer experienced a transient error. If the backup process is retried, the error may not reoccur."),
+        ],
       },
+      hyperv: hypervSample,
     },
     defender: "on",
     top: {
@@ -971,12 +1064,17 @@ function buildFixtures(now) {
   endpoint({
     host: "HSL-DC-01", client: "hsl", hw: "hyperv", os: "s2022", int: "10.30.0.10", ext: "198.51.100.20", isp: 1,
     domain: "hsl.sample.example", ramGB: 8, cDrive: [127, 71], physicalHost: { name: "HSL-HYP-01", fqdn: "HSL-HYP-01.hsl.sample.example" },
+    // A non-host on agent 0.14.58+ says so (the drawer shows no Hyper-V section).
+    agentVersion: "0.14.58", probes: { hyperv: { isHost: false } },
     defender: "on",
     config: { physicalHostManual: { hostname: "HSL-HYP-01", setAt: iso(30 * D), setBy: ADMIN } },
   });
   endpoint({
     host: "HSL-FILE-01", client: "hsl", hw: "hyperv", os: "s2019", int: "10.30.0.11", ext: "198.51.100.20", isp: 1,
-    domain: "hsl.sample.example", ramGB: 16, cDrive: [127, 3.6], physicalHost: { name: "HSL-HYP-01", fqdn: "HSL-HYP-01.hsl.sample.example" },
+    // Agent 0.14.58+ guest: reports the VM id and name from Integration
+    // Services, so it matches the host's VM by id (HSL-DC-01 matches by name).
+    domain: "hsl.sample.example", ramGB: 16, cDrive: [127, 3.6], physicalHost: { name: "HSL-HYP-01", fqdn: "HSL-HYP-01.hsl.sample.example", vmId: hvVm.file.id, vmName: hvVm.file.name },
+    agentVersion: "0.14.58",
     volumes: [vol("C:", 127, 3.6), vol("D:", 2047, 96.2, { label: "Client files" })],
     probes: { sentinelone: s1("running") },
     defender: "passive",
@@ -1410,6 +1508,9 @@ function buildFixtures(now) {
   act(6 * H, "agent_decommissioned", host("CRF-SHOP-PC"), "crf", { reason: "Replaced by a new shop endpoint (sample)" }, adminActor());
   act(10 * H, "wsb_failure", host("HSL-HYP-01"), "hsl", { result: "Failed" }, agentActor("HSL-HYP-01"));
   act(11 * H, "wsb_failure", host("BVP-SRV-01"), "bvp", { result: "Failed" }, agentActor("BVP-SRV-01"));
+  act(10 * H - 5 * MIN, "wsb_warnings", host("HSL-HYP-01"), "hsl", { count: 2, components: ["HSL-FILE-01", "HSL-PRINT-01"] }, agentActor("HSL-HYP-01"));
+  act(8 * D, "hyperv_avhdx_found", host("HSL-HYP-01"), "hsl", { count: 46, vmNames: ["HSL-FILE-01"], runningOnAvhdx: true, totalBytes: hypervSample.avhdxTotalBytes }, agentActor("HSL-HYP-01"));
+  act(60 * D, "hyperv_avhdx_cleared", host("HSL-HYP-01"), "hsl", { count: 0 }, agentActor("HSL-HYP-01"));
   act(20 * H, "endpoint_note_added", host("HSL-HYP-01"), "hsl", { eventKind: "wsb" }, adminActor());
   act(26 * H, "alerts_snoozed", host("BVP-NURSE-01"), "bvp", { kind: "wu-critical", hours: 72 }, adminActor(TECH));
   act(30 * H, "monitoring_disabled", host("BVP-LAB-PC"), "bvp", { kind: "disk", monitorField: "monitorDisk" }, adminActor(TECH));

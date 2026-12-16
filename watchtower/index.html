@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- The version in this title is also set from APP_VERSION at boot; bump both. -->
-<title>Watchtower v0.14.190 &middot; Umbrella Automation</title>
+<title>Watchtower v0.14.191 &middot; Umbrella Automation</title>
 <meta name="description" content="Internal monitoring dashboard for Umbrella Automation client endpoints.">
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -2083,6 +2083,63 @@
   /* Endpoint events mirrored into the fleet log (v0.14.181). */
   .activity-icon.t-logmein_down, .activity-icon.t-endpoint_unexpected_shutdown, .activity-icon.t-endpoint_crash { background: #d04646; }
   .activity-icon.t-logmein_up { background: #16a34a; }
+  /* Hyper-V checkpoint files (v0.14.191): amber like the aged-disk
+     warning when found, green like the other "cleared" rows. */
+  .activity-icon.t-hyperv_avhdx_found { background: #a16207; }
+  .activity-icon.t-hyperv_avhdx_cleared { background: #16a34a; }
+  .activity-icon.t-wsb_warnings { background: #a16207; }
+
+  /* ---- Drawer: Hyper-V section (v0.14.191) ----
+     .hv-run is the one loud element: a VM running from a checkpoint
+     file is where data gets lost, so it sits first and in the critical
+     colors; everything after it is a normal drawer table. */
+  .hv-run { border: 1px solid #fca5a5; background: var(--danger-soft); color: #7f1d1d; border-radius: 8px; padding: 10px 12px; margin: 0 0 10px; font-size: 13px; line-height: 1.5; }
+  .hv-run.is-new { border-color: #fde68a; background: var(--warn-soft); color: #854d0e; }
+  .hv-run-title { display: flex; align-items: flex-start; gap: 8px; font-weight: 700; font-size: 14px; }
+  .hv-run-title .ico { flex: 0 0 auto; margin-top: 2px; }
+  .hv-run-facts { margin: 4px 0 0 24px; padding: 0; list-style: none; }
+  .hv-run-facts li { margin: 2px 0; }
+  .hv-run .hv-path { color: inherit; }
+  html[data-theme="dark"] .hv-run { border-color: #9f1239; color: var(--danger); }
+  html[data-theme="dark"] .hv-run.is-new { border-color: #a16207; color: var(--warn); }
+  .hv-path { font-family: var(--mono); font-size: 12px; color: var(--ink-soft); overflow-wrap: anywhere; word-break: break-word; }
+  .hv-pathline { display: flex; align-items: flex-start; gap: 4px; margin-top: 2px; min-width: 0; }
+  .hv-pathline .hv-path { flex: 1 1 auto; min-width: 0; }
+  .hv-copy { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin: -5px -4px -5px 0; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--ink-faint); cursor: pointer; }
+  .hv-copy:hover { background: var(--surface-3); color: var(--ink); }
+  .hv-copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  @media (pointer: coarse) { .hv-copy { width: 44px; height: 44px; margin: -12px -10px -12px 0; } }
+  .hv-sub { margin: 16px 0 4px; font-size: 13.5px; font-weight: 600; color: var(--ink); }
+  .hv-sub:first-of-type { margin-top: 4px; }
+  .hv-group { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+  .hv-group:first-of-type { border-top: 0; padding-top: 0; }
+  .hv-group-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-size: 13px; }
+  .hv-group-head b { font-size: 13.5px; overflow-wrap: anywhere; }
+  .hv-group-head .meta { font-variant-numeric: tabular-nums; }
+  .hv-group-dir { display: flex; align-items: flex-start; gap: 6px; margin-top: 2px; font-size: 12px; min-width: 0; }
+  .hv-group-dir > .meta { flex: 0 0 auto; margin-top: 2px; }
+  .hv-group-dir .hv-pathline { flex: 1 1 auto; margin-top: 0; }
+  .dtab .badge.hv-verdict { white-space: normal; text-align: left; line-height: 1.35; border-radius: 6px; }
+  .hv-fresh { display: block; margin-top: 3px; font-size: 11.5px; color: var(--ink-faint); }
+  .hv-readonly { display: flex; align-items: flex-start; gap: 6px; margin: 0 0 10px; font-size: 12px; color: var(--ink-faint); }
+  .hv-readonly .ico { flex: 0 0 auto; margin-top: 1px; }
+  .hv-mismatch { display: block; margin-top: 3px; font-size: 12px; color: #854d0e; }
+  html[data-theme="dark"] .hv-mismatch { color: var(--warn); }
+  /* Clear of the drawer's sticky header when "See Hyper-V" jumps here. */
+  #hvSection { scroll-margin-top: 110px; }
+  .hv-gdisk { margin-bottom: 6px; min-width: 0; }
+  .hv-gdisk:last-child { margin-bottom: 0; }
+  .hv-fold { margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; min-width: 0; }
+  .hv-fold > summary { cursor: pointer; padding: 6px 0; font-size: 13px; overflow-wrap: anywhere; }
+  .hv-fold > summary:focus-visible, .hv-scanned > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+  .hv-fold[open] > summary { margin-bottom: 4px; }
+  .hv-scanned { margin-top: 8px; font-size: 12px; }
+  .hv-scanned > summary { cursor: pointer; padding: 4px 0; }
+  .hv-issue-list { margin: 6px 0 0; padding: 0; list-style: none; }
+  .hv-issue-list li { padding: 8px 0; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.5; }
+  .hv-issue-list li:first-child { border-top: 0; }
+  .hv-issue-list code { font-size: 12px; }
+  .hv-issue-meaning { display: block; color: var(--ink-soft); }
   .activity-body { flex: 1; min-width: 0; }
   .activity-summary { color: var(--ink); }
   .activity-summary code { font-size: 0.92em; }
@@ -3050,6 +3107,9 @@
               <option value="logmein_up">LogMeIn started</option>
               <option value="endpoint_unexpected_shutdown">Went down unexpectedly</option>
               <option value="endpoint_crash">Blue screen</option>
+              <option value="hyperv_avhdx_found">Checkpoint files found</option>
+              <option value="hyperv_avhdx_cleared">Checkpoint files cleared</option>
+              <option value="wsb_warnings">Backup finished with warnings</option>
             </select>
             <span class="spacer"></span>
             <span class="count" id="activityCount"></span>
@@ -3449,7 +3509,7 @@ const firebaseConfig = {
 // Release chore: also bump the version chip in docs.html (hard-coded
 // there) and the <title> literal at the top of this file, and add the
 // release's entry at the top of changelog.js.
-const APP_VERSION = "0.14.190";
+const APP_VERSION = "0.14.191";
 const ALLOWED_DOMAIN = "umbrellaautomation.com";
 const WORKER_URL = "https://watchtower-worker.umbrelladev.workers.dev";
 
@@ -3549,6 +3609,10 @@ const ICONS = {
   // Edit client details), Lucide main path data.
   "file-text": '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
   "pencil": '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>',
+  // layers, copy: added v0.14.191 (Hyper-V checkpoint files: a stack of
+  // disk layers, and copying a file path), Lucide main path data.
+  "layers": '<path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/>',
+  "copy": '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
 };
 // Sizes: 14 in badges, pills and dense cells; 16 in buttons and menus;
 // 18-20 for section headers and panels. Decorative by default
@@ -4671,6 +4735,23 @@ function computeEndpointHealth(agent) {
     issues.push({ kind: 'warn', icon: STATUS_ICON.warn, label: `WSB disk aged (${Math.round((diskAgeF.ageDays || 0) / 365.25 * 10) / 10}y)`, detail: 'The main Windows Server Backup target disk is past its replacement age. Plan the swap.' });
   }
 
+  // Hyper-V (v0.14.191): a VM running from a checkpoint (.avhdx) file
+  // for a day or more is critical, because new data lands in that file
+  // and a lost chain loses it. Old unexplained .avhdx files are a warning.
+  const hvm = hvAlertModel(agent);
+  if (hvm) {
+    if (hvm.runningCritical.length) {
+      const names = hvm.runningCritical.map(x => x.vm.name || "a VM");
+      issues.push({ kind: 'bad', icon: STATUS_ICON.bad, label: hvm.runningCritical.length === 1 ? `${names[0]} running from a checkpoint file` : `${hvm.runningCritical.length} VMs running from checkpoint files`, detail: `${names.join(', ')}: the attached disk is an .avhdx checkpoint file, not the base disk. Open the Hyper-V section in the drawer. Watchtower only reports this; it never merges or deletes anything.` });
+    }
+    if (hvm.flaggedCount) {
+      issues.push({ kind: 'warn', icon: STATUS_ICON.warn, label: `${hvm.flaggedCount} checkpoint file${hvm.flaggedCount === 1 ? '' : 's'} found`, detail: 'AVHDX files a day or older that are orphaned, left over from a backup or not explained. They can make Windows Server Backup skip the VM.' });
+    }
+  }
+  // The VM's own endpoint carries what its host reports about it.
+  const hvg = hvGuestAlert(agent);
+  if (hvg) issues.push({ kind: hvg.crit ? 'bad' : 'warn', icon: hvg.crit ? STATUS_ICON.bad : STATUS_ICON.warn, label: hvg.text, detail: hvg.crit ? 'The Hyper-V host reports this VM running from an .avhdx checkpoint file, not its base disk. See Virtual machine at the top of the Overview tab. Watchtower only reports this.' : 'The Hyper-V host reports checkpoint files for this VM that are a day or older and not explained.' });
+
   // Stale-data (probes aren't returning fresh data even though check-ins succeed)
   if (agent.lastCheckin && agent.reportCollectedAt) {
     const checkedMs = toMs(agent.lastCheckin);
@@ -5021,6 +5102,248 @@ function backupHealthOf(agent) {
   return { kind: "bad", label: "No backup on record" };
 }
 
+// ============== Hyper-V checkpoint files (v0.14.191) ==============
+// report.hyperv comes from Hyper-V hosts on agent HYPERV_MIN_AGENT and
+// newer: the VMs, their disks and checkpoints, and every .avhdx file
+// found beside the virtual disks. Watchtower only reads this. It never
+// merges, deletes or changes anything on a VM: merging a checkpoint the
+// wrong way loses data, so that stays a decision for a technician.
+// An .avhdx is normal while a backup runs, so a file counts as "found"
+// only once it is 24 hours old and nothing explains it.
+const HYPERV_MIN_AGENT = "0.14.58";
+const HV_STALE_MS = 24 * 3.6e6;
+// Uptimes further apart than this read as "restarted inside the VM".
+const HV_UPTIME_GAP_MS = 15 * 60 * 1000;
+const HV_VERDICTS = {
+  user_checkpoint: { word: "Checkpoint made on purpose", kind: "muted", tip: "Hyper-V lists a checkpoint that someone made for this file. Fine for a short time; old ones slow the VM and fill the disk." },
+  backup_leftover: { word: "Left over from a backup", kind: "warn", tip: "Made by a backup checkpoint that was never merged back. The backup that made it has finished." },
+  replica: { word: "Replica recovery point", kind: "muted", tip: "Part of Hyper-V Replica. Replica keeps and removes these itself." },
+  orphaned: { word: "Orphaned: Hyper-V lists no checkpoint for it", kind: "bad", tip: "Hyper-V has no checkpoint that points at this file. It may still hold data the VM needs, so do not delete it before checking the disk chain." },
+  unknown: { word: "Not explained", kind: "warn", tip: "Watchtower could not tell where this file came from." },
+};
+const HV_FLAG_VERDICTS = new Set(["orphaned", "backup_leftover", "unknown"]);
+// Windows Server Backup and VSS codes, in plain words.
+const WSB_ERROR_WORDS = {
+  "80780175": "This item was skipped, so it is not in the backup",
+  "800423F4": "Hyper-V could not create a backup checkpoint for this VM, and retrying will not help until the cause is fixed",
+  "800423F3": "Temporary error from Hyper-V; a retry may work",
+  "800423F2": "Hyper-V took too long to respond",
+  "800423F0": "The snapshot was inconsistent",
+  "80042336": "Part of the backup failed",
+  "80004005": "Unspecified failure",
+};
+function wsbCodeKey(c) {
+  return String(c == null ? "" : c).trim().replace(/^0x/i, "").toUpperCase();
+}
+function wsbCodeWords(c) {
+  return WSB_ERROR_WORDS[wsbCodeKey(c)] || null;
+}
+function hypervOf(a) {
+  const h = a && a.report && a.report.hyperv;
+  return (h && typeof h === "object" && h.isHost === true) ? h : null;
+}
+// A Hyper-V host whose agent sent no hyperv section (older agent).
+function hypervMissing(a) {
+  if (!a || !a.report || a.report.hyperv) return false;
+  const s = a.report.system || {};
+  return !!(s.isHypervisor || findGuestVms(a).length);
+}
+function _hvLower(v) { return String(v == null ? "" : v).trim().toLowerCase(); }
+function _hvIsAvhdx(d) { return !!(d && (d.isAvhdx === true || /\.avhdx$/i.test(String(d.path || d.fileName || "")))); }
+// Everything the drawer, filters, stats and exports need, worked out
+// once per report. Cached on the report object, which is replaced on
+// every check-in.
+const _hvCache = new WeakMap();
+function hvModel(a) {
+  const h = hypervOf(a);
+  if (!h) return null;
+  const hit = _hvCache.get(h);
+  if (hit && Date.now() - hit.at < 60000) return hit.m;
+  const now = Date.now();
+  const collectedMs = toMs(h.collectedAt) ?? toMs(a.reportCollectedAt);
+  const ageOf = (f) => {
+    const c = toMs(f.createdAt);
+    if (c !== null) return Math.max(0, now - c);
+    if (typeof f.ageHours === "number" && isFinite(f.ageHours)) return f.ageHours * 3.6e6 + (collectedMs !== null ? Math.max(0, now - collectedMs) : 0);
+    return null;
+  };
+  const vmsRaw = (Array.isArray(h.vms) ? h.vms : []).filter(v => v && typeof v === "object");
+  const files = (Array.isArray(h.avhdx) ? h.avhdx : []).filter(f => f && typeof f === "object").map(f => {
+    const ageMs = ageOf(f);
+    const verdict = HV_VERDICTS[f.verdict] ? f.verdict : "unknown";
+    return { ...f, verdict, ageMs, createdMs: toMs(f.createdAt), fresh: ageMs !== null && ageMs < HV_STALE_MS,
+      flagged: HV_FLAG_VERDICTS.has(verdict) && ageMs !== null && ageMs >= HV_STALE_MS };
+  });
+  const vmKeyOf = (f) => {
+    const id = _hvLower(f.vmId), name = _hvLower(f.vmName);
+    const vm = (id && vmsRaw.find(v => _hvLower(v.id) === id)) || (name && vmsRaw.find(v => _hvLower(v.name) === name)) || null;
+    return vm;
+  };
+  for (const f of files) f.vm = vmKeyOf(f);
+  const vms = vmsRaw.map(v => {
+    const disks = (Array.isArray(v.disks) ? v.disks : []).filter(d => d && typeof d === "object");
+    const mine = files.filter(f => f.vm === v);
+    const attachedDisks = disks.filter(_hvIsAvhdx);
+    const runningOnAvhdx = typeof v.runningOnAvhdx === "boolean" ? v.runningOnAvhdx : attachedDisks.length > 0;
+    const count = typeof v.avhdxCount === "number" ? v.avhdxCount : mine.length;
+    const totalBytes = typeof v.avhdxTotalBytes === "number" ? v.avhdxTotalBytes : mine.reduce((s, f) => s + (Number(f.sizeBytes) || 0), 0);
+    let oldestMs = toMs(v.oldestAvhdxAt);
+    if (oldestMs === null) for (const f of mine) if (f.createdMs !== null && (oldestMs === null || f.createdMs < oldestMs)) oldestMs = f.createdMs;
+    // Age of the file the VM runs from: its entry in the file list, else
+    // the oldest file of this VM, else unknown (treated as old).
+    const attachedPaths = new Set(attachedDisks.map(d => _hvLower(d.path)));
+    const attachedFile = mine.find(f => attachedPaths.has(_hvLower(f.path))) || files.find(f => attachedPaths.has(_hvLower(f.path))) || null;
+    let attachedAgeMs = attachedFile ? attachedFile.ageMs : null;
+    if (attachedAgeMs === null && oldestMs !== null) attachedAgeMs = Math.max(0, now - oldestMs);
+    // Critical after 24 h, a checkpoint made on purpose included; a
+    // Replica copy running from a recovery point is left out.
+    const isReplica = (attachedFile && attachedFile.verdict === "replica") || /replica/i.test(String(v.replicationMode || "")) && v.replicationMode !== "Primary";
+    const critical = runningOnAvhdx && !isReplica && (attachedAgeMs === null || attachedAgeMs >= HV_STALE_MS);
+    const flagged = mine.filter(f => f.flagged).length;
+    return { vm: v, disks, files: mine, attachedDisks, attachedFile, attachedAgeMs, runningOnAvhdx, critical, count, totalBytes, oldestMs, flagged };
+  });
+  for (const f of files) {
+    const mv = f.vm ? vms.find(x => x.vm === f.vm) : null;
+    f.attached = f.attached === true || !!(mv && mv.attachedDisks.some(d => _hvLower(d.path) === _hvLower(f.path)));
+  }
+  const totalCount = typeof h.avhdxCount === "number" ? h.avhdxCount : files.length;
+  const totalBytes = typeof h.avhdxTotalBytes === "number" ? h.avhdxTotalBytes : files.reduce((s, f) => s + (Number(f.sizeBytes) || 0), 0);
+  const m = {
+    h, vms, files, totalCount, totalBytes, collectedMs,
+    flaggedCount: files.filter(f => f.flagged).length,
+    running: vms.filter(x => x.runningOnAvhdx),
+    runningCritical: vms.filter(x => x.critical),
+  };
+  _hvCache.set(h, { at: now, m });
+  return m;
+}
+// "Checkpoint files found": any .avhdx 24 h or older that is orphaned,
+// left over from a backup or not explained.
+// A guest endpoint (one running inside a VM) matches too when its host
+// reports that VM with flagged files, so the VM's own row shows up in
+// the filter beside the host's.
+function hvCheckpointFilesFound(a) {
+  const m = hvModel(a);
+  if (m && m.flaggedCount > 0) return true;
+  const g = hvGuestLink(a);
+  return !!(g && g.row.flagged > 0);
+}
+// "Running from a checkpoint file": a VM's attached disk is an .avhdx.
+// True for the host and for the VM's own endpoint (guest).
+function hvRunningFromCheckpoint(a) {
+  const m = hvModel(a);
+  if (m && m.running.length > 0) return true;
+  const g = hvGuestLink(a);
+  return !!(g && g.row.runningOnAvhdx);
+}
+// Guest -> { host, row, m }: the host endpoint whose report.hyperv lists
+// the VM this endpoint runs in (same matching as the host's Uptime
+// table, hvGuestFor, in reverse). Built once per agents list and
+// refreshed every 30 s so ages stay current.
+let _hvGuestIdx = { list: null, at: 0, map: new Map() };
+function hvGuestLink(a) {
+  if (!a || hypervOf(a)) return null;
+  const list = state.agents;
+  if (_hvGuestIdx.list !== list || Date.now() - _hvGuestIdx.at > 30000) {
+    const map = new Map();
+    for (const host of list || []) {
+      if (host.decommissioned) continue;
+      const m = hvModel(host);
+      if (!m) continue;
+      for (const row of m.vms) {
+        const g = hvGuestFor(host, row.vm);
+        if (g && !map.has(g.id)) map.set(g.id, { host, row, m });
+      }
+    }
+    _hvGuestIdx = { list, at: Date.now(), map };
+  }
+  return _hvGuestIdx.map.get(a.id) || null;
+}
+// Hyper-V monitoring turned off for this endpoint (config.monitorHyperv,
+// default on). Muted hosts still show the Hyper-V section and match the
+// filters; they just stop counting as alerts, like monitorWsb.
+function hvMuted(a) {
+  return !!a && (a.monitorHyperv === false || (a.config && a.config.monitorHyperv === false));
+}
+// The Hyper-V model for alert counting: null when monitoring is off.
+function hvAlertModel(a) {
+  return hvMuted(a) ? null : hvModel(a);
+}
+// The same alert for the VM's own endpoint (guest), so its status shows
+// what its host reports about it. Follows the host's monitoring switch.
+// { link, crit, warn, text } or null.
+function hvGuestAlert(a) {
+  const g = hvGuestLink(a);
+  if (!g || hvMuted(g.host)) return null;
+  const host = g.host.hostname || "its host";
+  if (g.row.critical) return { link: g, crit: true, warn: false, text: `Running from a checkpoint file (host ${host})` };
+  if (g.row.flagged > 0 && !g.row.runningOnAvhdx) return { link: g, crit: false, warn: true, text: `${g.row.flagged} checkpoint file${g.row.flagged === 1 ? "" : "s"} found (host ${host})` };
+  return null;
+}
+// "Backup had warnings": the last WSB job finished with warnings or
+// listed skipped items (agent HYPERV_MIN_AGENT and newer).
+function wsbHadWarnings(a) {
+  const w = a && a.report && a.report.wsb;
+  if (!w || !w.installed) return false;
+  return w.lastJobWarnings === true || (Array.isArray(w.lastJobIssues) && w.lastJobIssues.length > 0);
+}
+// Bytes -> "1.8 TB" through fmtSize (which takes MB).
+function fmtBytesHuman(b) {
+  const n = Number(b);
+  if (b === null || b === undefined || !isFinite(n) || n <= 0) return null;
+  return fmtSize(n / 1048576);
+}
+// Whole duration in words: "41 days", "3 days 4 h", "6 h", "25 min".
+function hvDur(ms) {
+  if (ms === null || ms === undefined || !isFinite(ms) || ms < 0) return null;
+  const min = Math.floor(ms / 60000);
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return `${h} h`;
+  const d = Math.floor(h / 24), rh = h % 24;
+  if (d >= 7 || !rh) return `${d} day${d === 1 ? "" : "s"}`;
+  return `${d} day${d === 1 ? "" : "s"} ${rh} h`;
+}
+// The Watchtower endpoint running inside this VM: by VM id when the
+// guest reports one, else by VM name (or the guest's hostname) plus the
+// parent host's name, case-insensitive. Guests report their parent from
+// Integration Services (report.system.physicalHost.name); vmId and
+// vmName there are read when a newer agent sends them.
+function hvGuestFor(host, vm) {
+  if (!host || !vm) return null;
+  const hn = _hvLower(host.hostname);
+  const vmId = _hvLower(vm.id).replace(/[{}]/g, ""), name = _hvLower(vm.name);
+  let byName = null;
+  for (const x of state.agents) {
+    if (x.id === host.id || x.decommissioned) continue;
+    const s = (x.report && x.report.system) || {};
+    const ph = (s.physicalHost && typeof s.physicalHost === "object") ? s.physicalHost : {};
+    const gid = _hvLower(ph.vmId || s.vmId).replace(/[{}]/g, "");
+    if (vmId && gid && gid === vmId) return x;
+    const parent = _hvLower(ph.name || x.physicalHost);
+    if (!byName && parent && parent === hn && name && (name === _hvLower(ph.vmName) || name === _hvLower(x.hostname))) byName = x;
+  }
+  return byName;
+}
+// Hyper-V's start time for the VM against Windows' own last boot inside
+// it. Both as start times, so the gap does not grow between check-ins.
+function hvUptimeCompare(m, row, guest) {
+  const v = row.vm;
+  const running = /^running$/i.test(String(v.state || ""));
+  const hvStart = (running && typeof v.uptimeSec === "number" && v.uptimeSec > 0 && m.collectedMs !== null) ? m.collectedMs - v.uptimeSec * 1000 : null;
+  const lb = guest && guest.report && guest.report.system && guest.report.system.os && parseCimDate(guest.report.system.os.lastBoot);
+  const guestStart = lb ? lb.getTime() : null;
+  const now = Date.now();
+  const out = { hvStart, guestStart, hvUp: hvStart !== null ? now - hvStart : null, guestUp: guestStart !== null ? now - guestStart : null, mismatch: false, text: "" };
+  if (hvStart !== null && guestStart !== null && Math.abs(hvStart - guestStart) > HV_UPTIME_GAP_MS) {
+    out.mismatch = true;
+    out.text = guestStart > hvStart
+      ? `Windows restarted inside the VM ${hvDur(out.guestUp)} ago; the VM itself has been running ${hvDur(out.hvUp)}.`
+      : `Windows reports a start ${hvDur(out.guestUp)} ago, before Hyper-V started the VM ${hvDur(out.hvUp)} ago. One of the clocks is off, or the guest's report is old.`;
+  }
+  return out;
+}
+
 // ============== sign-in / out ==============
 $("#signinBtn").addEventListener("click", async () => {
   $("#signinErr").hidden = true;
@@ -5200,10 +5523,12 @@ function computeEndpointsWorstState() {
     const gb = a.cDriveFreeGB;
     const diskCrit = !diskMuted && ((pct != null && pct < 5) || (gb != null && gb < 5));
     const diskWarn = !diskMuted && ((pct != null && pct < 10) || (gb != null && gb < 10));
-    if (st.kind === 'bad' || (bh && bh.kind === 'bad') || (oh && oh.kind === 'bad') || ah === 'bad' || diskCrit) {
+    const hvm = hvAlertModel(a);  // Hyper-V (v0.14.191), same rule as the alert chip
+    const hvg = hvGuestAlert(a);
+    if (st.kind === 'bad' || (bh && bh.kind === 'bad') || (oh && oh.kind === 'bad') || ah === 'bad' || diskCrit || (hvm && hvm.runningCritical.length) || (hvg && hvg.crit)) {
       return 'crit';                                   // short-circuit
     }
-    if (st.kind === 'warn' || (bh && bh.kind === 'warn') || (oh && oh.kind === 'warn') || ah === 'warn' || bda === 'warn' || diskWarn) {
+    if (st.kind === 'warn' || (bh && bh.kind === 'warn') || (oh && oh.kind === 'warn') || ah === 'warn' || bda === 'warn' || diskWarn || (hvm && hvm.flaggedCount) || (hvg && hvg.warn)) {
       worst = 'warn';
     }
   }
@@ -6463,7 +6788,8 @@ const FILTER_GROUPS = [
   { key: "na", label: "Needs attention", open: true,
     values: [["crit", "Critical alert"], ["warn", "Warning"], ["bk", "Backup problem"], ["snz", "Alerts snoozed"],
              ["omsa", "Storage warning (OMSA)"], ["blind", "OMSA sees no disks"], ["wu", "Critical Windows updates"],
-             ["reboot", "Reboot pending"], ["disk", "C: drive low"], ["lmi", "LogMeIn down"]],
+             ["reboot", "Reboot pending"], ["disk", "C: drive low"], ["lmi", "LogMeIn down"],
+             ["hvrun", "Running from a checkpoint file"], ["avhdx", "Checkpoint files found"], ["wsbwarn", "Backup had warnings"]],
     of: a => {
       const out = [];
       if (a.decommissioned !== true) {
@@ -6484,6 +6810,10 @@ const FILTER_GROUPS = [
       if ((pct != null && pct < 10) || (gb != null && gb < 10)) out.push("disk");
       // LogMeIn installed but its service stopped, disabled or unreadable.
       if (lmiHealthOf(a).down) out.push("lmi");
+      // Hyper-V and backup warnings (v0.14.191).
+      if (hvRunningFromCheckpoint(a)) out.push("hvrun");
+      if (hvCheckpointFilesFound(a)) out.push("avhdx");
+      if (wsbHadWarnings(a)) out.push("wsbwarn");
       return out;
     } },
   { key: "cl", label: "Client", open: true, dynamic: true, findOver: 8,
@@ -7384,6 +7714,12 @@ const NOTIF_TYPES = [
     email: { key: "backupFailure", dflt: true }, chat: { key: "webhookBackupFailure", dflt: true } },
   { id: "diskAged", name: "Backup disk too old", desc: "The backup disk has been in rotation longer than the limit under Alert rules.",
     email: { key: "backupDiskAged", dflt: true }, chat: { key: "webhookBackupDiskAged", dflt: true } },
+  // v0.14.191: Hyper-V checkpoint files and backup warnings. Chat on by
+  // default, email off, matching the worker's defaults for these keys.
+  { id: "hvAvhdx", name: "Checkpoint (AVHDX) files found on a Hyper-V host", desc: "A VM running from a checkpoint file, or .avhdx files a day or older that nothing explains. Needs agent " + HYPERV_MIN_AGENT + " or newer.",
+    email: { key: "emailHypervAvhdx", dflt: false }, chat: { key: "webhookHypervAvhdx", dflt: true } },
+  { id: "wsbWarn", name: "Backup finished with warnings or skipped items", desc: "Windows Server Backup succeeded but skipped a VM or volume, or logged a warning. Needs agent " + HYPERV_MIN_AGENT + " or newer.",
+    email: { key: "emailWsbWarnings", dflt: false }, chat: { key: "webhookWsbWarnings", dflt: true } },
   { id: "events", name: "LogMeIn down, unexpected shutdown or crash", desc: "From the endpoint's Windows event log. Needs agent 0.14.57 or newer.",
     email: { key: "emailEndpointEvents", dflt: false }, chat: { key: "webhookEndpointEvents", dflt: false } },
   { id: "agentUpdated", name: "Agent updated", desc: "An endpoint reports a new agent version. One message per endpoint per update.",
@@ -7965,11 +8301,20 @@ function computeEndpointAlerts() {
       reason = f ? `backup disk aged ${_fmtAgeDays(f.ageDays)}` : 'backup disk aged';
     }
     else if (diskWarn) reason = `C: ${pct}% free`;
+    // Hyper-V (v0.14.191): same rule as the health pill. A VM running
+    // from a day-old checkpoint file is critical; old unexplained .avhdx
+    // files are a warning.
+    const hvm = hvAlertModel(a);
+    const hvg = hvGuestAlert(a);
+    const hvCrit = !!((hvm && hvm.runningCritical.length) || (hvg && hvg.crit));
+    const hvWarn = !!((hvm && hvm.flaggedCount) || (hvg && hvg.warn));
+    if (hvCrit && !(st.kind === 'bad' || (bh && bh.kind === 'bad') || (oh && oh.kind === 'bad') || ah === 'bad' || diskCrit)) reason = 'VM running from a checkpoint file';
+    else if (hvWarn && !reason) reason = 'checkpoint files found';
 
-    if (st.kind === 'bad' || (bh && bh.kind === 'bad') || (oh && oh.kind === 'bad') || ah === 'bad' || diskCrit) {
+    if (st.kind === 'bad' || (bh && bh.kind === 'bad') || (oh && oh.kind === 'bad') || ah === 'bad' || diskCrit || hvCrit) {
       crit++;
       critHosts.push({ id: a.id, name: a.hostname || a.id, reason });
-    } else if (st.kind === 'warn' || (bh && bh.kind === 'warn') || (oh && oh.kind === 'warn') || ah === 'warn' || bda === 'warn' || diskWarn) {
+    } else if (st.kind === 'warn' || (bh && bh.kind === 'warn') || (oh && oh.kind === 'warn') || ah === 'warn' || bda === 'warn' || diskWarn || hvWarn) {
       warn++;
       warnHosts.push({ id: a.id, name: a.hostname || a.id, reason });
     }
@@ -8922,6 +9267,33 @@ function renderStats() {
     "Click a row to list the endpoints. Matches the backup badge on each endpoint."
   ));
 
+  // ---- Hyper-V checkpoint files and backup warnings (v0.14.191) ----
+  // Same three conditions as the filter panel's Needs attention entries.
+  // Shown at zero too, so a clean fleet reads as zero, not as missing.
+  const hvHosts = active.filter(a => hypervOf(a));
+  // Counted without doubling up: the first row counts VMs (a host with
+  // two such VMs counts 2; the VM's own endpoint adds nothing), and its
+  // list holds the hosts plus any VM endpoints. The second row counts
+  // hosts only.
+  const hvRunVms = hvHosts.reduce((n, a) => n + ((hvModel(a) || { running: [] }).running.length), 0);
+  const hvByLabel = new Map([
+    ["VMs running from a checkpoint file", active.filter(hvRunningFromCheckpoint)],
+    ["Hosts with checkpoint files found", hvHosts.filter(a => (hvModel(a) || {}).flaggedCount > 0)],
+    ["Backup had warnings", active.filter(wsbHadWarnings)],
+  ]);
+  const hvRows = Array.from(hvByLabel.entries()).map(([label, list]) => ({ label, count: label.startsWith("VMs") ? hvRunVms : list.length }));
+  const hvRun = hvRunVms;
+  const hvOldAgent = active.filter(hypervMissing).length;
+  sections.health.push(_statCard("Hyper-V checkpoints and backup warnings",
+    `${_statHeadline(
+      `${hvRun > 0 ? `<span style="color:#b91c1c;">${hvRun}</span>` : hvRun}`,
+      `VM${hvRun === 1 ? "" : "s"} running from a checkpoint file`
+    )}${_statBars(hvRows, Math.max(active.length, 1), 3, { statKey: "hyperv", byLabel: hvByLabel })}`,
+    hvHosts.length
+      ? `${hvHosts.length} Hyper-V host${hvHosts.length === 1 ? " sends" : "s send"} VM and checkpoint details.${hvOldAgent ? ` ${hvOldAgent} more need${hvOldAgent === 1 ? "s" : ""} agent ${HYPERV_MIN_AGENT} or newer.` : ""} Click a row to list the endpoints; a VM with its own agent is listed beside its host.`
+      : (hvOldAgent ? `${hvOldAgent} Hyper-V host${hvOldAgent === 1 ? " needs" : "s need"} agent ${HYPERV_MIN_AGENT} or newer to send checkpoint details.` : "No Hyper-V host sends checkpoint details yet.")
+  ));
+
   // ---- Remote access tooling ----
   const remoteByLabel = new Map();
   remoteByLabel.set("LogMeIn", active.filter(a => a.report && a.report.logmein && a.report.logmein.installed));
@@ -9703,6 +10075,11 @@ const ACTIVITY_ICONS = {
     logmein_up: "heart-pulse",
     endpoint_unexpected_shutdown: "zap-off",
     endpoint_crash: "monitor-x",
+    // Hyper-V checkpoint files (v0.14.191): found / all gone.
+    hyperv_avhdx_found: "layers",
+    hyperv_avhdx_cleared: "check",
+    // Windows Server Backup finished with warnings or skipped items.
+    wsb_warnings: "triangle-alert",
 };
 
 // The four endpoint-event types the worker copies into /activity. Their
@@ -9714,6 +10091,24 @@ const ACTIVITY_MIRROR_KINDS = {
   endpoint_unexpected_shutdown: "unexpected_shutdown",
   endpoint_crash: "crash",
 };
+// Hyper-V checkpoint-file activity (v0.14.191) in plain words:
+// { title, detail }. details may carry count, vmNames (or vmName),
+// runningOnAvhdx and totalBytes; each is optional.
+function hvActivityText(e) {
+  const d = (e && e.details) || {};
+  const title = e.type === "hyperv_avhdx_cleared" ? "Checkpoint files cleared" : "Checkpoint files found";
+  if (e.type === "hyperv_avhdx_cleared") return { title, detail: "" };
+  const n = Number(d.count ?? d.avhdxCount);
+  const names = Array.isArray(d.vmNames) ? d.vmNames.filter(Boolean) : (d.vmName ? [d.vmName] : []);
+  const parts = [];
+  if (Number.isFinite(n) && n > 0) parts.push(`${n} file${n === 1 ? "" : "s"}`);
+  const size = fmtBytesHuman(d.totalBytes ?? d.avhdxTotalBytes);
+  if (size) parts.push(size);
+  if (names.length) parts.push(`${names.length === 1 ? "VM" : "VMs"} ${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""}`);
+  let detail = parts.join(", ");
+  if (d.runningOnAvhdx === true) detail += `${detail ? ". " : ""}A VM is running from a checkpoint file`;
+  return { title, detail };
+}
 function activityWhenMs(e) {
   if (e && ACTIVITY_MIRROR_KINDS[e.type]) {
     const at = toMs(e.details && e.details.at);
@@ -9778,10 +10173,10 @@ function renderActivityRow(e) {
       summary = `${hostLink}${clientLabel} alert snooze cleared`;
       break;
     case "monitoring_disabled":
-      summary = `${hostLink}${clientLabel} ${esc(({ monitorWsb: "WSB monitoring", monitorOmsa: "OMSA monitoring", monitorDisk: "C: drive monitoring" })[e.details?.monitorField] || e.details?.monitorField || "Monitoring")} turned off &middot; <span class="meta">no alerts for this check until it is turned back on</span>`;
+      summary = `${hostLink}${clientLabel} ${esc(({ monitorWsb: "WSB monitoring", monitorOmsa: "OMSA monitoring", monitorDisk: "C: drive monitoring", monitorHyperv: "Hyper-V checkpoint monitoring" })[e.details?.monitorField] || e.details?.monitorField || "Monitoring")} turned off &middot; <span class="meta">no alerts for this check until it is turned back on</span>`;
       break;
     case "monitoring_enabled":
-      summary = `${hostLink}${clientLabel} ${esc(({ monitorWsb: "WSB monitoring", monitorOmsa: "OMSA monitoring", monitorDisk: "C: drive monitoring" })[e.details?.monitorField] || e.details?.monitorField || "Monitoring")} turned back on`;
+      summary = `${hostLink}${clientLabel} ${esc(({ monitorWsb: "WSB monitoring", monitorOmsa: "OMSA monitoring", monitorDisk: "C: drive monitoring", monitorHyperv: "Hyper-V checkpoint monitoring" })[e.details?.monitorField] || e.details?.monitorField || "Monitoring")} turned back on`;
       break;
     case "marked_false_positive":
       summary = `${hostLink}${clientLabel} ${esc(e.details?.kind || "alert")} marked as false positive${e.details?.reason ? ` &middot; <span class="meta">${esc(e.details.reason)}</span>` : ""}`;
@@ -9859,6 +10254,21 @@ function renderActivityRow(e) {
       summary = `${hostLink}${clientLabel} blue-screened${m ? ` <span class="meta">(stop code <code>${esc(m[1])}</code>)</span>` : ""}`;
       break;
     }
+    case "wsb_warnings": {
+      const d = e.details || {};
+      const comps = Array.isArray(d.components) ? d.components.filter(Boolean) : (Array.isArray(d.issues) ? d.issues.map(i => i && i.component).filter(Boolean) : []);
+      const n = Number(d.count ?? d.issueCount ?? comps.length);
+      const extra = [Number.isFinite(n) && n > 0 ? `${n} item${n === 1 ? "" : "s"} skipped or warned` : "", comps.length ? comps.slice(0, 3).join(", ") + (comps.length > 3 ? ` and ${comps.length - 3} more` : "") : ""].filter(Boolean).join(": ");
+      summary = `Backup finished with warnings on ${hostLink}${clientLabel}${extra ? ` &middot; <span class="meta">${esc(extra)}</span>` : ""}`;
+      break;
+    }
+    case "hyperv_avhdx_found":
+    case "hyperv_avhdx_cleared":
+      {
+        const t = hvActivityText(e);
+        summary = `${esc(t.title)} on ${hostLink}${clientLabel}${t.detail ? ` &middot; <span class="meta">${esc(t.detail)}</span>` : ""}`;
+      }
+      break;
     default:
       summary = `${esc(e.type)} &middot; ${hostLink}${clientLabel}`;
   }
@@ -12301,6 +12711,29 @@ function buildReportDom(a, logoPngDataUrl) {
       })() : ""}
     ` : ""}
 
+    ${(() => {
+      // Hyper-V (v0.14.191): VMs running from a checkpoint file, then the
+      // VM list and up to 60 checkpoint files (the Excel export has all).
+      const hvx = hvModel(a);
+      const iss = (wsb && wsb.installed && Array.isArray(wsb.lastJobIssues)) ? wsb.lastJobIssues.filter(Boolean) : [];
+      const bk = (wsb && wsb.installed && wsbHadWarnings(a))
+        ? `<div style="font-size:12px;margin:4px 0 8px;"><b>Last backup finished with warnings.</b>${iss.map(i => `<div style="margin-top:3px;">&nbsp;&nbsp;&nbsp;&nbsp;${esc(i.component || "Item")}: <code>${esc(i.error || "")}</code> ${esc(wsbCodeWords(i.error) || i.errorMessage || "")}${i.detailedError ? ` &middot; <code>${esc(i.detailedError)}</code> ${esc(wsbCodeWords(i.detailedError) || i.detailedMessage || "")}` : ""}</div>`).join("")}</div>` : "";
+      if (!hvx) return bk ? sectionHdr("Backup warnings") + bk : "";
+      const td = 'style="padding:3px 8px;border-bottom:1px solid #f0f1f4;vertical-align:top;"';
+      const th = 'style="padding:4px 8px;text-align:left;border-bottom:1px solid #e3e6ec;"';
+      const runs = hvx.running.map(x => `<div style="font-size:12px;margin-bottom:4px;color:#7f1d1d;"><b>${esc(x.vm.name || "A VM")} is running from a checkpoint file</b> &middot; ${x.count} file${x.count === 1 ? "" : "s"}${x.oldestMs !== null ? `, oldest ${esc(tsToStr(x.oldestMs).slice(0, 10))}` : ""}${fmtBytesHuman(x.totalBytes) ? `, ${esc(fmtBytesHuman(x.totalBytes))}` : ""}${x.attachedDisks[0] ? `<br>&nbsp;&nbsp;&nbsp;&nbsp;<code style="font-size:10.5px;word-break:break-all;">${esc(x.attachedDisks[0].path || "")}</code>` : ""}</div>`).join("");
+      const vmRows = hvx.vms.map(x => `<tr><td ${td}>${esc(x.vm.name || "")}</td><td ${td}>${esc(x.vm.state || "")}</td><td ${td}>${esc(x.vm.generation || "")}</td><td ${td}>${esc(_hvCkptText(x.vm) || "")}</td><td ${td}>${x.count}</td></tr>`).join("");
+      const fl = hvx.files.slice().sort((p, q) => (q.attached - p.attached) || ((p.createdMs ?? Infinity) - (q.createdMs ?? Infinity)));
+      const fileRows = fl.slice(0, 60).map(f => `<tr><td ${td}>${esc((f.vm && f.vm.name) || f.vmName || "")}</td><td ${td}><code style="font-size:10.5px;word-break:break-all;">${esc(f.path || f.fileName || "")}</code></td><td ${td}>${esc(fmtBytesHuman(f.sizeBytes) || "")}</td><td ${td}>${esc(f.createdMs !== null ? tsToStr(f.createdMs).slice(0, 10) : "")}</td><td ${td}>${esc(HV_VERDICTS[f.verdict].word)}</td></tr>`).join("");
+      return sectionHdr("Hyper-V") + `
+        <div style="font-size:11px;color:#475063;margin-bottom:6px;">Watchtower only reports. It never merges, deletes or changes anything on a virtual machine.</div>
+        ${runs}${bk}
+        ${vmRows ? `<table style="width:100%;border-collapse:collapse;margin:2px 0 8px;font-size:11px;"><thead><tr style="background:#fafbfc;color:#666;font-size:10px;"><th ${th}>VM</th><th ${th}>State</th><th ${th}>Gen</th><th ${th}>Checkpoints</th><th ${th}>Checkpoint files</th></tr></thead><tbody>${vmRows}</tbody></table>` : ""}
+        <div style="font-size:12px;margin:4px 0;"><b>Checkpoint files (AVHDX):</b> ${hvx.totalCount}${fmtBytesHuman(hvx.totalBytes) ? `, ${esc(fmtBytesHuman(hvx.totalBytes))}` : ""}${fl.length > 60 ? ` &middot; first 60 shown; the Excel export lists all ${fl.length}` : ""}</div>
+        ${fileRows ? `<table style="width:100%;border-collapse:collapse;margin:2px 0 8px;font-size:11px;table-layout:fixed;"><thead><tr style="background:#fafbfc;color:#666;font-size:10px;"><th ${th} width="16%">VM</th><th ${th}>File</th><th ${th} width="10%">Size</th><th ${th} width="13%">Made</th><th ${th} width="20%">What it is</th></tr></thead><tbody>${fileRows}</tbody></table>` : ""}
+      `;
+    })()}
+
     ${(def || s1) ? sectionHdr("Security") + `
       ${def ? `<div style="font-size:12px;margin-bottom:4px;"><b>Defender</b> &middot; enabled: ${def.enabled ? "yes" : "no"} &middot; real-time protection: ${def.realtimeOn ? "on" : "off"} &middot; definitions ${esc(def.definitionsVersion || "?")} (${esc(tsCellText(def.definitionsUpdated) || "?")}) &middot; last full scan: ${esc(tsCellText(def.lastFullScan) || NO_VALUE_TEXT)}</div>` : ""}
       ${s1 && s1.installed ? `<div style="font-size:12px;margin-bottom:4px;"><b>SentinelOne</b> v${esc(s1.version || "?")} &middot; service ${esc(s1.serviceState || "?")}</div>` : ""}
@@ -12769,6 +13202,52 @@ function buildHostSections(a) {
     });
   }
 
+  // Hyper-V and backup warnings (v0.14.191).
+  const hvx = hvModel(a);
+  if (hvx) {
+    const fmtB = (b) => fmtBytesHuman(b) || "";
+    sections.push({
+      title: "Hyper-V VMs",
+      headers: ["VM", "State", "Generation", "Checkpoints", "Running from a checkpoint file", "Checkpoint files", "Checkpoint files size", "Automatic start", "Start delay (s)", "Automatic stop", "Hyper-V uptime", "Windows uptime in the VM", "Watchtower agent in the VM", "Hard drives"],
+      rows: hvx.vms.map(x => {
+        const v = x.vm;
+        const guest = hvGuestFor(a, v);
+        const cmp = hvUptimeCompare(hvx, x, guest);
+        return [
+          v.name || "", v.state || "", v.generation || "", _hvCkptText(v) || "",
+          x.runningOnAvhdx ? "yes" : "no", x.count, fmtB(x.totalBytes),
+          HV_START_WORDS[v.autoStartAction] || v.autoStartAction || "", v.autoStartDelaySec ?? "",
+          HV_STOP_WORDS[v.autoStopAction] || v.autoStopAction || "",
+          hvDur(cmp.hvUp) || "", hvDur(cmp.guestUp) || "", guest ? (guest.hostname || guest.id) : "",
+          x.disks.map(d => `${d.controllerType || "?"} ${d.controllerNumber ?? "?"}:${d.controllerLocation ?? "?"} ${d.path || d.fileName || ""}`).join("; "),
+        ];
+      }),
+    });
+    if (hvx.files.length) {
+      sections.push({
+        title: "Checkpoint files (AVHDX)",
+        headers: ["VM", "File", "Folder", "Size", "Size (bytes)", "Made", "Attached", "What it is"],
+        rows: hvx.files.map(f => [
+          (f.vm && f.vm.name) || f.vmName || "", f.fileName || "", f.dir || f.path || "",
+          fmtB(f.sizeBytes), f.sizeBytes ?? "", f.createdMs !== null ? tsToStr(f.createdMs) : "",
+          f.attached ? "yes" : "no", HV_VERDICTS[f.verdict].word,
+        ]),
+      });
+    }
+  }
+  if (wsb && wsb.installed && wsbHadWarnings(a)) {
+    const iss = Array.isArray(wsb.lastJobIssues) ? wsb.lastJobIssues.filter(Boolean) : [];
+    sections.push({
+      title: "Backup warnings",
+      headers: ["Item", "Error", "Meaning", "Detail error", "Detail meaning", "When", "Log file"],
+      rows: iss.length ? iss.map(i => [
+        i.component || "", i.error || "", wsbCodeWords(i.error) || i.errorMessage || "",
+        i.detailedError || "", wsbCodeWords(i.detailedError) || i.detailedMessage || "",
+        tsCellText(i.at), i.logFile || "",
+      ]) : [["Finished with warnings; no items listed", "", "", "", "", "", ""]],
+    });
+  }
+
   if (idrac && idrac.installed) {
     sections.push({
       title: "iDRAC iSM",
@@ -12899,6 +13378,8 @@ function buildEndpointRows() {
     "WSB primary free", "WSB primary free (bytes)", "WSB primary format date",
     "WSB schedule", "WSB sources",
     "LogMeIn description", "LogMeIn service", "Defender real-time protection",
+    "VMs running from a checkpoint file", "Checkpoint files (AVHDX)", "Checkpoint files a day or older, not explained",
+    "Backup had warnings",
     "Endpoint ID",
   ];
   const rows = agents.map(a => {
@@ -12910,6 +13391,7 @@ function buildEndpointRows() {
     const lmi = r.logmein;
     const def = r.defender;
     const st = statusOf(a);
+    const hvm = hvModel(a);
     // WSB primary-target resolution. "Primary" = the target with the
     // most recent backup (matches the drawer's purple "primary" pill).
     // We then look up that target in wsb.targets by label match so
@@ -12978,6 +13460,11 @@ function buildEndpointRows() {
       (lmi && lmi.installed) ? (lmi.description || "") : "",
       lmiHealthOf(a).word,
       def ? (def.realtimeOn ? "on" : "off") : "",
+      // Hyper-V (v0.14.191): blank when the endpoint sends no Hyper-V details.
+      hvm ? hvm.running.map(x => x.vm.name || "?").join("; ") : "",
+      hvm ? hvm.totalCount : "",
+      hvm ? hvm.flaggedCount : "",
+      (wsb && wsb.installed) ? (wsbHadWarnings(a) ? "yes" : "no") : "",
       a.id,
     ];
   });
@@ -13320,6 +13807,14 @@ function _epFleetItem(e) {
       break;
     case "alerts_snoozed":
       it.text = `Alerts snoozed${dd.hours ? ` for ${dd.hours} h` : ""}.`;
+      break;
+    case "hyperv_avhdx_found":
+    case "hyperv_avhdx_cleared":
+      {
+        const t = hvActivityText(e);
+        it.text = _epSentence(t.title);
+        if (t.detail) it.extra.push(t.detail);
+      }
       break;
     default:
       it.text = _epSentence(_wallActivityWords(e));
@@ -13930,6 +14425,53 @@ document.addEventListener("click", (e) => {
   }
 });
 
+// Hyper-V section (v0.14.191): copy a file path; "See Hyper-V" from a
+// backup warning scrolls the drawer to the section.
+document.addEventListener("click", async (e) => {
+  const cp = e.target.closest && e.target.closest("[data-hv-copy]");
+  if (cp) {
+    e.preventDefault();
+    const text = cp.dataset.hvCopy;
+    // Embedded views often have no clipboard API or refuse it; fall back
+    // to a hidden textarea and execCommand("copy").
+    const fallback = () => {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none;";
+      document.body.appendChild(ta);
+      ta.select();
+      let ok = false;
+      try { ok = document.execCommand("copy"); } catch (_) { ok = false; }
+      ta.remove();
+      cp.focus({ preventScroll: true });
+      return ok;
+    };
+    let ok = false;
+    try {
+      if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); ok = true; }
+    } catch (_) { ok = false; }
+    if (!ok) ok = fallback();
+    toast(ok ? "Path copied" : "Could not copy the path. Select it and copy it by hand.", !ok);
+    return;
+  }
+  const oh = e.target.closest && e.target.closest("[data-hv-open-host]");
+  if (oh) {
+    e.preventDefault();
+    // Open the host's drawer on Overview, then bring its Hyper-V section into view.
+    state.drawerTab = "overview";
+    openDrawer(oh.dataset.hvOpenHost);
+    setTimeout(() => { const s = document.getElementById("hvSection"); if (s) s.scrollIntoView({ block: "start" }); }, 150);
+    return;
+  }
+  const j = e.target.closest && e.target.closest("[data-hv-jump]");
+  if (j) {
+    e.preventDefault();
+    const s = document.getElementById("hvSection");
+    if (s) { s.scrollIntoView({ behavior: "smooth", block: "start" }); s.setAttribute("tabindex", "-1"); s.focus({ preventScroll: true }); }
+  }
+});
+
 // Muted dash with a spoken "not specified" for an empty table cell.
 const DT_NOT_SPECIFIED = '<span class="no-value" aria-hidden="true">-</span><span class="sr-only">not specified</span>';
 
@@ -14291,6 +14833,29 @@ function computeEndpointEventCards(agent, notes, cfg) {
     });
   }
 
+  // ---- Hyper-V checkpoint files (v0.14.191) ----
+  // Snoozed through config.eventSnoozes.hyperv like the cards above.
+  const hvm = hvModel(agent);
+  const hvActive = !!(hvm && (hvm.runningCritical.length || hvm.flaggedCount));
+  if (hvActive || filterNotes("hyperv").length > 0) {
+    // Started: the oldest checkpoint file of a VM running from one, else
+    // the oldest unexplained file.
+    const src = hvm ? (hvm.runningCritical.length ? hvm.runningCritical.flatMap(x => x.files) : hvm.files.filter(f => f.flagged)) : [];
+    const oldest = src.reduce((o, f) => (f.createdMs !== null && (o === null || f.createdMs < o)) ? f.createdMs : o, null);
+    cards.push({
+      kind: "hyperv",
+      label: "Hyper-V checkpoint files",
+      icon: "layers",
+      isActive: hvActive,
+      firstSeenAt: oldest !== null ? new Date(oldest).toISOString() : null,
+      currentStateLabel: !hvActive ? "Recovered"
+        : hvm.runningCritical.length ? "VM running from a checkpoint file"
+        : `${hvm.flaggedCount} checkpoint file${hvm.flaggedCount === 1 ? "" : "s"} found`,
+      snooze: findActiveSnooze("hyperv"),
+      notes: filterNotes("hyperv"),
+    });
+  }
+
   // Sort: active first, then by firstSeenAt desc
   cards.sort((x, y) => {
     if (x.isActive !== y.isActive) return x.isActive ? -1 : 1;
@@ -14552,6 +15117,7 @@ function renderDrawer(pcId) {
       if (cfg.emailEnabled === false) flags.push(`Email off`);
       if (cfg.webhookEnabled === false && (cfg.webhookUrl || state.globalWebhookUrl)) flags.push(`<span style="color:#b45309;">Webhooks off</span>`);
       if (cfg.autoUpdate === false) flags.push(`Auto-update off`);
+      if (cfg.monitorHyperv === false) flags.push(`Hyper-V monitoring off`);
       if (cfg.clientIdOverride) flags.push(`Client overridden`);
       if (cfg.webhookUrl && cfg.webhookUrl !== state.globalWebhookUrl) flags.push(`Own webhook URL`);
       const summaryLine = cfgState
@@ -14684,6 +15250,14 @@ function renderDrawer(pcId) {
         </div>
         <label class="switch"><input type="checkbox" data-cfg="autoUpdate" ${cfg.autoUpdate !== false ? "checked" : ""}><span class="slider"></span></label>
       </div>
+      ${(hypervOf(a) || hypervMissing(a)) ? `
+      <div class="toggle-row" style="margin-top:10px;">
+        <div>
+          <div class="label">Hyper-V checkpoint monitoring</div>
+          <div class="desc">Alerts when a VM on this host runs from a checkpoint (.avhdx) file or old checkpoint files pile up. Turn off to stop those alerts for this host only; the Hyper-V section still shows what the agent finds. To pause them for a while instead, snooze Hyper-V checkpoint files on the Events tab.</div>
+        </div>
+        <label class="switch"><input type="checkbox" data-cfg="monitorHyperv" aria-label="Hyper-V checkpoint monitoring" ${cfg.monitorHyperv !== false && a.monitorHyperv !== false ? "checked" : ""}><span class="slider"></span></label>
+      </div>` : ""}
       <div class="drawer-actions" id="dActions">
         <h3>Actions</h3>
         <div class="act-row">
@@ -14828,6 +15402,7 @@ function renderDrawer(pcId) {
         <div data-drawer-tab="overview" class="drawer-tab-pane ${defaultTab === 'overview' ? 'active' : ''}">`;
     })()}
     ${'' /* (notes section moved into the Events tab above) */}
+    ${hvGuestBlockHtml(a)}
     ${(() => {
       // LEGACY: dead-code tail of the old inline Notes IIFE (v0.14.150).
       // Rendering is now handled by renderEndpointEventsTab() above.
@@ -14899,6 +15474,7 @@ function renderDrawer(pcId) {
                   <option value="wsb">WSB backup</option>
                   <option value="disk">C: drive low</option>
                   <option value="backupDiskAge">WSB disk age</option>
+                  ${hypervOf(a) ? `<option value="hyperv">Hyper-V checkpoint files</option>` : ""}
                 </select>
               </label>
               <label>Snooze related-event alerts:
@@ -14980,9 +15556,11 @@ function renderDrawer(pcId) {
       <div id="warrantySlot" aria-live="polite">${srcLoadingHtml("warranty", false, true)}</div>
     </div>` : ""}
 
+    ${hypervSectionHtml(a)}
+
     ${veeam ? `<div class="section"><h3>Veeam</h3>${renderVeeam(veeam)}</div>` : ""}
 
-    ${wsb ? `<div class="section"><h3><span class="tip-term" tabindex="0" data-tip="WSB: the backup tool built into Windows Server. Watchtower reads its last result, its target disks and their age, e.g. a USB drive swapped weekly.">Windows Server Backup</span></h3>${renderWsb(wsb)}</div>` : ""}
+    ${wsb ? `<div class="section" id="wsbSection"><h3><span class="tip-term" tabindex="0" data-tip="WSB: the backup tool built into Windows Server. Watchtower reads its last result, its target disks and their age, e.g. a USB drive swapped weekly.">Windows Server Backup</span></h3>${renderWsb(wsb)}${wsbIssuesHtml(a)}</div>` : ""}
 
     ${carbonite ? `<div class="section"><h3>Carbonite</h3>${renderCarbonite(carbonite)}</div>` : ""}
 
@@ -15195,7 +15773,20 @@ function renderDrawer(pcId) {
 
   // Wire up the toggles.
   $$("#dBody input[data-cfg]").forEach(input => {
-    input.addEventListener("change", () => writeConfig(pcId, input.dataset.cfg, input.checked));
+    input.addEventListener("change", () => {
+      // Hyper-V monitoring (v0.14.191): flip the local copy first so the
+      // alert chip and favicon follow at once, like the badge popover's
+      // monitorWsb switch, and record it in Activity the same way.
+      if (input.dataset.cfg === "monitorHyperv") {
+        const ag = state.agents.find(x => x.id === pcId);
+        if (ag) ag.monitorHyperv = input.checked;
+        renderAlertChip();
+        _lastEndpointsWorstState = null;
+        updateFaviconForEndpointsState();
+        if (ag) _logBadgeActivity(input.checked ? "monitoring_enabled" : "monitoring_disabled", pcId, ag.hostname || pcId, { kind: "hyperv", monitorField: "monitorHyperv" });
+      }
+      writeConfig(pcId, input.dataset.cfg, input.checked);
+    });
   });
   // Save webhook URL button (per-host override).
   $("#dSaveWebhook").addEventListener("click", () => {
@@ -15627,6 +16218,313 @@ function renderWarranty(data) {
       ${data.entitlementCount > 1 ? `<div class="k">Contracts</div><div class="v">${data.entitlementCount} entitlements (showing latest)</div>` : ""}
     </div>
   `;
+}
+
+// ============== Drawer: Hyper-V section (v0.14.191) ==============
+// Order follows the reason the section exists: a VM running from a
+// checkpoint file first, then every .avhdx file grouped by VM, then
+// the VMs' settings, disks and checkpoints, then uptime. Read-only:
+// nothing here acts on a VM.
+const HV_CKPT_WORDS = { Disabled: "Off", Production: "Production", ProductionOnly: "Production only", Standard: "Standard" };
+const HV_START_WORDS = { Nothing: "Do nothing", StartIfRunning: "Start if it was running", Start: "Always start" };
+const HV_STOP_WORDS = { TurnOff: "Turn off", Save: "Save the VM state", ShutDown: "Shut down Windows" };
+const HV_REPL_WORDS = { Primary: "Replication primary", Replica: "Replica copy", ExtendedReplica: "Extended replica copy", TestReplica: "Test replica" };
+function _hvDate(ms) {
+  if (ms === null || ms === undefined) return NO_VALUE;
+  return `<span class="dt">${esc(tsToStr(ms).slice(0, 16))}</span>`;
+}
+function _hvPathLine(path, label) {
+  if (!path) return "";
+  return `<span class="hv-pathline"><span class="hv-path">${esc(path)}</span><button type="button" class="hv-copy" data-hv-copy="${esc(path)}" aria-label="Copy the path of ${esc(label || "this file")}" data-tip="Copies the full path, to paste into File Explorer or PowerShell on the host.">${icon("copy", { size: 14 })}</button></span>`;
+}
+function _hvCkptText(v) {
+  if (v.checkpointsEnabled === false || v.checkpointType === "Disabled") return "Off";
+  const t = HV_CKPT_WORDS[v.checkpointType] || (v.checkpointType ? String(v.checkpointType) : null);
+  if (!t) return null;
+  return t + (v.automaticCheckpoints === true ? ", automatic" : "");
+}
+function _hvStateBadge(state) {
+  const s = String(state || "");
+  if (!s) return NO_VALUE;
+  const cls = /^running$/i.test(s) ? "ok" : /^(off|saved)$/i.test(s) ? "muted" : "warn";
+  return `<span class="badge ${cls}">${esc(s)}</span>`;
+}
+// Does a WSB component name point at this VM? By VM id or name.
+function _hvComponentMatches(component, vm) {
+  const c = _hvLower(component);
+  if (!c) return false;
+  const id = _hvLower(vm.id), name = _hvLower(vm.name);
+  return (id && c.includes(id)) || (name && (c === name || c.includes(name)));
+}
+// The sentence tying a skipped backup item to a VM with flagged files.
+function _hvSkipLink(m, component) {
+  if (!m) return "";
+  const row = m.vms.find(x => _hvComponentMatches(component, x.vm));
+  if (!row) return "";
+  if (row.critical) return `${row.vm.name || "This VM"} is running from a checkpoint file on this host, a common reason the backup skips it.`;
+  if (row.flagged) return `${row.vm.name || "This VM"} has ${row.flagged} unexplained checkpoint file${row.flagged === 1 ? "" : "s"} on this host, a common reason the backup skips it.`;
+  return "";
+}
+// The VM's own endpoint (guest): what its Hyper-V host reports about it
+// (v0.14.191). Shown at the top of Overview only when a host in the
+// fleet lists this VM; nothing otherwise.
+function hvGuestBlockHtml(a) {
+  const g = hvGuestLink(a);
+  if (!g) return "";
+  const { host, row, m } = g;
+  const v = row.vm;
+  const hostName = host.hostname || host.id;
+  const fresh = row.runningOnAvhdx && !row.critical;
+  let alertHtml = "";
+  if (row.runningOnAvhdx) {
+    const paths = row.attachedDisks.map(d => d.path || d.fileName).filter(Boolean);
+    alertHtml = `<div class="hv-run${fresh ? " is-new" : ""}" role="${fresh ? "status" : "alert"}">
+      <div class="hv-run-title">${icon(fresh ? "triangle-alert" : "circle-x", { size: 16 })}<span>This VM is running from a checkpoint file</span></div>
+      <ul class="hv-run-facts">
+        ${paths.map(p => `<li>Attached file: ${_hvPathLine(p, v.name)}</li>`).join("")}
+        <li>${row.count} checkpoint file${row.count === 1 ? "" : "s"}${row.oldestMs !== null ? `, the oldest made ${_hvDate(row.oldestMs)} (${esc(hvDur(Date.now() - row.oldestMs))} ago)` : ""}${fmtBytesHuman(row.totalBytes) ? `, ${esc(fmtBytesHuman(row.totalBytes))} in total` : ""}.</li>
+        ${fresh ? `<li>The attached file is under 24 hours old and may belong to a backup that is still running.</li>` : ""}
+      </ul>
+    </div>`;
+  } else if (row.flagged > 0) {
+    alertHtml = `<p class="ep-act-note">${icon("triangle-alert", { size: 14 })} The host has ${row.flagged} checkpoint file${row.flagged === 1 ? "" : "s"} for this VM that ${row.flagged === 1 ? "is" : "are"} a day or older and not explained. The VM is not running from ${row.flagged === 1 ? "it" : "them"}.</p>`;
+  }
+  // Uptime: Hyper-V's for the VM against this endpoint's own Windows uptime.
+  const cmp = hvUptimeCompare(m, row, a);
+  const startWords = HV_START_WORDS[v.autoStartAction] || v.autoStartAction;
+  const delay = Number(v.autoStartDelaySec);
+  const ckpt = _hvCkptText(v) || (v.checkpointsEnabled == null && v.checkpointType == null ? "Not reported by this Windows version" : null);
+  const disks = row.disks.slice().sort((p, q) => String(p.controllerType || "").localeCompare(String(q.controllerType || ""))
+    || ((Number(p.controllerNumber) || 0) - (Number(q.controllerNumber) || 0)) || ((Number(p.controllerLocation) || 0) - (Number(q.controllerLocation) || 0)));
+  const diskHtml = disks.length ? disks.map(d => `<div class="hv-gdisk"><span class="dt-dim">${esc(`${d.controllerType || "?"} ${d.controllerNumber ?? "?"}:${d.controllerLocation ?? "?"}`)}</span> ${esc(d.fileName || String(d.path || "").split("\\").pop() || "")}${_hvIsAvhdx(d) ? ` <span class="badge bad">AVHDX</span>` : ""}${_hvPathLine(d.path, d.fileName)}</div>`).join("") : NO_VALUE;
+  // Backup issues on the host whose item is this VM.
+  const hw = host.report && host.report.wsb;
+  const iss = (hw && Array.isArray(hw.lastJobIssues) ? hw.lastJobIssues : []).filter(i => i && _hvComponentMatches(i.component, v));
+  const issHtml = iss.length ? iss.map(i => {
+    const w0 = wsbCodeWords(i.error), w1 = i.detailedError ? wsbCodeWords(i.detailedError) : null;
+    return `<div><code>${esc(i.error || "")}</code> ${esc(w0 || i.errorMessage || "")}${i.detailedError ? `<div style="margin-top:3px;"><code>${esc(i.detailedError)}</code> ${esc(w1 || i.detailedMessage || "")}</div>` : ""}${toMs(i.at) !== null ? `<div class="dt-dim" style="margin-top:3px;">${esc(tsToStr(i.at))}</div>` : ""}</div>`;
+  }).join("") : null;
+  const rows = [
+    ["Generation", v.generation ? esc(String(v.generation)) : NO_VALUE],
+    ["Checkpoints", ckpt ? esc(ckpt) : NO_VALUE, "The VM's checkpoint setting in Hyper-V: Production uses VSS inside the VM, Standard saves memory too. Automatic means Hyper-V makes one at every start."],
+    ["Automatic start", startWords ? `${esc(startWords)}${delay > 0 && v.autoStartAction !== "Nothing" ? `, after ${esc(hvDur(delay * 1000) || `${delay} s`)}` : ""}` : NO_VALUE],
+    ["Automatic stop", (HV_STOP_WORDS[v.autoStopAction] || v.autoStopAction) ? esc(HV_STOP_WORDS[v.autoStopAction] || v.autoStopAction) : NO_VALUE],
+    ["Uptime", `Hyper-V ${cmp.hvUp !== null ? esc(hvDur(cmp.hvUp)) : "not running"} &middot; Windows ${cmp.guestUp !== null ? esc(hvDur(cmp.guestUp)) : NO_VALUE}${cmp.mismatch ? `<span class="hv-mismatch">${esc(cmp.text)}</span>` : ""}`, "Hyper-V's uptime for the VM next to the uptime Windows reports on this endpoint. A gap means Windows restarted while the VM kept running."],
+    ["Hard drives", diskHtml],
+    ...(issHtml ? [["Last backup", issHtml, "Items the host's Windows Server Backup skipped or warned about for this VM, with the codes in plain words."]] : []),
+  ];
+  const asOf = m.collectedMs !== null ? `as of host check-in ${esc(tsToStr(m.collectedMs).slice(0, 16))} (${esc(fmtAge(m.collectedMs))})` : "";
+  return `<div class="section" id="hvGuestSection">
+    <h3><span class="tip-term" tabindex="0" data-tip="This endpoint runs inside a Hyper-V VM. These details come from the host's own report about the VM.">Virtual machine</span> <span class="meta" style="font-weight:400;">as seen by host ${esc(hostName)}</span></h3>
+    <p class="hv-readonly">${icon("lock", { size: 14 })}<span>Watchtower only reports what it finds. It never merges, deletes or changes anything on a virtual machine.${asOf ? ` Details ${asOf}.` : ""}</span></p>
+    ${alertHtml}
+    ${kv(rows)}
+    <div class="config-actions" style="margin-top:8px;">
+      <button type="button" class="btn btn-sm" data-hv-open-host="${esc(host.id)}" data-tip="Opens ${esc(hostName)} at its Hyper-V section: every checkpoint file, the other VMs and the backup warnings.">Open ${esc(hostName)} at Hyper-V</button>
+    </div>
+  </div>`;
+}
+
+function hypervSectionHtml(a) {
+  const h = a.report && a.report.hyperv;
+  if (!h) {
+    if (!hypervMissing(a)) return "";
+    const old = a.agentVersion && compareAgentVersions(a.agentVersion, HYPERV_MIN_AGENT) < 0;
+    return `<div class="section" id="hvSection"><h3>Hyper-V</h3>
+      <p class="ep-act-note">${old
+        ? `Virtual machine and checkpoint file details need agent ${HYPERV_MIN_AGENT} or newer. This endpoint runs ${esc(a.agentVersion)}.`
+        : `The agent did not send virtual machine details in its last report.`}</p></div>`;
+  }
+  if (h.isHost !== true) return "";
+  const m = hvModel(a);
+  const tip = "Hyper-V is the virtual machine host built into Windows Server. A checkpoint saves a VM's state; while one exists, new writes go to an .avhdx file beside the virtual disk instead of the disk itself.";
+  const readonly = `<p class="hv-readonly">${icon("lock", { size: 14 })}<span>Watchtower only reports what it finds. It never merges, deletes or changes anything on a virtual machine.</span></p>`;
+  const err = h._error ? `<p class="ep-act-note">Part of the Hyper-V check failed, so this list may be incomplete. The agent said: <code>${esc(h._error)}</code></p>` : "";
+
+  // 1. VMs running from a checkpoint file.
+  const runs = m.running.slice().sort((x, y) => (y.critical - x.critical) || ((y.attachedAgeMs || 0) - (x.attachedAgeMs || 0)));
+  const runHtml = runs.map(x => {
+    const v = x.vm;
+    const name = v.name || "A VM";
+    const fresh = !x.critical;
+    const paths = x.attachedDisks.map(d => d.path || d.fileName).filter(Boolean);
+    const listed = Array.isArray(v.checkpoints) ? v.checkpoints.length : null;
+    const facts = [
+      ...paths.map(p => `<li>Attached file: ${_hvPathLine(p, name)}</li>`),
+      `<li>${x.count} checkpoint file${x.count === 1 ? "" : "s"} for this VM${x.oldestMs !== null ? `, the oldest made ${_hvDate(x.oldestMs)} (${esc(hvDur(Date.now() - x.oldestMs))} ago)` : ""}${fmtBytesHuman(x.totalBytes) ? `, ${esc(fmtBytesHuman(x.totalBytes))} in total` : ""}.</li>`,
+      listed === null ? "" : listed
+        ? `<li>Hyper-V lists ${listed} checkpoint${listed === 1 ? "" : "s"} for this VM.</li>`
+        : `<li>Hyper-V lists no checkpoint for this VM, so the file chain is orphaned.</li>`,
+      fresh ? `<li>The attached file is under 24 hours old and may belong to a backup that is still running.</li>` : "",
+    ].join("");
+    return `<div class="hv-run${fresh ? " is-new" : ""}" role="${fresh ? "status" : "alert"}">
+      <div class="hv-run-title">${icon(fresh ? "triangle-alert" : "circle-x", { size: 16 })}<span>${esc(name)} is running from a checkpoint file</span></div>
+      <ul class="hv-run-facts">${facts}</ul>
+    </div>`;
+  }).join("");
+
+  // Cross-reference to the backup warnings shown under Windows Server Backup.
+  const w = a.report && a.report.wsb;
+  const issues = (w && Array.isArray(w.lastJobIssues)) ? w.lastJobIssues : [];
+  const skipLines = Array.from(new Set(issues.map(i => _hvSkipLink(m, i.component)).filter(Boolean)));
+  const bkRef = wsbHadWarnings(a)
+    ? `<p class="ep-act-note">The last Windows Server Backup run ${issues.length ? `reported ${issues.length} problem${issues.length === 1 ? "" : "s"}` : "finished with warnings"}. Details are under Windows Server Backup below.${skipLines.length ? " " + skipLines.map(esc).join(" ") : ""}</p>`
+    : "";
+
+  // 2. Checkpoint files, grouped by VM.
+  const files = m.files;
+  const groups = [];
+  for (const row of m.vms) if (row.files.length) groups.push({ key: row.vm.id || row.vm.name, name: row.vm.name || "Unnamed VM", files: row.files, row });
+  const loose = files.filter(f => !f.vm);
+  if (loose.length) groups.push({ key: "none", name: "Not matched to a VM", files: loose, row: null });
+  groups.sort((x, y) => ((y.row && y.row.runningOnAvhdx ? 1 : 0) - (x.row && x.row.runningOnAvhdx ? 1 : 0)) || (y.files.length - x.files.length) || x.name.localeCompare(y.name));
+  // The folder shows once in a group's heading when every file in the
+  // group shares it, and on the row only when it differs.
+  const fileCols = (commonDir) => [
+    { key: "file", label: "File", card: "wide", sort: f => f.fileName || f.path, html: f => `${esc(f.fileName || String(f.path || "").split("\\").pop() || "") || NO_VALUE}${f.attached ? ` <span class="badge bad" data-tip="The VM is running from this file right now.">Attached</span>` : ""}${(f.dir || f.path) && _hvLower(f.dir) !== _hvLower(commonDir) ? _hvPathLine(f.dir || f.path, f.fileName) : ""}` },
+    { key: "size", label: "Size", width: "76px", cls: "num", sort: f => Number(f.sizeBytes) || null, html: f => fmtBytesHuman(f.sizeBytes) ? esc(fmtBytesHuman(f.sizeBytes)) : NO_VALUE },
+    { key: "made", label: "Made", width: "124px", sort: f => f.createdMs, colTip: "When the file was created, with its age.", html: f => `${_hvDate(f.createdMs)}${f.ageMs !== null ? `<span class="dt-sub">${esc(hvDur(f.ageMs))} old</span>` : ""}${f.fresh ? `<span class="hv-fresh">Under 24 hours old: may belong to a backup still running.</span>` : ""}` },
+    { key: "verdict", label: "What it is", width: "140px", sort: f => HV_VERDICTS[f.verdict].word, html: f => { const v = HV_VERDICTS[f.verdict]; return `<span class="badge ${v.kind} hv-verdict" tabindex="0" data-tip="${esc(v.tip)}">${esc(v.word)}</span>`; } },
+  ];
+  const fileOrder = (list) => list.slice().sort((x, y) => ((y.attached ? 1 : 0) - (x.attached ? 1 : 0)) || ((x.createdMs ?? Infinity) - (y.createdMs ?? Infinity)));
+  const groupsHtml = groups.map((g, i) => {
+    const bytes = g.files.reduce((s, f) => s + (Number(f.sizeBytes) || 0), 0);
+    const n = g.row ? Math.max(g.row.count, g.files.length) : g.files.length;
+    const shownNote = n > g.files.length ? ` (${g.files.length} listed)` : "";
+    const d0 = g.files[0].dir || "";
+    const commonDir = d0 && g.files.every(f => _hvLower(f.dir) === _hvLower(d0)) ? d0 : "";
+    return `<div class="hv-group">
+      <div class="hv-group-head"><b>${esc(g.name)}</b><span class="meta">${n} file${n === 1 ? "" : "s"}${shownNote}${fmtBytesHuman(g.row ? g.row.totalBytes || bytes : bytes) ? ` &middot; ${esc(fmtBytesHuman(g.row ? g.row.totalBytes || bytes : bytes))}` : ""}</span></div>
+      ${commonDir ? `<div class="hv-group-dir"><span class="meta">In</span>${_hvPathLine(commonDir, "this folder")}</div>` : ""}
+      ${detailTableHtml(`dt-hv-f${i}`, { label: `Checkpoint files for ${g.name}`, rows: fileOrder(g.files), preview: 10, noun: ["file", "files"], cols: fileCols(commonDir) })}
+    </div>`;
+  }).join("");
+  const dirs = Array.isArray(h.scannedDirs) ? h.scannedDirs.filter(Boolean) : [];
+  const listedCount = files.length;
+  const truncNote = (h.truncated === true || m.totalCount > listedCount)
+    ? `<p class="dt-note">Showing ${listedCount} of ${m.totalCount} files: the agent sends the attached files first, then the oldest, up to ${listedCount}. The counts and sizes above cover all ${m.totalCount}.</p>` : "";
+  const summary = m.totalCount
+    ? `<div class="dt-summary"><span><b>${m.totalCount}</b> file${m.totalCount === 1 ? "" : "s"}${fmtBytesHuman(m.totalBytes) ? `, ${esc(fmtBytesHuman(m.totalBytes))}` : ""}${m.flaggedCount ? ` &middot; <span class="badge warn">${m.flaggedCount} a day or older and not explained</span>` : ""}</span></div>`
+    : "";
+  const scanned = dirs.length
+    ? `<details class="hv-scanned"><summary class="meta">Folders searched (${dirs.length})</summary>${dirs.map(d => `<div>${_hvPathLine(d, "this folder")}</div>`).join("")}</details>` : "";
+  const filesHtml = `<h4 class="hv-sub">Checkpoint files (AVHDX)</h4>
+    ${m.totalCount ? summary + groupsHtml + truncNote : `<div class="empty-state">No AVHDX files found beside the virtual disks.</div>`}
+    ${scanned}`;
+
+  // 3. Virtual machines.
+  const vmRows = m.vms.slice().sort((x, y) => (y.critical - x.critical) || (y.runningOnAvhdx - x.runningOnAvhdx) || String(x.vm.name || "").localeCompare(String(y.vm.name || "")));
+  const vmCols = [
+    { key: "name", label: "VM", card: "title", sort: x => x.vm.name, html: x => {
+      const v = x.vm;
+      const sub = [v.generation ? `Generation ${esc(v.generation)}` : "", v.configVersion ? `config ${esc(v.configVersion)}` : "", HV_REPL_WORDS[v.replicationMode] ? esc(HV_REPL_WORDS[v.replicationMode]) : ""].filter(Boolean).join(" &middot; ");
+      // vms[]._error: part of this VM could not be read; shown quietly.
+      const vErr = v._error ? `<span class="dt-sub" data-tip="${esc(String(v._error))}" tabindex="0">Some settings could not be read</span>` : "";
+      return `${esc(v.name || "") || NO_VALUE} ${_hvStateBadge(v.state)}${sub ? `<span class="dt-sub">${sub}</span>` : ""}${vErr}`;
+    } },
+    { key: "ckpt", label: "Checkpoints", width: "100px", sort: x => _hvCkptText(x.vm), colTip: "The VM's checkpoint setting: Production uses VSS inside the VM, Standard saves memory too. Automatic means Hyper-V makes one at every start.", html: x => _hvCkptText(x.vm) ? esc(_hvCkptText(x.vm)) : (x.vm.checkpointsEnabled == null && x.vm.checkpointType == null ? `<span class="dt-dim">Not reported by this Windows version</span>` : NO_VALUE) },
+    { key: "files", label: "Checkpoint files", width: "128px", cls: "num", sort: x => x.count, html: x => x.runningOnAvhdx
+      ? `<span class="badge ${x.critical ? "bad" : "warn"}" data-tip="Running from a checkpoint file">${x.count}</span>`
+      : (x.count ? `${x.count}` : "0") },
+    // Automatic start (with its delay) and automatic stop, as set in the
+    // VM's settings, in one column so the drawer has room for the name.
+    { key: "startstop", label: "Start and stop", width: "144px", sort: x => x.vm.autoStartAction, colTip: "Automatic start action and delay, and automatic stop action, from the VM's settings in Hyper-V Manager.", html: x => {
+      const w0 = HV_START_WORDS[x.vm.autoStartAction] || x.vm.autoStartAction;
+      const d = Number(x.vm.autoStartDelaySec);
+      const w1 = HV_STOP_WORDS[x.vm.autoStopAction] || x.vm.autoStopAction;
+      const start = w0 ? `${esc(w0)}${d > 0 && x.vm.autoStartAction !== "Nothing" ? `, after ${esc(hvDur(d * 1000) || `${d} s`)}` : ""}` : NO_VALUE;
+      return `<span class="dt-dim">Start:</span> ${start}<span class="dt-sub"><span class="dt-dim">Stop:</span> ${w1 ? esc(w1) : NO_VALUE}</span>`;
+    } },
+  ];
+  const vmTable = vmRows.length
+    ? detailTableHtml("dt-hv-vm", { label: "Virtual machines", rows: vmRows, cols: vmCols })
+    : `<div class="empty-state">Hyper-V lists no virtual machines on this host.</div>`;
+
+  // Disks and checkpoints, one fold per VM.
+  const diskCols = [
+    { key: "ctl", label: "Controller", width: "96px", sort: d => `${d.controllerType} ${d.controllerNumber}:${d.controllerLocation}`, colTip: "Controller type, then controller number and location, as in the VM's settings. Generation 1 VMs boot from IDE.", html: d => esc(`${d.controllerType || "?"} ${d.controllerNumber ?? "?"}:${d.controllerLocation ?? "?"}`) },
+    { key: "disk", label: "Hard drive", card: "wide", sort: d => d.fileName || d.path, html: d => `${esc(d.fileName || String(d.path || "").split("\\").pop() || "") || NO_VALUE}${_hvIsAvhdx(d) ? ` <span class="badge bad" data-tip="This drive is an .avhdx checkpoint file, not the base virtual disk.">AVHDX</span>` : ""}${d.exists === false ? ` <span class="badge bad" data-tip="The file is missing at this path.">File missing</span>` : ""}${_hvPathLine(d.path, d.fileName)}` },
+    { key: "size", label: "Size", width: "76px", cls: "num", sort: d => Number(d.sizeBytes) || null, html: d => fmtBytesHuman(d.sizeBytes) ? esc(fmtBytesHuman(d.sizeBytes)) : NO_VALUE },
+  ];
+  const ckCols = [
+    { key: "name", label: "Checkpoint", card: "title", sort: c => c.name, html: c => `${esc(c.name || "") || NO_VALUE}${c.parentName ? `<span class="dt-sub">After ${esc(c.parentName)}</span>` : ""}` },
+    { key: "type", label: "Type", width: "100px", sort: c => c.type, html: c => c.type ? esc(c.type) : NO_VALUE },
+    { key: "at", label: "Made", width: "128px", sort: c => toMs(c.createdAt), html: c => `${_hvDate(toMs(c.createdAt))}${toMs(c.createdAt) !== null ? `<span class="dt-sub">${esc(hvDur(Date.now() - toMs(c.createdAt)))} ago</span>` : ""}` },
+  ];
+  const foldHtml = vmRows.map((x, i) => {
+    const v = x.vm;
+    // IDE before SCSI (alphabetical), then by controller number and location.
+    const disks = x.disks.slice().sort((p, q) => String(p.controllerType || "").localeCompare(String(q.controllerType || ""))
+      || ((Number(p.controllerNumber) || 0) - (Number(q.controllerNumber) || 0)) || ((Number(p.controllerLocation) || 0) - (Number(q.controllerLocation) || 0)));
+    const cks = (Array.isArray(v.checkpoints) ? v.checkpoints : []).filter(Boolean).slice().sort((p, q) => (toMs(p.createdAt) ?? 0) - (toMs(q.createdAt) ?? 0));
+    const hasIde = disks.some(d => /^ide$/i.test(d.controllerType || ""));
+    return `<details class="hv-fold"${x.runningOnAvhdx ? " open" : ""}>
+      <summary><b>${esc(v.name || "Unnamed VM")}</b> <span class="meta">${disks.length} hard drive${disks.length === 1 ? "" : "s"}, ${cks.length} checkpoint${cks.length === 1 ? "" : "s"}</span></summary>
+      ${disks.length ? detailTableHtml(`dt-hv-d${i}`, { label: `Hard drives of ${v.name || "this VM"}`, rows: disks, cols: diskCols }) : `<p class="dt-note">No hard drives attached.</p>`}
+      ${hasIde ? `<p class="dt-note">IDE drives are listed too: generation 1 VMs start from an IDE drive.</p>` : ""}
+      ${cks.length ? detailTableHtml(`dt-hv-c${i}`, { label: `Checkpoints of ${v.name || "this VM"}`, rows: cks, cols: ckCols, preview: 10, noun: ["checkpoint", "checkpoints"] }) : `<p class="dt-note">Hyper-V lists no checkpoints for this VM.</p>`}
+    </details>`;
+  }).join("");
+
+  // 4. Uptime: Hyper-V against Windows inside the VM.
+  const upRows = vmRows.map(x => {
+    const guest = hvGuestFor(a, x.vm);
+    return { x, guest, cmp: hvUptimeCompare(m, x, guest) };
+  });
+  const upCols = [
+    { key: "name", label: "VM", card: "title", sort: r => r.x.vm.name, html: r => esc(r.x.vm.name || "") || NO_VALUE },
+    { key: "hv", label: "Hyper-V", width: "96px", sort: r => r.cmp.hvUp, colTip: "How long Hyper-V has had the VM running.", html: r => r.cmp.hvUp !== null ? esc(hvDur(r.cmp.hvUp)) : `<span class="dt-dim">Not running</span>` },
+    { key: "win", label: "Windows", width: "96px", sort: r => r.cmp.guestUp, colTip: "How long since Windows inside the VM last started, from its own Watchtower agent.", html: r => r.cmp.guestUp !== null ? esc(hvDur(r.cmp.guestUp)) : NO_VALUE },
+    { key: "agent", label: "Agent in the VM", card: "wide", sort: r => r.guest ? r.guest.hostname : null, html: r => {
+      if (!r.guest) return `<span class="dt-dim">No Watchtower agent in this VM</span>`;
+      return `<a href="#" data-jump-pc="${esc(r.guest.id)}" data-tip="Opens this VM's own endpoint.">${esc(r.guest.hostname || r.guest.id)}</a><span class="dt-sub">Last check-in ${esc(fmtAge(r.guest.lastCheckin))}</span>${r.cmp.mismatch ? `<span class="hv-mismatch">${esc(r.cmp.text)}</span>` : ""}`;
+    } },
+  ];
+  const upTable = upRows.length ? detailTableHtml("dt-hv-up", { label: "Uptime: Hyper-V and Windows", rows: upRows, cols: upCols }) : "";
+
+  const asOf = m.collectedMs !== null ? ` <span class="meta" style="font-weight:400;">as of ${esc(fmtAge(m.collectedMs))}</span>` : "";
+  return `<div class="section" id="hvSection">
+    <h3><span class="tip-term" tabindex="0" data-tip="${esc(tip)}">Hyper-V</span>${asOf}</h3>
+    ${readonly}${err}${runHtml}${bkRef}
+    ${filesHtml}
+    <h4 class="hv-sub">Virtual machines (${vmRows.length})</h4>
+    ${vmTable}
+    ${foldHtml}
+    ${upRows.length ? `<h4 class="hv-sub">Uptime</h4><p class="dt-note" style="margin:0 0 4px;">Hyper-V's uptime for each VM next to the uptime Windows reports inside it. A gap means Windows restarted while the VM kept running.</p>${upTable}` : ""}
+  </div>`;
+}
+
+// Windows Server Backup warnings and skipped items (v0.14.191), shown
+// inside the WSB section. Codes get a plain-words meaning.
+function wsbIssuesHtml(a) {
+  const w = a.report && a.report.wsb;
+  if (!w) return "";
+  // lastJobIssuesError: the agent could not read the backup log.
+  const logErr = w.lastJobIssuesError ? `<p class="dt-note">Watchtower could not read the backup log for skipped items. The agent said: <code>${esc(String(w.lastJobIssuesError))}</code></p>` : "";
+  if (!wsbHadWarnings(a)) return logErr ? `<div class="hv-wsb-issues" style="margin-top:14px;">${logErr}</div>` : "";
+  const issues = Array.isArray(w.lastJobIssues) ? w.lastJobIssues.filter(i => i && typeof i === "object") : [];
+  const m = hvModel(a);
+  const code = (c) => {
+    if (!c) return "";
+    const words = wsbCodeWords(c);
+    return `<code>${esc(c)}</code>${words ? `<span class="hv-issue-meaning">${esc(words)}.</span>` : ""}`;
+  };
+  const items = issues.map(i => {
+    const link = _hvSkipLink(m, i.component);
+    const vmRow = m ? m.vms.find(x => _hvComponentMatches(i.component, x.vm)) : null;
+    return `<li>
+      <b>${esc(i.component || "Unnamed item")}</b>${vmRow ? ` <span class="meta">(VM on this host)</span>` : ""}
+      <div>${code(i.error)}${i.errorMessage ? `<span class="hv-issue-meaning meta">Windows said: ${esc(i.errorMessage)}</span>` : ""}</div>
+      ${(i.writer || i.applicationResult) ? `<div class="meta" style="margin-top:2px;">${i.writer ? `Writer: ${esc(i.writer)}` : ""}${i.writer && i.applicationResult ? " &middot; " : ""}${i.applicationResult ? `Application result <code>${esc(i.applicationResult)}</code>${wsbCodeWords(i.applicationResult) ? `: ${esc(wsbCodeWords(i.applicationResult))}` : ""}` : ""}</div>` : ""}
+      ${i.detailedError ? `<div style="margin-top:4px;">Detail ${code(i.detailedError)}${i.detailedMessage ? `<span class="hv-issue-meaning meta">Windows said: ${esc(i.detailedMessage)}</span>` : ""}</div>` : (i.detailedMessage ? `<div class="meta">${esc(i.detailedMessage)}</div>` : "")}
+      ${link ? `<div style="margin-top:4px;">${esc(link)} <a href="#hvSection" data-hv-jump="1">See Hyper-V</a></div>` : ""}
+      <div class="meta" style="margin-top:2px;">${toMs(i.at) !== null ? `${esc(tsToStr(i.at))} &middot; ` : ""}${i.logFile ? `log <span class="hv-path">${esc(i.logFile)}</span>` : ""}</div>
+    </li>`;
+  }).join("");
+  return `<div class="hv-wsb-issues" style="margin-top:14px;">
+    <div style="font-weight:600;font-size:13.5px;">${icon("triangle-alert", { size: 14 })} ${issues.length ? `Skipped items and warnings from the last backup run (${issues.length})` : "The last backup run finished with warnings"}</div>
+    ${issues.length ? `<ul class="hv-issue-list">${items}</ul>` : `<p class="dt-note">Windows Server Backup reported warnings but listed no items. Check the backup log on the server.</p>`}${logErr}
+  </div>`;
 }
 
 function renderWsb(w) {
@@ -16571,7 +17469,7 @@ async function writeConfig(pcId, field, value) {
     enabled: "Monitoring switch", emailEnabled: "IP change email switch", webhookEnabled: "Webhook switch",
     webhookUrl: "Webhook URL", autoUpdate: "Auto-install updates switch", lifecycle: "Lifecycle",
     physicalHostManual: "Hyper-V parent host", alertsSnoozeUntil: "Alert snooze",
-    monitorWsb: "WSB monitoring", monitorOmsa: "OMSA monitoring", monitorDisk: "C: drive monitoring",
+    monitorWsb: "WSB monitoring", monitorOmsa: "OMSA monitoring", monitorDisk: "C: drive monitoring", monitorHyperv: "Hyper-V checkpoint monitoring",
   })[field] || field;
   const _okText = field === "alertsSnoozeUntil"
     ? (value ? `Alerts snoozed until ${tsToStr(value)}` : "Snooze cleared")
@@ -17196,8 +18094,8 @@ async function addEventNote(pcId, hostname, client, kind, body, days) {
       !snoozeUntilIso
         ? "Note saved."
         : days === -1
-          ? `Note saved. ${({ omsa: "Dell OMSA storage", wsb: "WSB backup", disk: "C: drive low", backupDiskAge: "WSB backup disk age" })[kind] || kind} alerts snoozed until cleared (use Clear snooze on the card).`
-          : `Note saved. ${({ omsa: "Dell OMSA storage", wsb: "WSB backup", disk: "C: drive low", backupDiskAge: "WSB backup disk age" })[kind] || kind} alerts snoozed for ${days} day${days === 1 ? "" : "s"}.`
+          ? `Note saved. ${({ omsa: "Dell OMSA storage", wsb: "WSB backup", disk: "C: drive low", backupDiskAge: "WSB backup disk age", hyperv: "Hyper-V checkpoint files" })[kind] || kind} alerts snoozed until cleared (use Clear snooze on the card).`
+          : `Note saved. ${({ omsa: "Dell OMSA storage", wsb: "WSB backup", disk: "C: drive low", backupDiskAge: "WSB backup disk age", hyperv: "Hyper-V checkpoint files" })[kind] || kind} alerts snoozed for ${days} day${days === 1 ? "" : "s"}.`
     );
   } catch (e) {
     // The note text stays in its box so it can be saved again.
@@ -17231,7 +18129,7 @@ async function deleteEndpointNote(pcId, hostname, noteId) {
 }
 
 async function clearEventSnooze(pcId, hostname, kind) {
-  const kindLabel = ({ omsa: "Dell OMSA storage", wsb: "WSB backup", disk: "C: drive low", backupDiskAge: "WSB backup disk age" })[kind] || kind;
+  const kindLabel = ({ omsa: "Dell OMSA storage", wsb: "WSB backup", disk: "C: drive low", backupDiskAge: "WSB backup disk age", hyperv: "Hyper-V checkpoint files" })[kind] || kind;
   const ok = await askConfirm({
     title: `Clear the ${kindLabel} snooze?`,
     message: `Emails and webhooks for ${kindLabel} alerts on ${hostname || pcId} start again from its next check-in.`,
@@ -17369,8 +18267,18 @@ function _wallProblem(a, st, kind) {
   const backupText = bh ? (/no backup on record/i.test(bh.label) ? "No backup on record" : bh.kind === "bad" ? "No recent backup" : "Backup failing") : "";
   const omsaSince = toMs(a.omsaFirstWarnAt);
   const r = (rank, word, problem, since) => ({ rank, word, problem, since: since == null ? null : since, kind });
+  // Hyper-V (v0.14.191): a VM running from a checkpoint file ranks with
+  // the other critical storage problems, just after Dead.
+  const hvm = hvAlertModel(a);
+  const hvRun = hvm && hvm.runningCritical.length ? hvm.runningCritical : null;
+  const hvg = hvGuestAlert(a);
+  const hvRunText = hvRun ? (hvRun.length === 1 ? `${hvRun[0].vm.name || "A VM"} running from a checkpoint file` : `${hvRun.length} VMs running from checkpoint files`) : "";
+  const hvAges = hvRun ? hvRun.map(x => x.attachedAgeMs).filter(v => v !== null) : [];
+  const hvRunSince = hvAges.length ? Date.now() - Math.max(...hvAges) : null;
   if (kind === "bad") {
     if (st.kind === "bad") return r(0, "Dead", "No check-in", lastMs);
+    if (hvRun) return r(1, "Critical", hvRunText, hvRunSince);
+    if (hvg && hvg.crit) return r(1, "Critical", hvg.text, hvg.link.row.attachedAgeMs !== null ? Date.now() - hvg.link.row.attachedAgeMs : null);
     if (oh && oh.kind === "bad") return r(1, "Critical", "Storage critical (OMSA)", omsaSince);
     if (ah === "bad") return r(1, "Critical", "Risky admin group member", null);
     if (diskCrit) return r(1, "Critical", diskText, null);
@@ -17383,6 +18291,8 @@ function _wallProblem(a, st, kind) {
   if (ah === "warn") return r(4, "Warning", "Admin group warning", null);
   if (bda === "warn") return r(4, "Warning", "Backup disk past replacement age", null);
   if (diskWarn) return r(4, "Warning", diskText, null);
+  if (hvg && hvg.warn) return r(4, "Warning", hvg.text, null);
+  if (hvm && hvm.flaggedCount) return r(4, "Warning", `${hvm.flaggedCount} checkpoint file${hvm.flaggedCount === 1 ? "" : "s"} found`, null);
   return r(4, "Warning", "Warning", null);
 }
 
@@ -17504,6 +18414,9 @@ const WALL_ACTIVITY_WORDS = {
   logmein_up: "LogMeIn started",
   endpoint_unexpected_shutdown: "Went down unexpectedly",
   endpoint_crash: "Blue screen",
+  hyperv_avhdx_found: "Checkpoint files found",
+  hyperv_avhdx_cleared: "Checkpoint files cleared",
+  wsb_warnings: "Backup finished with warnings",
 };
 function _wallActivityWords(e) {
   if (e.type === "update_applied" && e.details?.direction === "downgrade") return "Agent downgraded";

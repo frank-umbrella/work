@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- Keep the version in the title in step with the version chip below. -->
-<title>Watchtower Operator's Guide v0.14.190</title>
+<title>Watchtower Operator's Guide v0.14.191</title>
 <meta name="description" content="Operator guide for Watchtower: install, customize, uninstall, troubleshoot.">
 <meta name="robots" content="noindex">
 <!-- See index.html for rationale -- same no-cache policy. -->
@@ -219,7 +219,7 @@
       </svg>
       <div>
         <div class="meta">Umbrella Automation</div>
-        <h1>Watchtower &middot; Docs <!-- Keep in step with APP_VERSION in index.html --><span class="version-chip">v0.14.190</span></h1>
+        <h1>Watchtower &middot; Docs <!-- Keep in step with APP_VERSION in index.html --><span class="version-chip">v0.14.191</span></h1>
       </div>
     </a>
     <a class="btn brand-link" href="index.html">&larr; Back to dashboard</a>
@@ -988,6 +988,57 @@ Remove-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" 
   <li><b>Prune-when-full flag</b>: whether WSB deletes the oldest backups when the target fills, or stops backing up.</li>
 </ul>
 <p>Without this you'd have to RDP in and run <code>Get-WBPolicy | Format-List *</code>. It is read on every check-in (at most 24 h old), so a policy change on the endpoint shows up on the next check-in.</p>
+
+<h3 id="backup-warnings">Warnings and skipped items (v0.14.191+)</h3>
+<p>A backup can "succeed" and still leave things out. When the last run finished with warnings, or listed items it skipped, the Windows Server Backup section lists each one: the item (often a VM's name), the error code, and what the code means. The filter <b>Needs attention: Backup had warnings</b> finds these endpoints. Needs agent 0.14.58 or newer.</p>
+<table>
+  <thead><tr><th>Code</th><th>Meaning</th></tr></thead>
+  <tbody>
+    <tr><td><code>80780175</code></td><td>This item was skipped, so it is not in the backup.</td></tr>
+    <tr><td><code>800423F4</code></td><td>Hyper-V could not create a backup checkpoint for this VM, and retrying will not help until the cause is fixed.</td></tr>
+    <tr><td><code>800423F3</code></td><td>Temporary error from Hyper-V; a retry may work.</td></tr>
+    <tr><td><code>800423F2</code></td><td>Hyper-V took too long to respond.</td></tr>
+    <tr><td><code>800423F0</code></td><td>The snapshot was inconsistent.</td></tr>
+    <tr><td><code>80042336</code></td><td>Part of the backup failed.</td></tr>
+    <tr><td><code>80004005</code></td><td>Unspecified failure.</td></tr>
+  </tbody>
+</table>
+<p>When the skipped item is a VM that has checkpoint files on the host, the section says so, because leftover checkpoint files are a common reason a VM gets skipped. See <a href="#hyperv-checkpoints">Hyper-V checkpoint files</a>.</p>
+
+<h2 id="hyperv-checkpoints">Hyper-V checkpoint files</h2>
+<p>On a Hyper-V host running agent 0.14.58 or newer, the endpoint drawer has a <b>Hyper-V</b> section. Hosts on an older agent show a one-line note instead.</p>
+<p><b>Watchtower only reports.</b> It never merges, deletes or changes anything on a virtual machine. Merging a checkpoint the wrong way can lose data, so that decision stays with a technician working on the host.</p>
+
+<h3 id="hyperv-avhdx">What an AVHDX file is</h3>
+<p>A VM's hard drive is a <code>.vhdx</code> file. When a checkpoint is made, Hyper-V stops writing to that file and starts a new <code>.avhdx</code> file next to it (a differencing disk); every change from then on goes into the <code>.avhdx</code>. Deleting the checkpoint in Hyper-V Manager merges the <code>.avhdx</code> back into the <code>.vhdx</code>.</p>
+<p>Backups make short-lived checkpoints too. Windows Server Backup asks Hyper-V for one, copies the VM, then merges it. If the merge does not happen, the <code>.avhdx</code> stays behind and the VM keeps running from it. Each later backup can add another, and the chain grows for months. If any file in the chain is lost or damaged, every change since that point is gone. A chain like that is also a common reason Windows Server Backup skips the VM with <code>80780175</code>.</p>
+
+<h3 id="hyperv-running">VM running from a checkpoint file</h3>
+<p>When a VM's attached hard drive is an <code>.avhdx</code>, the section opens with a warning for that VM: the attached file and its full path, how many checkpoint files the VM has, the oldest date and the total size. It is red once the attached file is 24 hours old, and amber while it is newer, since it may belong to a backup still running. The endpoint gets a critical alert, ranks near the top of the TV wall, and shows under <b>Needs attention: Running from a checkpoint file</b>.</p>
+<p>A checkpoint someone made on purpose also leaves the VM running from an <code>.avhdx</code>. That is fine for a short job such as a driver update; an old one still needs a decision.</p>
+
+<h3 id="hyperv-verdicts">What each verdict means</h3>
+<p>Every <code>.avhdx</code> found beside the virtual disks is listed by VM, attached files first, then oldest first. Each VM's list shows 10 files with <b>Show all</b> for the rest. Each file gets one verdict from the agent:</p>
+<ul>
+  <li><b>Checkpoint made on purpose</b>: Hyper-V lists a checkpoint someone made for this file.</li>
+  <li><b>Left over from a backup</b>: made by a backup checkpoint that was never merged back.</li>
+  <li><b>Replica recovery point</b>: part of Hyper-V Replica, which keeps and removes these itself.</li>
+  <li><b>Orphaned: Hyper-V lists no checkpoint for it</b>: no checkpoint points at the file. It may still hold data the VM needs, so check the disk chain (<code>Get-VHD</code> shows each file's parent) before removing anything.</li>
+  <li><b>Not explained</b>: Watchtower could not tell where the file came from.</li>
+</ul>
+<p><b>Checkpoint files found</b> (the filter, the Stats count and the alert) counts only files that are orphaned, left over from a backup or not explained, and 24 hours old or more. Files under 24 hours old are marked as possibly part of a backup still running.</p>
+
+<h3 id="hyperv-vms">Virtual machines and uptime</h3>
+<p>For each VM the section lists its state, generation, checkpoint setting (Off, Production, Production only or Standard, plus automatic when Hyper-V makes one at every start), automatic start action and delay, automatic stop action, and the number of checkpoint files. Open a VM to see its hard drives (controller, for example <code>SCSI 0:1</code>, file name and full path, with IDE drives labelled since generation 1 VMs start from IDE) and its checkpoints.</p>
+<p>When a VM has its own Watchtower agent, the Uptime table puts Hyper-V's uptime next to the uptime Windows reports inside the VM, with a link to that endpoint. A gap of more than 15 minutes is spelled out, for example "Windows restarted inside the VM 3 days ago; the VM itself has been running 41 days". The guest is matched by VM id when its agent reports one, otherwise by VM name and host name.</p>
+
+<h3 id="hyperv-guest">In the VM's own endpoint</h3>
+<p>When a VM also runs a Watchtower agent, its own drawer opens with a <b>Virtual machine</b> block, "as seen by host" and the host's name. It repeats what the host reports about that VM: the same red or amber line when it runs from a checkpoint file (or a quieter note when old checkpoint files exist but it is not running from them), its generation, checkpoint setting, automatic start and stop actions, Hyper-V's uptime next to this endpoint's Windows uptime, its hard drives with full paths, and any item the host's last backup skipped for it, with the codes in plain words. <b>Open host at Hyper-V</b> jumps to the host's full list. The block says when the host last reported, and nothing shows when no host in the fleet lists the VM.</p>
+<p>The VM's endpoint gets the same critical or warning status as the host, so its own row and the TV wall show it too. In Stats, <b>VMs running from a checkpoint file</b> counts VMs (the VM's endpoint does not add a second count) and <b>Hosts with checkpoint files found</b> counts hosts. The filters list both the host and the VM's endpoint.</p>
+
+<h3 id="hyperv-alerts">Alerts</h3>
+<p>Settings has two rows for these: <b>Checkpoint (AVHDX) files found on a Hyper-V host</b> and <b>Backup finished with warnings or skipped items</b>. Chat messages are on and email is off until you change them. The Activity tab records <b>Checkpoint files found</b>, <b>Checkpoint files cleared</b> and <b>Backup finished with warnings</b> for each host.</p>
+<p>To stop these alerts for one host, turn off <b>Hyper-V checkpoint monitoring</b> under Config &amp; kill-switches in its drawer; the Hyper-V section still shows what the agent finds. To pause them for a while, add a note on the Events tab with the related event <b>Hyper-V checkpoint files</b> and pick how long to snooze.</p>
 
 <h2 id="updates">Agent auto-update</h2>
 <p>From v0.9.0, agents can update themselves once a day. The flow:</p>
