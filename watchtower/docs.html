@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- Keep the version in the title in step with the version chip below. -->
-<title>Watchtower Operator's Guide v0.14.192</title>
+<title>Watchtower Operator's Guide v0.14.193</title>
 <meta name="description" content="Operator guide for Watchtower: install, customize, uninstall, troubleshoot.">
 <meta name="robots" content="noindex">
 <!-- See index.html for rationale -- same no-cache policy. -->
@@ -219,7 +219,7 @@
       </svg>
       <div>
         <div class="meta">Umbrella Automation</div>
-        <h1>Watchtower &middot; Docs <!-- Keep in step with APP_VERSION in index.html --><span class="version-chip">v0.14.192</span></h1>
+        <h1>Watchtower &middot; Docs <!-- Keep in step with APP_VERSION in index.html --><span class="version-chip">v0.14.193</span></h1>
       </div>
     </a>
     <a class="btn brand-link" href="index.html">&larr; Back to dashboard</a>
@@ -592,7 +592,7 @@ Remove-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" 
   <tr><td><code>network</code></td><td>Per-NIC: name, MAC, IPv4 addresses, link speed. External IP (resolved via the worker's <code>cf-connecting-ip</code> header on check-in).</td></tr>
   <tr><td><code>storage</code></td><td>Per volume: drive letter, filesystem, type (fixed or removable), total and free GB.</td></tr>
   <tr><td><code>users</code></td><td>Local user accounts with status (enabled or disabled, password required, lockout), plus recent interactive logon history.</td></tr>
-  <tr><td><code>software</code></td><td>Every installed app from the Uninstall registry tree: name, version, publisher. Count and full list.</td></tr>
+  <tr><td><code>software</code></td><td>Every installed app from the Uninstall registry tree: name, version, publisher, install date. Count and full list. Agent 0.14.59+ adds <code>modifiedAt</code> (when the app's uninstall entry last changed) and <code>installLocation</code> to each app, and a <code>dental</code> list (see <a href="#dental-software">Dental software</a>).</td></tr>
   <tr><td><code>defender</code></td><td>Enabled, real-time status, definitions version and age, last quick and full scan times, antivirus engine and product versions.</td></tr>
   <tr><td><code>veeam</code></td><td>Per Veeam product (B&amp;R, Agent for Windows, or both): edition, version, last session result with start and end times (Agent), or the 5 most recent sessions across all jobs (B&amp;R, through the Veeam.Backup.PowerShell module).</td></tr>
   <tr><td><code>wsb</code></td><td>Windows Server Backup (server SKUs only): last backup time, last <i>successful</i> backup time (these diverge on failure), next scheduled, retained versions, current operation, last result mapped from HRESULT, plus a <code>recentJobs</code> array with the last 10 backup attempts (<code>Get-WBJob -Previous 10</code>) and each job's result and error description.</td></tr>
@@ -1139,6 +1139,26 @@ Remove-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" 
 <p>Everything is <b>off</b> until you turn it on. In Settings, under Notifications, <b>Dell hardware alerts</b> has one row per kind of part (Memory, Power supplies, Fans, Temperature, Voltage, Processors, Batteries, Chassis intrusion, Other hardware log entries) with an Email and a Google Chat switch each. A message goes out once when a part gets worse, again every week while it stays unhealthy, and once when it is back to normal. The first report from a server sends one message for parts already bad, not one per check-in.</p>
 <p>Disks and RAID arrays are not in that table. They keep the <b>Dell storage warning (OMSA)</b> row in the alert types table above it, so a failing disk is never announced twice.</p>
 
+<h2 id="dental-software">Dental software</h2>
+<p>Watchtower lists the dental programs on each endpoint: practice management (Dentrix, Eaglesoft, Open Dental, CS SoftDent, CS PracticeWorks, Easy Dental and others), imaging and sensor drivers (CS Imaging, DEXIS, DTX Studio, Sidexis, Schick, Romexis, VixWin, XrayVision and others), 3D and CBCT viewers, ortho (Dolphin, CS OrthoTrac, Ortho2), oral surgery (CS WinOMS, CS OMS Imaging), CAD/CAM and scanners (CEREC, 3Shape, iTero, Medit, exocad) and patient communication and claims tools (Weave, Lighthouse 360, Solutionreach and others). It only reads; nothing on the endpoint changes.</p>
+<h3 id="dental-how">How a program is found</h3>
+<ul>
+  <li><b>Installed program</b>: the program is listed in Programs and Features and its name matches Watchtower's list of dental products. This works with every agent version, because the dashboard matches the list each agent already sends.</li>
+  <li><b>Program file</b> (agent 0.14.59+): the program's main file sits in its usual install folder, for example <code>C:\DEXIS\Dexis.exe</code>. The agent checks a short fixed list of paths and reads the file's version and date; it never searches the disk.</li>
+  <li><b>Windows service</b> (agent 0.14.59+): the program's service is registered, read from the registry.</li>
+</ul>
+<p>Names have to be specific: the word "Dental" on its own never counts. A database engine such as SAP SQL Anywhere only counts when the dental program that uses it is on the same machine. A program installed somewhere unusual, under a name Watchtower does not know, is not found.</p>
+<h3 id="dental-dates">Installed and last updated</h3>
+<p><b>Installed</b> is the install date Windows recorded for the program; a few installers leave it blank. <b>Last updated</b> is when the program's uninstall entry last changed (or, for a program file, when the file last changed). Installers rewrite that entry when they upgrade, so it is usually the date of the last update, but a repair or a settings change can move it too. Agents older than 0.14.59 do not send it, so the column says <b>Needs agent 0.14.59</b>; a dash means the agent is new enough but Windows kept no date.</p>
+<h3 id="dental-where">Where it shows</h3>
+<ul>
+  <li><b>Endpoint panel</b>: a Dental software section with product, category, version, the two dates and how each program was found. It only appears when something was found.</li>
+  <li><b>Reports, Dental software</b>: <b>Products by client</b> shows each client's programs and on how many servers and workstations they run. <b>Different versions</b> flags a product that runs more than one version inside one client, for example a server on one Dentrix version and the front desk on an older one, and names each version and where it runs. <b>Servers with no dental software found</b> lists the gaps, clients with dental software elsewhere first. The list below shows one row per endpoint and program, servers only by default; untick <b>Servers only</b> for every endpoint, or narrow it by client, product, category or search. CSV and Excel save what is on screen.</li>
+  <li><b>Endpoints filter</b>: the <b>Dental software</b> group lists every product found in the fleet, plus None found.</li>
+  <li><b>Exports</b>: the fleet CSV and Excel have a Dental software column (each product and version); the endpoint export has a Dental software sheet.</li>
+</ul>
+<div class="callout info"><b>MacPractice is not visible.</b> MacPractice runs only on macOS and the agent runs only on Windows, so Watchtower cannot see it. Check Mac computers by hand.</div>
+
 <h2 id="windows-updates">Pending Windows updates</h2>
 <p>The <code>windows_updates</code> probe asks the Windows Update Agent (the same COM interface PSWindowsUpdate uses) for updates that apply to the endpoint but are not yet installed. It uses whatever update source the endpoint is set to use (WSUS, Windows Update for Business, or the public Microsoft Update service), so the answer reflects each client's actual patch policy.</p>
 
@@ -1222,6 +1242,7 @@ Remove-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" 
   <li><b>Security coverage</b>: Defender real-time protection and SentinelOne for every endpoint, gaps first (endpoints with no active protection reported at the top), and the number of local Administrators findings. Defender turned off while SentinelOne runs is normal (Defender steps back to passive mode) and is not counted as a gap.</li>
   <li><b>Windows updates</b>: endpoints with critical updates waiting, how many, the release date of the oldest one, whether a reboot is pending and the last boot.</li>
   <li><b>Hardware inventory</b>: type, make, model, service tag, operating system, RAM and the date Windows was installed. <b>Load warranty dates</b> asks Dell for the warranty of each Dell endpoint with a service tag (three at a time, with Cancel). Nothing is fetched until you select it.</li>
+  <li><b>Dental software</b>: which dental programs each client runs, on which machines and in which versions, with version differences inside a client flagged and the servers where none was found. See <a href="#dental-software">Dental software</a>.</li>
   <li><b>Disk space</b>: every drive under the C: drive alert limits (under 10% or 10 GB free is low, under 5% or 5 GB is critical), lowest first. Endpoints with disk alerts turned off are left out.</li>
   <li><b>Client summary</b>: with <b>All clients</b>, a table of clients with their counts and worst status. Pick a client for its one-page overview: endpoints by type and status, Hyper-V hosts and their virtual machines, backup, security, what needs attention and the client's notes.</li>
   <li><b>Activity log</b>: events by date range (last 24 hours, 7 or 30 days, or your own dates), type and client. Watchtower loads the newest 200 events; the report says how far back that reaches.</li>

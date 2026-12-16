@@ -36,7 +36,10 @@
 // passwords in a column: everything on screen goes into the exports.
 
 let A = null;
-const S = { id: "", client: "", retired: false, range: "7d", type: "", from: "", to: "" };
+// dsrv / dprod / dcat / dq: the Dental software report's servers only
+// switch (on by default), product id, category and search text.
+const S = { id: "", client: "", retired: false, range: "7d", type: "", from: "", to: "", dsrv: true, dprod: "", dcat: "", dq: "" };
+let _dqTimer = null;
 let _out = null;            // the report on screen (exports read it)
 let _observed = [];
 const _cfg = new Map();     // endpoint id -> { autoUpdate, forceUpdate } | { error: true }
@@ -348,6 +351,155 @@ const CLIENT_SECTIONS = [
   },
 ];
 
+// ---------- dental software (v0.14.193) ----------
+// Rows come from A.dentalOf(a) in index.html (the catalog match over the
+// installed-program list, plus report.software.dental from agent
+// 0.14.59+). One row per endpoint and product.
+function dentalRole(a) {
+  const k = of("rl", a)[0];
+  return k === "srv" ? "Server" : k === "ws" ? "Workstation" : "Not reported";
+}
+function dentalRowsFor(agents) {
+  const rows = [];
+  for (const a of agents) {
+    const isNew = A.dentalAgentNew(a);
+    for (const d of A.dentalOf(a)) {
+      rows.push({ ...base(a), _ck: A.clientKey(a), role: dentalRole(a), roleRank: dentalRole(a) === "Server" ? 0 : 1,
+        pid: d.id, product: d.product, vendor: d.vendor, category: d.category, catRank: A.DENTAL_CATEGORIES.indexOf(d.category),
+        version: d.version || "", vkey: A.dentalVersionKey(d.version), installMs: d.installMs, modMs: d.modMs,
+        needAgent: d.modMs == null && !isNew, found: A.DENTAL_SOURCE_WORDS[d.source] || "Installed program",
+        foundAs: d.source === "registry" ? (d.name || "") : (d.path || d.name || "") });
+    }
+  }
+  return rows;
+}
+function dentalDateCol(key, label, msKey, tip) {
+  return { key, label, sortKey: msKey, tip,
+    html: r => r[msKey] != null ? `<span class="rp-date">${esc(A.dentalDay(r[msKey]))}</span>` : A.NO_VALUE,
+    text: r => A.dentalIsoDay(r[msKey]) };
+}
+// "23.4.2 on NWD-SRV-01 (server); 22.1.0 on NWD-FRONT-01, NWD-FRONT-02"
+function dentalVersionsText(list) {
+  const byV = new Map();
+  for (const r of list.slice().sort((x, y) => x.roleRank - y.roleRank || x.host.localeCompare(y.host))) {
+    const k = r.vkey || "";
+    if (!byV.has(k)) byV.set(k, { label: r.version || "Version not reported", hosts: [] });
+    byV.get(k).hosts.push(r.role === "Server" ? `${r.host} (server)` : r.host);
+  }
+  return Array.from(byV.values())
+    .sort((x, y) => A.cmpVer(y.label, x.label))
+    .map(v => `${v.label} on ${v.hosts.length > 4 ? `${v.hosts.slice(0, 3).join(", ")} and ${v.hosts.length - 3} more` : v.hosts.join(", ")}`)
+    .join("; ");
+}
+function dentalSearchHit(r, q) {
+  if (!q) return true;
+  return [r.host, r.client, r.product, r.vendor, r.category, r.version, r.foundAs].some(v => String(v || "").toLowerCase().includes(q));
+}
+function buildDental(ctx) {
+  const sc = ctx.scope;
+  const all = dentalRowsFor(ctx.agents);
+  // Product and category narrow everything; servers only and the search
+  // narrow the endpoint list only, so the by-client summary still
+  // compares servers with workstations.
+  const narrowed = all.filter(r => (!sc.dprod || r.pid === sc.dprod) && (!sc.dcat || r.category === sc.dcat));
+  const q = String(sc.dq || "").trim().toLowerCase();
+  const listRows = narrowed.filter(r => (!sc.dsrv || r.role === "Server") && dentalSearchHit(r, q))
+    .sort((x, y) => x.client.localeCompare(y.client) || x.roleRank - y.roleRank || x.host.localeCompare(y.host) || x.catRank - y.catRank || x.product.localeCompare(y.product));
+
+  // By client: one row per client and product.
+  const groups = new Map();
+  for (const r of narrowed) {
+    const k = `${r._ck}|${r.pid}`;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(r);
+  }
+  const mismatchKeys = new Set();
+  const sumRows = Array.from(groups.entries()).map(([k, list]) => {
+    const reported = new Set(list.map(r => r.vkey).filter(Boolean));
+    const differ = reported.size > 1;
+    if (differ) mismatchKeys.add(k);
+    const first = list[0];
+    const hosts = new Set(list.map(r => r._id));
+    return { client: first.client, product: first.product, category: first.category, catRank: first.catRank,
+      machines: hosts.size, servers: list.filter(r => r.role === "Server").length, ws: list.filter(r => r.role === "Workstation").length,
+      versions: dentalVersionsText(list),
+      flag: differ ? "Different versions" : reported.size ? "Same version" : "Version not reported",
+      flagKind: differ ? "warn" : reported.size ? "ok" : "muted", flagRank: differ ? 0 : reported.size ? 2 : 1 };
+  }).sort((x, y) => x.flagRank - y.flagRank || x.client.localeCompare(y.client) || x.catRank - y.catRank || x.product.localeCompare(y.product));
+  for (const r of listRows) r.differs = mismatchKeys.has(`${r._ck}|${r.pid}`);
+
+  // Servers where nothing was found. Clients that run dental software on
+  // another machine come first: that is where a gap is most likely real.
+  const clientsWithDental = new Set(all.map(r => r._ck));
+  const gaps = ctx.agents.filter(a => of("rl", a)[0] === "srv" && !A.dentalOf(a).length).map(a => {
+    const has = clientsWithDental.has(A.clientKey(a));
+    return { ...base(a), os: osName(a), agent: a.agentVersion || "", elsewhere: has ? "Yes" : "No", elseRank: has ? 0 : 1 };
+  }).sort((x, y) => x.elseRank - y.elseRank || x.client.localeCompare(y.client) || x.host.localeCompare(y.host));
+
+  const products = new Set(narrowed.map(r => r.pid)).size;
+  const endpoints = new Set(narrowed.map(r => r._id)).size;
+  const clients = new Set(narrowed.map(r => r._ck)).size;
+  const filtered = !!(sc.dprod || sc.dcat);
+  const oldAgents = new Set(listRows.filter(r => r.needAgent).map(r => r._id)).size;
+  const summary = (narrowed.length
+    ? `${plural(products, filtered ? "matching product" : "dental product")} on ${plural(endpoints, "endpoint")} at ${plural(clients, "client")}. `
+      + (mismatchKeys.size ? `${plural(mismatchKeys.size, "product")} ${mismatchKeys.size === 1 ? "runs" : "run"} different versions inside one client.` : "No version differences inside a client.")
+    : (filtered ? "No endpoint in this scope runs the selected product or category." : "No dental software found on any endpoint in this scope."))
+    + ` ${gaps.length ? `${plural(gaps.length, "server")} with no dental software found.` : "Every server has dental software."}`;
+
+  const workstationsHidden = sc.dsrv && narrowed.some(r => r.role !== "Server");
+  const emptyText = q || filtered ? "Nothing matches these filters. Clear the search or pick All products and All categories."
+    : workstationsHidden ? "No server in this scope has dental software. Turn off Servers only to list workstations."
+    : "No dental software found in this scope.";
+  const notes = [A.DENTAL_MAC_NOTE];
+  if (oldAgents) notes.unshift(`${plural(oldAgents, "endpoint")} ${oldAgents === 1 ? "runs" : "run"} an agent older than ${A.DENTAL_AGENT}, so ${oldAgents === 1 ? "its" : "their"} last updated dates are missing.`);
+
+  const ids = Array.from(new Set(listRows.map(r => r.pid)));
+  const equiv = ids.length ? { ds: sc.dprod ? [sc.dprod] : ids, ...(sc.dsrv ? { rl: ["srv"] } : {}) } : null;
+  return {
+    summary,
+    sections: [
+      { id: "byclient", title: "Products by client", unit: "row", rows: sumRows,
+        note: "Counts servers and workstations, so a server on one version and workstations on another show up here.",
+        columns: [{ key: "client", label: "Client", role: "host" }, { key: "product", label: "Product" },
+          { key: "category", label: "Category", sortKey: "catRank" },
+          { key: "machines", label: "Endpoints", type: "num" }, { key: "servers", label: "Servers", type: "num" }, { key: "ws", label: "Workstations", type: "num" },
+          { key: "flag", label: "Versions match", role: "status", sortKey: "flagRank", html: r => pill(r.flagKind, r.flag),
+            tip: "Different versions: the same product runs more than one version at this client. Usually the server and the workstations need the same version." },
+          { key: "versions", label: "Versions in use", tip: "Each version and the endpoints running it." }],
+        empty: { text: filtered ? "No client runs the selected product or category." : "No dental software found at any client in this scope." } },
+      { id: "gaps", title: "Servers with no dental software found", rows: gaps,
+        note: "Watchtower finds programs that Windows lists or that sit in their usual folder. A server here may still run dental software installed somewhere unusual.",
+        columns: [C_HOST, C_CLIENT, { key: "os", label: "Operating system" }, { key: "agent", label: "Agent version" },
+          { key: "elsewhere", label: "Dental software at this client", sortKey: "elseRank",
+            tip: "Yes: another endpoint at the same client runs dental software, so this server may be missing it." }, C_LAST],
+        empty: { good: true, text: "Every server in this scope has dental software." }, equiv: { ds: ["none"], rl: ["srv"] } },
+      { id: "list", title: sc.dsrv ? "Dental software on servers" : "Dental software on every endpoint", unit: "program", rows: listRows,
+        note: notes.join(" "),
+        columns: [C_HOST, C_CLIENT, { key: "role", label: "Server or workstation", sortKey: "roleRank" },
+          { key: "product", label: "Product" }, { key: "vendor", label: "Vendor" }, { key: "category", label: "Category", sortKey: "catRank" },
+          { key: "version", label: "Version", sortKey: "vkey",
+            html: r => `${r.version ? esc(r.version) : A.NO_VALUE}${r.differs ? ` ${pill("warn", "Differs at this client")}` : ""}`,
+            text: r => `${r.version}${r.differs ? " (differs at this client)" : ""}`,
+            tip: "Differs at this client: another endpoint at the same client runs a different version of this product." },
+          dentalDateCol("installed", "Installed", "installMs", "The install date Windows recorded. Some installers leave it blank."),
+          { key: "updated", label: "Last updated", sortKey: "modMs", tip: A.DENTAL_UPDATED_TIP,
+            html: r => r.modMs != null ? `<span class="rp-date">${esc(A.dentalDay(r.modMs))}</span>` : r.needAgent ? `<span class="rp-dim">Needs agent ${esc(A.DENTAL_AGENT)}</span>` : A.NO_VALUE,
+            text: r => r.modMs != null ? A.dentalIsoDay(r.modMs) : r.needAgent ? `Needs agent ${A.DENTAL_AGENT}` : "" },
+          { key: "found", label: "How found", tip: A.DENTAL_FOUND_TIP },
+          { key: "foundAs", label: "Program name or path", html: r => r.foundAs ? `<span class="rp-path">${esc(r.foundAs)}</span>` : A.NO_VALUE }],
+        empty: { text: emptyText } },
+    ],
+    equiv,
+    equivNote: "The Endpoints view lists each endpoint once, with every product it runs.",
+  };
+}
+function dentalProductChoices(agents) {
+  const m = new Map();
+  for (const a of agents) for (const d of A.dentalOf(a)) m.set(d.id, d.product);
+  return Array.from(m.entries()).sort((x, y) => x[1].localeCompare(y[1]));
+}
+
 const REPORTS = [
   { id: "attention", group: "Fleet health", title: "Needs attention", sources: ["agents"], retired: false,
     desc: "Which endpoints have a problem right now, worst first? The same list the TV wall shows.",
@@ -585,6 +737,10 @@ const REPORTS = [
       };
     } },
 
+  { id: "dental", group: "Software", title: "Dental software", sources: ["agents"], retired: true, wide: true,
+    desc: "Which dental programs does each client run, on which machines and in which versions? Servers first, with version differences inside a client flagged.",
+    build: buildDental },
+
   { id: "client", group: "Clients", title: "Client summary", sources: ["agents", "clients"], retired: true,
     desc: "A one-page overview of a client: endpoints, Hyper-V hosts, backup, security and what needs attention. Pick a client in the scope bar.",
     build(ctx) {
@@ -675,7 +831,7 @@ const REPORTS = [
     } },
 ];
 function byId(id) { return REPORTS.find(r => r.id === id) || REPORTS[0]; }
-const GROUP_ORDER = ["Fleet health", "Agent", "Backup", "Security", "Hardware", "Clients", "Activity"];
+const GROUP_ORDER = ["Fleet health", "Agent", "Backup", "Security", "Hardware", "Software", "Clients", "Activity"];
 
 // ---------- hash (ids only, never names) ----------
 // #rp=<report>&rc=<client key>&rr=1&ra=<range>&rt=<type>&rf=<date>&ru=<date>
@@ -690,6 +846,8 @@ function readHash() {
   S.type = p.get("rt") || "";
   S.from = /^\d{4}-\d{2}-\d{2}$/.test(p.get("rf") || "") ? p.get("rf") : "";
   S.to = /^\d{4}-\d{2}-\d{2}$/.test(p.get("ru") || "") ? p.get("ru") : "";
+  S.dsrv = p.get("rs") !== "0";
+  S.dprod = /^[a-z0-9-]{1,40}$/.test(p.get("rd") || "") ? p.get("rd") : "";
   return true;
 }
 function hashFor() {
@@ -701,6 +859,10 @@ function hashFor() {
     if (S.type) parts.push(`rt=${encodeURIComponent(S.type)}`);
     if (S.range === "custom" && S.from) parts.push(`rf=${S.from}`);
     if (S.range === "custom" && S.to) parts.push(`ru=${S.to}`);
+  }
+  if (S.id === "dental") {
+    if (!S.dsrv) parts.push("rs=0");
+    if (S.dprod) parts.push(`rd=${encodeURIComponent(S.dprod)}`);
   }
   return parts.join("&");
 }
@@ -758,6 +920,12 @@ function scopeText(out) {
       || `From ${out.scope.from || "the start"} to ${out.scope.to || "today"}`;
     parts.push(r);
     if (out.scope.type) parts.push(`Type: ${A.activityWords({ type: out.scope.type })}`);
+  }
+  if (out.report.id === "dental") {
+    parts.push(out.scope.dsrv ? "Endpoint list: servers only" : "Endpoint list: servers and workstations");
+    if (out.scope.dprod) parts.push(`Product: ${(A.DENTAL_BY_ID.get(out.scope.dprod) || {}).product || out.scope.dprod}`);
+    if (out.scope.dcat) parts.push(`Category: ${out.scope.dcat}`);
+    if (String(out.scope.dq || "").trim()) parts.push(`Search: ${String(out.scope.dq).trim()}`);
   }
   return parts.join(". ") + ".";
 }
@@ -1024,6 +1192,14 @@ function scopeHtml(rep) {
     }
     html += `<label class="rp-field"><span>Type</span><select id="rpType"><option value="">All types</option>${types.map(([t, l]) => `<option value="${esc(t)}"${S.type === t ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
   }
+  if (rep.id === "dental") {
+    const prods = dentalProductChoices(scoped({ ...S, retired: !!S.retired }));
+    if (S.dprod && !prods.some(([k]) => k === S.dprod)) prods.unshift([S.dprod, (A.DENTAL_BY_ID.get(S.dprod) || {}).product || S.dprod]);
+    html += `<label class="rp-check" data-tip="Lists servers only. The Products by client table always counts servers and workstations."><input type="checkbox" id="rpDsrv"${S.dsrv ? " checked" : ""}> Servers only</label>
+      <label class="rp-field"><span>Product</span><select id="rpDprod"><option value="">All products</option>${prods.map(([k, n]) => `<option value="${esc(k)}"${k === S.dprod ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
+      <label class="rp-field"><span>Category</span><select id="rpDcat"><option value="">All categories</option>${A.DENTAL_CATEGORIES.map(c => `<option value="${esc(c)}"${c === S.dcat ? " selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
+      <label class="rp-field rp-search"><span>Search</span><input type="search" id="rpDq" value="${esc(S.dq)}" placeholder="Endpoint, product or version" autocomplete="off"></label>`;
+  }
   return html;
 }
 function tableHtml(rep, sec) {
@@ -1137,6 +1313,10 @@ export function render(opts = {}) {
     body._html = html;
     body.innerHTML = html;
     keep();
+    // The search box is rebuilt with the report: put the caret back at
+    // the end so typing carries on.
+    const ae = document.activeElement;
+    if (ae && ae.id === "rpDq") { const n = ae.value.length; try { ae.setSelectionRange(n, n); } catch {} }
     if (out) {
       for (const sec of out.sections) {
         const key = sortKeyFor(rep, sec);
@@ -1196,6 +1376,17 @@ export function init(api) {
     else if (t.id === "rpType") setScope({ type: t.value });
     else if (t.id === "rpFrom") setScope({ from: t.value });
     else if (t.id === "rpTo") setScope({ to: t.value });
+    else if (t.id === "rpDsrv") setScope({ dsrv: t.checked });
+    else if (t.id === "rpDprod") setScope({ dprod: t.value });
+    else if (t.id === "rpDcat") setScope({ dcat: t.value });
+  });
+  // Dental software search: filter as the user types, a moment after the
+  // last key, without announcing every keystroke.
+  body.addEventListener("input", e => {
+    if (e.target.id !== "rpDq") return;
+    const v = e.target.value;
+    clearTimeout(_dqTimer);
+    _dqTimer = setTimeout(() => { S.dq = v; render({}); }, 200);
   });
   body.addEventListener("click", e => {
     const t = e.target.closest("button");

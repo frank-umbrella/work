@@ -9,6 +9,11 @@
 // fixes). Patch-level no-op bumps don't need entries -- only stuff a
 // human reader would want to know about.
 export const CHANGELOG = [
+  { version: "0.14.193", date: "2026-12-16", changes: [
+    "Knowing which dental programs a practice runs, and in which version, meant remoting into each server. Reports has a new Dental software report: Dentrix, Eaglesoft, Open Dental, the Carestream (CS) programs, DEXIS and DTX Studio, Sidexis and Schick, Romexis, Dolphin and more than 70 others, with the version, the install date and the date it was last updated, servers first.",
+    "Above the list, Products by client shows what each client runs and on how many machines, and flags a product that runs different versions inside one client, such as a server on one Dentrix version and the front desk on another. A second table lists the servers where no dental software was found. The endpoint panel has a Dental software section, the Endpoints filter has a Dental software group, and the exports carry the list.",
+    "It works with the data agents already send. Agent 0.14.59 adds the last updated date and also finds programs that are not in Programs and Features by checking their usual install folders and services. MacPractice runs only on macOS, so the Windows agent cannot see it. Watchtower only reads this; it changes nothing on the endpoint.",
+  ] },
   { version: "0.14.192", date: "2026-12-16", changes: [
     "A failing memory module, a dead power supply or an overheating Dell server only showed on the server itself, so it could go unnoticed until it took the server down. Dell servers with OpenManage now get a Dell hardware section in the endpoint panel: one status per part category (memory, power supplies, fans, temperature, voltage, processors, batteries, chassis intrusion, storage), the parts that are not OK with OpenManage's own words for them, and every healthy part folded away underneath.",
     "Hardware warnings, critical entries and back-to-normal entries from OpenManage and the iDRAC Service Module show in Activity with the part, its state, the log message and where it came from. Pick Dell hardware in the Type filter for all of them, or one kind such as Memory or Power supplies. The endpoint's own Activity tab has a Hardware button for the same entries.",

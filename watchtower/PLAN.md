@@ -887,6 +887,47 @@ racadm, no log is ever cleared (a unit test fails on those words).
   Lifecycle log replication is on is an iDRAC setting the agent cannot
   read from Windows, so `idrac.lcLogReplication` is not reported.
 
+## Dental software inventory (agent 0.14.59, dashboard 0.14.193)
+
+Why: most clients are dental practices and the owner wants every server
+checked for dental programs (Dentrix, Carestream / CS, Eaglesoft, DEXIS,
+DTX Studio, MacPractice and the rest) with versions, install dates and
+last updated dates. Read-only throughout (a unit test fails on registry
+writes, process launches, deletes or directory listing).
+
+- **One catalog, two copies.** `DENTAL_CATALOG` in
+  `agent/probes/software.py` and the block between
+  `DENTAL_CATALOG_JSON_START` / `_END` in `index.html`. Entry: `{ id,
+  product, vendor, category, platform, names[], publishers[], exclude[],
+  companionOf[], files[], services[] }`. Regexes are a JS-compatible
+  subset matched case-insensitively against the display name; first
+  match wins, so specific products sit above general ones.
+  `tests/test_dental.py` fails when the two copies differ. Change the
+  Python first, then paste its JSON.
+- **Agent.** Each `software.installed[]` entry gains `modifiedAt` (the
+  Uninstall key's last-write time, ISO UTC, via `QueryInfoKey`) and
+  `installLocation`. `software.dental[] = { id, product, vendor,
+  category, source: registry|file|service, name, version, installDate,
+  modifiedAt, path }`, one row per product: Uninstall match first, then a
+  fixed list of program files (file version via `GetFileVersionInfo`,
+  mtime), then fixed service names (registry `ImagePath`). No folder
+  walks, 3 s budget. `companionOf` products (SQL Anywhere, FairCom) are
+  kept only next to their parent. Never raises; worker stores the whole
+  report, so no worker change.
+- **Dashboard.** `dentalOf(a)` = the agent's `dental` rows plus the same
+  catalog matched in the browser over `installed`, so endpoints on older
+  agents show their products today. "Last updated" is `modifiedAt`;
+  older agents show "Needs agent 0.14.59", a new agent with no date
+  shows a dash. Drawer section, Reports > Software > Dental software
+  (Products by client with the different-versions flag, servers with
+  none found, the endpoint list with servers only on by default), filter
+  group `ds`, a fleet export column and an endpoint export sheet.
+- **Not verified:** no dental install was available. Display names for
+  the big products (Dentrix, Eaglesoft, Open Dental, CS Imaging, DEXIS,
+  Sidexis, Romexis, VixWin) are well known; vendor folder paths, service
+  names and most companion and communication tool names are best
+  guesses. MacPractice is macOS only and cannot be seen.
+
 ## Open questions (deferred)
 
 - ~~Should the agent also report Hyper-V VM list?~~ Done in agent 0.14.58.

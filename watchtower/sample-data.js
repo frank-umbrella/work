@@ -534,7 +534,7 @@ function buildFixtures(now) {
       details: { contactName: "Dana Example", phone: "555-0142", email: "office@example.com", address: "100 Example Street, Harbor Town", isp: "Sample Cable Co", circuitId: "SAMPLE-CIRCUIT-0001",
         links: [{ label: "Client portal", url: "https://portal.example.com/harbor-street" }, { label: "Case management app", url: "https://cases.example.com/hsl" }] },
       detailsUpdatedAt: iso(12 * D), detailsUpdatedBy: ADMIN },
-    bvp: { id: "sample-client-bluevalley", name: "Blue Valley Pediatrics (sample)", notes: null, createdAt: iso(300 * D), createdBy: TECH },
+    bvp: { id: "sample-client-bluevalley", name: "Blue Valley Pediatric Dentistry (sample)", notes: null, createdAt: iso(300 * D), createdBy: TECH },
     crf: { id: "sample-client-cedar", name: "Cedar Ridge Farm Supply (sample)", notes: "Shop floor endpoints use shared logins.", createdAt: iso(250 * D), createdBy: TECH },
     lrv: { id: "sample-client-longname", name: "The Lakeside Regional Cooperative of Independent Veterinary Clinics and Animal Hospitals (sample)", notes: "Very long client name on purpose: checks wrapping in the table, the drawer subhead and the client filter.", helpDeskUrl: "https://helpdesk.example.com/a/very/long/path/for/the/lakeside/regional/veterinary/cooperative/portal", createdAt: iso(90 * D), createdBy: ADMIN },
     qpb: { id: "sample-client-quietpines", name: "Quiet Pines Bookkeeping (sample)", notes: "Signed last week. No agents installed yet.", createdAt: iso(5 * D), createdBy: ADMIN },
@@ -614,6 +614,26 @@ function buildFixtures(now) {
       installed.push({ name: name + suffix, version: `${1 + (i % 9)}.${i % 7}.${100 + i}`, publisher, installDate: "20250314", scope: "machine" });
     }
     return { count: installed.length, installed };
+  };
+  // Dental software (v0.14.193). Product names are real (they are what the
+  // dashboard looks for); every client, host and date is invented.
+  // app(): one Uninstall entry. modAgo = when its uninstall key last
+  // changed; only agent 0.14.59+ sends that (modifiedAt), so endpoints on
+  // older agents get null and the dashboard says "Needs agent 0.14.59".
+  // s.apps adds entries to the installed list; s.dental is the agent's own
+  // dental list (agent 0.14.59+), used for programs found by file.
+  const ymd = (ago) => { const d = new Date(now - ago); return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`; };
+  const app = (name, version, publisher, installedAgo, modAgo) => ({ name, version, publisher, installDate: installedAgo == null ? null : ymd(installedAgo), modifiedAt: modAgo == null ? null : iso(modAgo), installLocation: null, scope: "machine" });
+  const withDental = (sw, s) => {
+    const v = String(s.agentVersion || LATEST_AGENT).split(".").map(Number);
+    const newAgent = v[0] > 0 || v[1] > 14 || (v[1] === 14 && v[2] >= 59);
+    const installed = [...sw.installed, ...(s.apps || [])].map(i => {
+      const out = { ...i };
+      if (newAgent) { out.modifiedAt = i.modifiedAt === undefined ? iso(240 * D) : i.modifiedAt; if (!("installLocation" in out)) out.installLocation = null; }
+      else { delete out.modifiedAt; delete out.installLocation; }
+      return out;
+    }).sort((x, y) => x.name.toLowerCase().localeCompare(y.name.toLowerCase()));
+    return { count: installed.length, installed, ...(newAgent && s.dental ? { dental: s.dental } : {}) };
   };
   const hotfixes = (n) => {
     const recent = [];
@@ -770,7 +790,7 @@ function buildFixtures(now) {
         drives: s.drives || [drive("Example NVMe SSD 256GB", 238.47, { vendorId: "SMPL", productId: "NVME256" })],
         volumes: s.volumes || [vol("C:", c[0], c[1])],
       },
-      software: software(s.softwareCount || 34),
+      software: withDental(software(s.softwareCount || 34), s),
       hotfixes: hotfixes(s.hotfixCount || 41),
       users: { accounts: [{ name: "Administrator", fullName: "", disabled: !s.builtinEnabled, lockout: false, passwordExpires: false, passwordRequired: true, sid: "S-1-5-21-0-0-0-500", sidType: 1 }] },
       usb: { devices: s.usb || [], count: (s.usb || []).length },
@@ -909,10 +929,13 @@ function buildFixtures(now) {
     defender: "passive",
     outages: [outage(6 * D, 12 * MIN, "internet_down")],
     usb: [{ product: "Example_USB_Flash_Drive", serial: "SAMPLE-USB-0001", friendlyName: "Example USB Flash Drive USB Device" }],
+    // Older agent: no modifiedAt. Dentrix one version behind the server.
+    apps: [app("Dentrix", "22.1.0.5", "Henry Schein One", 700 * D), app("Weave", "3.2.1", "Weave Communications", 320 * D)],
   });
   endpoint({
     host: "NWD-FRONT-02", client: "nwd", tag: "SAMPLE2", int: "10.20.0.22", ext: "203.0.113.10", isp: 0,
     uptime: 74 * D,
+    apps: [app("Dentrix", "22.1.0.5", "Henry Schein One", 690 * D)],
     probes: { logmein: lmi("Reception PC", { state: "stopped" }), sentinelone: s1("stopped") },
     wu: wuPending({ Important: 2, Moderate: 1 }),
   });
@@ -920,6 +943,13 @@ function buildFixtures(now) {
     host: "NWD-XRAY-01", client: "nwd", tag: "SAMPLE3", int: "10.20.0.30", ext: "203.0.113.10", isp: 0,
     checkinAgo: 41 * H, defender: "realtime-off", os: "w10",
     outages: [outage(2 * D, 3 * H, "internet_down")],
+    // The imaging workstation: DEXIS and DTX Studio next to Dentrix.
+    apps: [
+      app("Dentrix", "23.4.2.0", "Henry Schein One", 560 * D),
+      app("DEXIS 10", "10.4.1", "Dental Imaging Technologies Corporation", 820 * D),
+      app("DEXIS Titanium Driver", "1.2.0.14", "Dental Imaging Technologies Corporation", 820 * D),
+      app("DTX Studio Clinic", "3.4.1.3", "Nobel Biocare Services AG", 150 * D),
+    ],
   });
   endpoint({
     host: "NWD-SRV-01", client: "nwd", hw: "t340", os: "s2022", tag: "SAMPLE4", int: "10.20.0.5", ext: "203.0.113.10", isp: 0,
@@ -929,6 +959,21 @@ function buildFixtures(now) {
     // Dell hardware: a pre-failure DIMM for 3 days and a power supply lost
     // 6 hours ago (redundancy lost with it). Storage stays healthy.
     agentVersion: HW_AGENT,
+    // Dental software on agent 0.14.59: modifiedAt on each entry, eSync
+    // with none (a real dash), and Schick CDR found only by its program file.
+    apps: [
+      app("Dentrix", "23.4.2.0", "Henry Schein One", 900 * D, 41 * D),
+      app("Dentrix Image", "6.3.1.12", "Henry Schein One", 900 * D, 41 * D),
+      app("CS Imaging 8", "8.0.24.0", "Carestream Dental LLC", 610 * D, 118 * D),
+      app("eSync", "2.6.0", "Henry Schein One", 400 * D, null),
+    ],
+    dental: [
+      { id: "dentrix", product: "Dentrix", vendor: "Henry Schein One", category: "Practice management", source: "registry", name: "Dentrix", version: "23.4.2.0", installDate: ymd(900 * D), modifiedAt: iso(41 * D), path: "C:\\Program Files (x86)\\Dentrix" },
+      { id: "dentrix-image", product: "Dentrix Imaging", vendor: "Henry Schein One", category: "Imaging", source: "registry", name: "Dentrix Image", version: "6.3.1.12", installDate: ymd(900 * D), modifiedAt: iso(41 * D), path: null },
+      { id: "cs-imaging", product: "CS Imaging", vendor: "Carestream Dental", category: "Imaging", source: "registry", name: "CS Imaging 8", version: "8.0.24.0", installDate: ymd(610 * D), modifiedAt: iso(118 * D), path: null },
+      { id: "dentrix-eservices", product: "Dentrix eServices (eSync, eCentral)", vendor: "Henry Schein One", category: "Patient communication and claims", source: "registry", name: "eSync", version: "2.6.0", installDate: ymd(400 * D), modifiedAt: null, path: null },
+      { id: "schick-cdr", product: "Schick CDR / Schick 33 / Schick AE", vendor: "Dentsply Sirona", category: "Imaging", source: "file", name: "C:\\Program Files (x86)\\Schick Technologies\\CDR DICOM\\CDRDicom.exe", version: "5.17.1.0", installDate: null, modifiedAt: iso(530 * D), path: "C:\\Program Files (x86)\\Schick Technologies\\CDR DICOM\\CDRDicom.exe" },
+    ],
     top: { hwAlertState: { baselineAt: iso(40 * D), items: [
       { key: "memory|b3", category: "memory", component: "DIMM_B3", status: "warning", since: iso(3 * D), entryAt: iso(3 * D), entryStatus: "warning", notifiedAt: iso(3 * D), notifiedStatus: "warning", fromState: true },
       { key: "power|ps2", category: "power", component: "PS 2", status: "critical", since: iso(6 * H), entryAt: iso(6 * H), entryStatus: "critical", notifiedAt: iso(6 * H), notifiedStatus: "critical", fromState: true },
@@ -1189,11 +1234,16 @@ function buildFixtures(now) {
   });
 
   // ---------------------------------------------------------------------
-  // Blue Valley Pediatrics
+  // Blue Valley Pediatric Dentistry (Eaglesoft office)
   // ---------------------------------------------------------------------
   endpoint({
     host: "BVP-SRV-01", client: "bvp", hw: "t150", os: "s2016", tag: "SAMPLE7", int: "10.40.0.5", ext: "192.0.2.50", isp: 2,
     domain: "bvp.sample.example", isHypervisor: true, ramGB: 32, cDrive: [278, 61],
+    apps: [
+      app("Eaglesoft", "24.20.08", "Patterson Dental Supply, Inc.", 380 * D),
+      app("SQL Anywhere 17", "17.0.10.6175", "SAP", 1100 * D),
+      app("Patterson Imaging", "10.2.1.0", "Patterson Dental Supply, Inc.", 380 * D),
+    ],
     volumes: [vol("C:", 278, 61), vol("D:", 931, 74, { label: "EHR data" })],
     probes: {
       idrac: idrac("stopped"),
@@ -1236,12 +1286,24 @@ function buildFixtures(now) {
   endpoint({
     host: "BVP-NURSE-01", client: "bvp", int: "10.40.0.31", ext: "192.0.2.50", isp: 2,
     wu: wuPending({ Critical: 2, Important: 1 }, true),
+    apps: [
+      app("Eaglesoft", "24.20.08", "Patterson Dental Supply, Inc.", 375 * D),
+      app("Patterson Imaging", "10.2.1.0", "Patterson Dental Supply, Inc.", 375 * D),
+      app("Schick 33", "33.4.1", "Sirona Dental, Inc.", 640 * D),
+      app("Schick USB Driver", "5.6.0", "Sirona Dental, Inc.", 640 * D),
+    ],
     top: { alertsSnoozeUntil: ahead(2 * D) },
     config: { alertsSnoozeUntil: ahead(2 * D), webhookUrl: "https://hooks.example.com/branch-office-sample" },
   });
   endpoint({
     host: "BVP-NURSE-02", client: "bvp", int: "10.40.0.32", ext: "192.0.2.50", isp: 2,
     wu: { pendingCount: 0, severityBreakdown: {}, rebootRequired: true, updates: [] },
+    // Patterson Imaging one version behind the server and the other room.
+    apps: [
+      app("Eaglesoft", "24.20.08", "Patterson Dental Supply, Inc.", 372 * D),
+      app("Patterson Imaging", "10.1.0.4", "Patterson Dental Supply, Inc.", 700 * D),
+      app("Schick 33", "33.4.1", "Sirona Dental, Inc.", 640 * D),
+    ],
   });
   endpoint({
     host: "BVP-LAB-PC", client: "bvp", hw: "generic", os: "w10", int: "10.40.0.40", ext: "192.0.2.50", isp: 2, cDrive: [237, 13],

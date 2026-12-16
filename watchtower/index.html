@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- The version in this title is also set from APP_VERSION at boot; bump both. -->
-<title>Watchtower v0.14.192 &middot; Umbrella Automation</title>
+<title>Watchtower v0.14.193 &middot; Umbrella Automation</title>
 <meta name="description" content="Internal monitoring dashboard for Umbrella Automation client endpoints.">
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -2115,6 +2115,14 @@
   .hw-oklist li { overflow-wrap: anywhere; min-width: 0; }
   #omsaSection, #hwSection { scroll-margin-top: 110px; }
 
+  /* ---- Drawer: Dental software (v0.14.193) ----
+     A normal drawer table; the raw program name or file path sits under
+     "How found" in the mono face so a technician can match it to
+     Programs and Features. "Needs agent" is a quiet note, not a warning. */
+  .dtab .dn-path { font-family: var(--mono); font-size: 11px; overflow-wrap: anywhere; word-break: break-word; }
+  .dn-need { cursor: help; }
+  .dn-need:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 3px; }
+
   /* ---- Drawer: Hyper-V section (v0.14.191) ----
      .hv-run is the one loud element: a VM running from a checkpoint
      file is where data gets lost, so it sits first and in the critical
@@ -2696,6 +2704,14 @@
   .rp-empty.rp-good .ico { color: var(--ok); flex: 0 0 auto; }
   .rp-okword { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-soft); }
   .rp-okword .ico { color: var(--ok); }
+  /* Dental software report (v0.14.193): dates stay on one line (the
+     table turns into cards before they would squeeze), paths wrap
+     anywhere in the mono face, "Needs agent" reads as a quiet note. */
+  .rp-date { white-space: nowrap; }
+  .rp-dim { color: var(--ink-faint); }
+  .rp-path { font-family: var(--mono); font-size: 12px; color: var(--ink-soft); overflow-wrap: anywhere; word-break: break-word; }
+  .rp-field.rp-search input { width: 16em; }
+  @media (max-width: 639.98px) { .rp-field.rp-search, .rp-field.rp-search input { width: 100%; } }
   .rp-bars { max-width: 560px; }
   .rp-host { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: var(--accent); cursor: pointer; text-align: left; overflow-wrap: anywhere; }
   .rp-host:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -3558,7 +3574,7 @@ const firebaseConfig = {
 // Release chore: also bump the version chip in docs.html (hard-coded
 // there) and the <title> literal at the top of this file, and add the
 // release's entry at the top of changelog.js.
-const APP_VERSION = "0.14.192";
+const APP_VERSION = "0.14.193";
 const ALLOWED_DOMAIN = "umbrellaautomation.com";
 const WORKER_URL = "https://watchtower-worker.umbrelladev.workers.dev";
 
@@ -5539,6 +5555,250 @@ function hwSourceBadge(d) {
   return ` <span class="badge muted hw-src" tabindex="0" data-tip="${esc(tip)}">${esc(w)}</span>`;
 }
 
+// ============== Dental software (v0.14.193) ==============
+// Which dental programs each endpoint runs, with versions and dates.
+// Works with every agent: the catalog below is matched here against the
+// installed-program list (name, version, publisher, install date) that
+// all agents send. Agent 0.14.59+ also sends report.software.dental (the
+// same match done on the endpoint, plus a fixed list of program files and
+// services) and installed[].modifiedAt (when the program's uninstall
+// entry last changed), which gives the "Last updated" date.
+// Read only: nothing here changes anything on an endpoint.
+//
+// DENTAL_CATALOG is a copy of DENTAL_CATALOG in agent/probes/software.py.
+// Keep the two identical: agent/tests/test_dental.py compares them and
+// fails when they differ. Change the Python list first, then paste its
+// JSON between the markers (strict JSON: double quotes, no trailing comma).
+const DENTAL_AGENT = "0.14.59";
+const DENTAL_CATALOG = /* DENTAL_CATALOG_JSON_START */ [
+  {"id": "dentrix-enterprise", "product": "Dentrix Enterprise", "vendor": "Henry Schein One", "category": "Practice management", "platform": "windows", "names": ["^Dentrix Enterprise\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "dentrix-ascend", "product": "Dentrix Ascend local components", "vendor": "Henry Schein One", "category": "Imaging", "platform": "windows", "names": ["^Dentrix Ascend\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "dentrix-image", "product": "Dentrix Imaging", "vendor": "Henry Schein One", "category": "Imaging", "platform": "windows", "names": ["^Dentrix Imag(?:e|ing)\\b", "^Dentrix Image Center\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "dentrix-eservices", "product": "Dentrix eServices (eSync, eCentral)", "vendor": "Henry Schein One", "category": "Patient communication and claims", "platform": "windows", "names": ["^(?:Dentrix\\s+)?eSync\\b", "^(?:Dentrix\\s+)?eCentral\\b", "^Dentrix eServices\\b", "^Dentrix Communication Manager\\b"], "publishers": ["Henry Schein", "Dentrix"], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "dentrix", "product": "Dentrix", "vendor": "Henry Schein One", "category": "Practice management", "platform": "windows", "names": ["^Dentrix\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": ["{pf86}\\Dentrix\\Dentrix.exe", "{pf86}\\Dentrix\\Office Manager.exe", "{pf}\\Dentrix\\Dentrix.exe"], "services": []},
+  {"id": "easy-dental", "product": "Easy Dental", "vendor": "Henry Schein One", "category": "Practice management", "platform": "windows", "names": ["^Easy Dental\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": ["{pf86}\\Easy Dental\\EasyDental.exe"], "services": []},
+  {"id": "ctree-dentrix", "product": "FairCom c-tree database server", "vendor": "FairCom", "category": "Other", "platform": "windows", "names": ["^FairCom\\b", "^c-tree\\b"], "publishers": [], "exclude": [], "companionOf": ["dentrix", "easy-dental"], "files": [], "services": []},
+  {"id": "patterson-imaging", "product": "Patterson Imaging", "vendor": "Patterson Dental", "category": "Imaging", "platform": "windows", "names": ["^Patterson Imaging\\b", "^Eaglesoft (?:Advanced )?Imaging\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": ["{pf86}\\Patterson\\Patterson Imaging\\PattersonImaging.exe"], "services": []},
+  {"id": "eaglesoft", "product": "Eaglesoft", "vendor": "Patterson Dental", "category": "Practice management", "platform": "windows", "names": ["^(?:Patterson\\s+)?Eagle ?soft\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": ["{sys}EagleSoft\\Shared Files\\Eaglesoft.exe", "{sys}EagleSoft\\Eaglesoft.exe"], "services": []},
+  {"id": "omsvision", "product": "OMSVision", "vendor": "Patterson Dental", "category": "Oral surgery", "platform": "windows", "names": ["^OMS ?Vision\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "sql-anywhere", "product": "SAP SQL Anywhere database engine", "vendor": "SAP (Sybase)", "category": "Other", "platform": "windows", "names": ["^(?:SAP\\s+|Sybase\\s+)?SQL Anywhere\\b", "^Adaptive Server Anywhere\\b"], "publishers": [], "exclude": [], "companionOf": ["eaglesoft", "cs-practiceworks", "cs-softdent"], "files": [], "services": []},
+  {"id": "cs-3d-imaging", "product": "CS 3D Imaging", "vendor": "Carestream Dental", "category": "3D / CBCT", "platform": "windows", "names": ["^CS 3D Imaging\\b", "^Carestream (?:Dental )?3D Imaging\\b", "^Kodak (?:Dental )?3D Imaging\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "cs-oms-imaging", "product": "CS OMS Imaging", "vendor": "Carestream Dental", "category": "Oral surgery", "platform": "windows", "names": ["^CS OMS Imaging\\b", "^(?:CS\\s+)?WinOMS Imaging\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "cs-scanflow", "product": "CS ScanFlow", "vendor": "Carestream Dental", "category": "CAD/CAM and scanners", "platform": "windows", "names": ["^CS ScanFlow\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "cs-rvg-driver", "product": "Carestream RVG sensor driver", "vendor": "Carestream Dental", "category": "Imaging", "platform": "windows", "names": ["^(?:CS|Carestream|Kodak)\\s+RVG\\b", "^RVG (?:\\d|Driver|Sensor|Acquisition)", "^CS (?:Sensor|Acquisition)\\b", "^Carestream (?:Dental )?(?:Sensor|Acquisition|TWAIN)\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "cs-imaging", "product": "CS Imaging", "vendor": "Carestream Dental", "category": "Imaging", "platform": "windows", "names": ["^CS Imaging\\b", "^Carestream (?:Dental )?Imaging\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": ["{pf86}\\Carestream\\CS Imaging\\CSImaging.exe"], "services": []},
+  {"id": "kodak-dental-imaging", "product": "Kodak Dental Imaging (legacy)", "vendor": "Carestream Dental", "category": "Imaging", "platform": "windows", "names": ["^Kodak Dental (?:Imaging|Software)\\b", "^Kodak Dental Systems\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "cs-orthotrac", "product": "CS OrthoTrac", "vendor": "Carestream Dental", "category": "Ortho", "platform": "windows", "names": ["^(?:CS\\s+|Carestream\\s+)?Ortho ?Trac\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "cs-softdent", "product": "CS SoftDent", "vendor": "Carestream Dental", "category": "Practice management", "platform": "windows", "names": ["^(?:CS\\s+|Carestream\\s+)?Soft ?Dent\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "cs-practiceworks", "product": "CS PracticeWorks", "vendor": "Carestream Dental", "category": "Practice management", "platform": "windows", "names": ["^(?:CS\\s+|Carestream\\s+)?Practice ?Works\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "cs-winoms", "product": "CS WinOMS", "vendor": "Carestream Dental", "category": "Oral surgery", "platform": "windows", "names": ["^(?:CS\\s+|Carestream\\s+)?WinOMS\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "cs-r4", "product": "CS R4", "vendor": "Carestream Dental", "category": "Practice management", "platform": "windows", "names": ["^(?:CS|Carestream)\\s+R4\\b", "^R4 (?:Practice Management|Clinical)\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "dtx-studio-clinic", "product": "DTX Studio Clinic", "vendor": "Envista (DEXIS)", "category": "Imaging", "platform": "windows", "names": ["^DTX Studio\\s*(?:\\(TM\\)|\\u2122)?\\s*Clinic\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "dtx-studio-implant", "product": "DTX Studio Implant", "vendor": "Envista (Nobel Biocare)", "category": "3D / CBCT", "platform": "windows", "names": ["^DTX Studio\\s*(?:\\(TM\\)|\\u2122)?\\s*Implant\\b", "^NobelClinician\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "dtx-studio-core", "product": "DTX Studio Core", "vendor": "Envista (DEXIS)", "category": "Imaging", "platform": "windows", "names": ["^DTX Studio\\s*(?:\\(TM\\)|\\u2122)?\\s*Core\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "dtx-studio", "product": "DTX Studio (other module)", "vendor": "Envista (DEXIS)", "category": "Imaging", "platform": "windows", "names": ["^DTX Studio\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "dexis-scanflow", "product": "DEXIS IS ScanFlow", "vendor": "Envista (DEXIS)", "category": "CAD/CAM and scanners", "platform": "windows", "names": ["^(?:DEXIS\\s+)?IS ScanFlow\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "dexis-sensor-driver", "product": "DEXIS sensor driver", "vendor": "Envista (DEXIS)", "category": "Imaging", "platform": "windows", "names": ["^DEXIS\\b.*\\b(?:Driver|Titanium|Platinum|Ti2|IXS|Sensor)\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "dexis-imaging-suite", "product": "DEXIS Imaging Suite", "vendor": "Envista (DEXIS)", "category": "Imaging", "platform": "windows", "names": ["^DEXIS Imaging Suite\\b", "^DEXIS IS\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "dexis", "product": "DEXIS 9 / DEXIS 10", "vendor": "Envista (DEXIS)", "category": "Imaging", "platform": "windows", "names": ["^DEXIS\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": ["{sys}DEXIS\\Dexis.exe"], "services": []},
+  {"id": "gendex-vixwin", "product": "Gendex VixWin", "vendor": "Envista (Gendex)", "category": "Imaging", "platform": "windows", "names": ["^(?:Gendex\\s+)?VixWin\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": ["{sys}VixWin\\VixWin.exe", "{sys}VixWinPro\\VixWin.exe"], "services": []},
+  {"id": "gendex-sensor-driver", "product": "Gendex sensor driver", "vendor": "Envista (Gendex)", "category": "Imaging", "platform": "windows", "names": ["^Gendex\\b.*\\b(?:GXS|Driver|Sensor)\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "kavo-3d", "product": "KaVo 3D imaging (OP 3D, 3D eXam)", "vendor": "Envista (KaVo)", "category": "3D / CBCT", "platform": "windows", "names": ["^KaVo\\b.*\\b(?:OP 3D|3D eXam|eXam)\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "kavo-imaging", "product": "KaVo imaging software", "vendor": "Envista (KaVo)", "category": "Imaging", "platform": "windows", "names": ["^KaVo (?:Integrated Desktop|Imaging|Dental Imaging|Scan eXam|ProXam)\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "icat-vision", "product": "i-CAT Vision", "vendor": "Envista (i-CAT)", "category": "3D / CBCT", "platform": "windows", "names": ["^i-?CAT\\s*Vision\\b", "^i-CAT\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "sidexis", "product": "Sidexis", "vendor": "Dentsply Sirona", "category": "Imaging", "platform": "windows", "names": ["^SIDEXIS\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": ["{pf}\\Dentsply Sirona\\SIDEXIS 4\\Sidexis4.exe", "{pf}\\Sirona Dental Systems\\SIDEXIS 4\\Sidexis4.exe"], "services": []},
+  {"id": "schick-sensor-driver", "product": "Schick sensor driver", "vendor": "Dentsply Sirona", "category": "Imaging", "platform": "windows", "names": ["^Schick\\b.*\\b(?:USB|Driver|Sensor|Interface|Elite)\\b", "^CDR (?:USB|Elite|Intraoral|Remote|Interface)\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "schick-cdr", "product": "Schick CDR / Schick 33 / Schick AE", "vendor": "Dentsply Sirona", "category": "Imaging", "platform": "windows", "names": ["^Schick (?:33|AE|CDR|Imaging)\\b", "^CDR DICOM\\b", "^CDR Dicom for Windows\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": ["{pf86}\\Schick Technologies\\CDR DICOM\\CDRDicom.exe"], "services": []},
+  {"id": "galaxis", "product": "Sirona GALAXIS / GALILEOS", "vendor": "Dentsply Sirona", "category": "3D / CBCT", "platform": "windows", "names": ["^GALAXIS\\b", "^GALILEOS\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "cerec", "product": "CEREC / Primescan Connect", "vendor": "Dentsply Sirona", "category": "CAD/CAM and scanners", "platform": "windows", "names": ["^CEREC\\b", "^Primescan Connect\\b", "^Dentsply Sirona Connect\\b", "^Sirona Connect\\b", "^inLab\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "planmeca-romexis", "product": "Planmeca Romexis", "vendor": "Planmeca", "category": "Imaging", "platform": "windows", "names": ["^(?:Planmeca\\s+)?Romexis\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "planmeca-didapi", "product": "Planmeca sensor driver (Didapi)", "vendor": "Planmeca", "category": "Imaging", "platform": "windows", "names": ["^Planmeca Didapi\\b", "^Didapi\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "planmeca-plancad", "product": "Planmeca PlanCAD", "vendor": "Planmeca", "category": "CAD/CAM and scanners", "platform": "windows", "names": ["^(?:Planmeca\\s+)?PlanCAD\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "apteryx-xrayvision", "product": "Apteryx XrayVision / XVWeb", "vendor": "Planet DDS (Apteryx)", "category": "Imaging", "platform": "windows", "names": ["^(?:Apteryx\\s+)?XrayVision\\b", "^Apteryx\\b", "^XV ?Web\\b", "^XVLite\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": ["{sys}Apteryx\\XrayVision\\XrayVision.exe"], "services": []},
+  {"id": "xdr", "product": "XDR Imaging", "vendor": "XDR Radiology", "category": "Imaging", "platform": "windows", "names": ["^XDR(?: Imaging| Radiology| Dental| Server| Client| Software)?$", "^XDR (?:Imaging|Radiology|Dental)\\b"], "publishers": [], "exclude": ["Cortex", "\\bAgent\\b"], "companionOf": [], "files": [], "services": []},
+  {"id": "tigerview", "product": "TigerView", "vendor": "Cyber Medical Imaging", "category": "Imaging", "platform": "windows", "names": ["^Tiger ?View\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "vatech-ez3d", "product": "Vatech Ez3D-i", "vendor": "Vatech", "category": "3D / CBCT", "platform": "windows", "names": ["^Ez3D(?:-?i| Plus)\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "vatech-ezdent", "product": "Vatech EzDent-i", "vendor": "Vatech", "category": "Imaging", "platform": "windows", "names": ["^EzDent(?:-?i)?\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "vatech-ezsensor", "product": "Vatech EzSensor driver", "vendor": "Vatech", "category": "Imaging", "platform": "windows", "names": ["^EzSensor\\b", "^VATECH\\b.*\\b(?:Sensor|Driver)\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "anatomage-invivo", "product": "Anatomage Invivo", "vendor": "Anatomage", "category": "3D / CBCT", "platform": "windows", "names": ["^In[Vv]ivo(?:Dental| ?\\d)?\\b", "^Anatomage\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "ondemand3d", "product": "OnDemand3D", "vendor": "Cybermed", "category": "3D / CBCT", "platform": "windows", "names": ["^OnDemand3D\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "acteon-sopro", "product": "Acteon / Sopro Imaging", "vendor": "Acteon", "category": "Imaging", "platform": "windows", "names": ["^Sopro (?:Imaging|Imaging Suite)\\b", "^SOPRO\\b", "^Acteon (?:Imaging|AIS)\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "air-techniques-scanx", "product": "Air Techniques ScanX", "vendor": "Air Techniques", "category": "Imaging", "platform": "windows", "names": ["^ScanX\\b", "^Air Techniques\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "durr-vistasoft", "product": "Durr Dental VistaSoft / DBSWIN", "vendor": "Durr Dental", "category": "Imaging", "platform": "windows", "names": ["^VistaSoft\\b", "^DBSWIN\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "soredex-digora", "product": "Soredex DIGORA / CLINIVIEW", "vendor": "KaVo Kerr (Soredex)", "category": "Imaging", "platform": "windows", "names": ["^DIGORA\\b", "^CLINIVIEW\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "mipacs", "product": "MiPACS Dental Enterprise Viewer", "vendor": "Medicor Imaging", "category": "Imaging", "platform": "windows", "names": ["^MiPACS\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "owandy-quickvision", "product": "Owandy QuickVision", "vendor": "Owandy Radiology", "category": "Imaging", "platform": "windows", "names": ["^QuickVision\\b", "^Owandy\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "dolphin-management", "product": "Dolphin Management", "vendor": "Patterson (Dolphin)", "category": "Ortho", "platform": "windows", "names": ["^Dolphin (?:Management|Practice Management)\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "dolphin-imaging", "product": "Dolphin Imaging", "vendor": "Patterson (Dolphin)", "category": "Ortho", "platform": "windows", "names": ["^Dolphin (?:Imaging|3D|Aquarium)\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": ["{sys}Dolphin\\Dolphin.exe"], "services": []},
+  {"id": "ortho2-edge", "product": "Ortho2 Edge", "vendor": "Ortho2", "category": "Ortho", "platform": "windows", "names": ["^Ortho2\\b", "\\bOrtho2 Edge\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "ortho2-viewpoint", "product": "Ortho2 ViewPoint", "vendor": "Ortho2", "category": "Ortho", "platform": "windows", "names": ["^View ?Point\\b"], "publishers": ["Ortho2"], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "open-dental", "product": "Open Dental", "vendor": "Open Dental Software", "category": "Practice management", "platform": "windows", "names": ["^Open ?Dental\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": ["{pf86}\\Open Dental\\OpenDental.exe", "{pf}\\Open Dental\\OpenDental.exe"], "services": ["OpenDentalService"]},
+  {"id": "practice-web", "product": "Practice-Web", "vendor": "Practice-Web", "category": "Practice management", "platform": "windows", "names": ["^Practice-? ?Web\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "dentimax", "product": "DentiMax", "vendor": "DentiMax", "category": "Practice management", "platform": "windows", "names": ["^DentiMax\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "abeldent", "product": "ABELDent", "vendor": "ABELSoft", "category": "Practice management", "platform": "windows", "names": ["^ABEL ?Dent\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "cleardent", "product": "ClearDent", "vendor": "ClearDent", "category": "Practice management", "platform": "windows", "names": ["^ClearDent\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "maxident", "product": "Maxident", "vendor": "Maxident", "category": "Practice management", "platform": "windows", "names": ["^Maxident\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "tracker", "product": "Tracker Dental", "vendor": "Tracker Dental", "category": "Practice management", "platform": "windows", "names": ["^Tracker (?:Dental|Practice Management)\\b", "^Tracker Dental Management\\b"], "publishers": [], "exclude": ["PDF"], "companionOf": [], "files": [], "services": []},
+  {"id": "mogo", "product": "MOGO", "vendor": "MOGO", "category": "Practice management", "platform": "windows", "names": ["^MOGO\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "3shape", "product": "3Shape (TRIOS, Unite)", "vendor": "3Shape", "category": "CAD/CAM and scanners", "platform": "windows", "names": ["^3Shape\\b", "^TRIOS\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "itero", "product": "iTero", "vendor": "Align Technology", "category": "CAD/CAM and scanners", "platform": "windows", "names": ["^iTero\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "medit-link", "product": "Medit Link", "vendor": "Medit", "category": "CAD/CAM and scanners", "platform": "windows", "names": ["^Medit\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "exocad", "product": "exocad DentalCAD", "vendor": "exocad (Align)", "category": "CAD/CAM and scanners", "platform": "windows", "names": ["^exocad\\b", "^DentalCAD\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "straumann", "product": "Straumann CARES / Virtuo Vivo", "vendor": "Straumann", "category": "CAD/CAM and scanners", "platform": "windows", "names": ["^Straumann (?:CARES|Virtuo)\\b", "^Virtuo Vivo\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "weave", "product": "Weave", "vendor": "Weave Communications", "category": "Patient communication and claims", "platform": "windows", "names": ["^Weave\\b"], "publishers": ["Weave"], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "lighthouse-360", "product": "Lighthouse 360", "vendor": "Lighthouse 360", "category": "Patient communication and claims", "platform": "windows", "names": ["^Lighthouse ?360\\b", "^LH ?360\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "revenuewell", "product": "RevenueWell", "vendor": "RevenueWell", "category": "Patient communication and claims", "platform": "windows", "names": ["^RevenueWell\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "solutionreach", "product": "Solutionreach", "vendor": "Solutionreach", "category": "Patient communication and claims", "platform": "windows", "names": ["^Solution ?reach\\b", "^Smile ?Reminder\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "yapi", "product": "YAPI", "vendor": "YAPI", "category": "Patient communication and claims", "platform": "windows", "names": ["^YAPI\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "dental-intelligence", "product": "Dental Intelligence", "vendor": "Dental Intelligence", "category": "Patient communication and claims", "platform": "windows", "names": ["^Dental Intel(?:ligence)?\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "vyne-tesia", "product": "Vyne Dental / Tesia", "vendor": "Vyne", "category": "Patient communication and claims", "platform": "windows", "names": ["^Vyne\\b", "^Tesia\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "dentalxchange", "product": "DentalXChange", "vendor": "DentalXChange", "category": "Patient communication and claims", "platform": "windows", "names": ["^DentalXChange\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "nexhealth", "product": "NexHealth Sync", "vendor": "NexHealth", "category": "Patient communication and claims", "platform": "windows", "names": ["^NexHealth\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "sesame", "product": "Sesame Communications", "vendor": "Sesame Communications", "category": "Patient communication and claims", "platform": "windows", "names": ["^Sesame (?:Communications|Sync|24-7)\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "demandforce", "product": "Demandforce", "vendor": "Demandforce", "category": "Patient communication and claims", "platform": "windows", "names": ["^Demandforce\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "jarvis-analytics", "product": "Jarvis Analytics", "vendor": "Jarvis Analytics", "category": "Patient communication and claims", "platform": "windows", "names": ["^Jarvis Analytics\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "modento", "product": "Modento", "vendor": "Modento", "category": "Patient communication and claims", "platform": "windows", "names": ["^Modento\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []},
+  {"id": "macpractice", "product": "MacPractice", "vendor": "MacPractice", "category": "Practice management", "platform": "mac", "names": ["^MacPractice\\b"], "publishers": [], "exclude": [], "companionOf": [], "files": [], "services": []}
+] /* DENTAL_CATALOG_JSON_END */;
+const DENTAL_CATEGORIES = ["Practice management", "Imaging", "3D / CBCT", "Ortho", "Oral surgery", "CAD/CAM and scanners", "Patient communication and claims", "Other"];
+const DENTAL_BY_ID = new Map(DENTAL_CATALOG.map(e => [e.id, e]));
+const DENTAL_SOURCE_WORDS = { registry: "Installed program", file: "Program file", service: "Windows service" };
+const DENTAL_MAC_NOTE = "MacPractice runs only on macOS, so the Windows agent cannot see it. Check Mac computers by hand.";
+let _dentalRx = null;
+function _dentalCompiled() {
+  if (!_dentalRx) {
+    const rx = (list) => (list || []).map(p => { try { return new RegExp(p, "i"); } catch { return null; } }).filter(Boolean);
+    _dentalRx = DENTAL_CATALOG.map(e => ({ e, names: rx(e.names), pubs: rx(e.publishers), excl: rx(e.exclude) }));
+  }
+  return _dentalRx;
+}
+// First catalog entry whose names match (and whose publisher rule
+// passes) wins, the same order as the agent. idx = which name pattern.
+function dentalMatch(name, publisher) {
+  if (typeof name !== "string" || !name.trim()) return null;
+  const n = name.trim();
+  for (const c of _dentalCompiled()) {
+    const idx = c.names.findIndex(rx => rx.test(n));
+    if (idx < 0) continue;
+    if (c.excl.some(rx => rx.test(n))) continue;
+    if (c.pubs.length && !(typeof publisher === "string" && c.pubs.some(rx => rx.test(publisher)))) continue;
+    return { e: c.e, idx };
+  }
+  return null;
+}
+function dentalAgentNew(a) { return !!(a && a.agentVersion) && _cmpVer(a.agentVersion, DENTAL_AGENT) >= 0; }
+// Registry InstallDate is YYYYMMDD; a few installers write other forms.
+function dentalYmdMs(s) {
+  const t = String(s == null ? "" : s).trim();
+  if (!t) return null;
+  const m = /^(\d{4})(\d{2})(\d{2})$/.exec(t);
+  const d = m ? new Date(+m[1], +m[2] - 1, +m[3]) : new Date(t);
+  const ms = d.getTime();
+  if (!Number.isFinite(ms)) return null;
+  const y = d.getFullYear();
+  return y >= 1990 && y <= 2100 ? ms : null;
+}
+function dentalDay(ms) {
+  return ms == null ? "" : new Date(ms).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+}
+function dentalIsoDay(ms) {
+  if (ms == null) return "";
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+// "23.4.2.0" and "v23.4.2" are the same version for the mismatch check.
+function dentalVersionKey(v) {
+  return String(v == null ? "" : v).trim().replace(/^v/i, "").replace(/(?:\.0+)+$/, "").toLowerCase();
+}
+function _dentalRow(e, d, src) {
+  const installMs = dentalYmdMs(d.installDate);
+  const modMs = toMs(d.modifiedAt);
+  return {
+    id: e.id, product: e.product, vendor: e.vendor, category: e.category, platform: e.platform,
+    source: src, name: d.name || "", version: d.version ? String(d.version) : "",
+    installDate: d.installDate || null, installMs, modifiedAt: d.modifiedAt || null, modMs,
+    path: d.path || d.installLocation || "",
+  };
+}
+// One row per product on this endpoint: what the agent found first
+// (report.software.dental, agent 0.14.59+), then the catalog matched here
+// against the installed-program list for anything the agent did not list.
+const _dentalCache = new WeakMap();
+function dentalOf(a) {
+  const sw = a && a.report && a.report.software;
+  if (!sw || typeof sw !== "object") return [];
+  if (_dentalCache.has(sw)) return _dentalCache.get(sw);
+  const rows = new Map();
+  if (Array.isArray(sw.dental)) {
+    for (const d of sw.dental) {
+      if (!d || typeof d !== "object") continue;
+      const e = DENTAL_BY_ID.get(d.id) || (d.product ? { id: String(d.id || d.product), product: String(d.product), vendor: d.vendor || "", category: DENTAL_CATEGORIES.includes(d.category) ? d.category : "Other", platform: "windows" } : null);
+      if (!e || rows.has(e.id)) continue;
+      rows.set(e.id, _dentalRow(e, d, DENTAL_SOURCE_WORDS[d.source] ? d.source : "registry"));
+    }
+  }
+  const best = new Map();
+  for (const it of Array.isArray(sw.installed) ? sw.installed : []) {
+    if (!it || typeof it !== "object") continue;
+    const m = dentalMatch(it.name, it.publisher);
+    if (!m || rows.has(m.e.id)) continue;
+    const score = m.idx * 2 + (it.version ? 0 : 1);
+    const cur = best.get(m.e.id);
+    if (!cur || score < cur.score) best.set(m.e.id, { score, row: _dentalRow(m.e, { ...it, path: it.installLocation }, "registry") });
+  }
+  for (const [id, b] of best) rows.set(id, b.row);
+  const out = Array.from(rows.values()).filter(r => {
+    const comp = (DENTAL_BY_ID.get(r.id) || {}).companionOf || [];
+    return !comp.length || comp.some(c => rows.has(c));
+  }).sort((x, y) => DENTAL_CATEGORIES.indexOf(x.category) - DENTAL_CATEGORIES.indexOf(y.category) || x.product.localeCompare(y.product));
+  _dentalCache.set(sw, out);
+  return out;
+}
+// "Last updated": the date, or why there is none. null = a real dash
+// (the agent is new enough but Windows kept no date for this program).
+function dentalUpdatedWord(r, a) {
+  if (r.modMs != null) return dentalDay(r.modMs);
+  return dentalAgentNew(a) ? null : `Needs agent ${DENTAL_AGENT}`;
+}
+function dentalListText(a) {
+  return dentalOf(a).map(r => r.version ? `${r.product} ${r.version}` : r.product).join("; ");
+}
+const DENTAL_UPDATED_TIP = "When the program's uninstall entry or program file last changed. Installers rewrite it on upgrade, so it is usually the last update. Agent " + DENTAL_AGENT + " and newer report it.";
+const DENTAL_FOUND_TIP = "Installed program: listed in Programs and Features. Program file: found at the program's usual install folder. Windows service: the program's service is registered.";
+function dentalSectionHtml(a) {
+  const rows = dentalOf(a);
+  if (!rows.length) return "";
+  const isNew = dentalAgentNew(a);
+  const dateCell = (ms) => ms != null ? `<span class="dn-date">${esc(dentalDay(ms))}</span>` : NO_VALUE;
+  const updCell = (r) => {
+    if (r.modMs != null) return dateCell(r.modMs);
+    if (isNew) return NO_VALUE;
+    return `<span class="dt-dim dn-need" tabindex="0" data-tip="This endpoint runs agent ${esc(a.agentVersion || "of an unknown version")}. Agent ${DENTAL_AGENT} adds the last updated date.">Needs agent ${DENTAL_AGENT}</span>`;
+  };
+  const found = (r) => {
+    const sub = r.source === "registry" ? (r.name && r.name !== r.product ? r.name : "") : (r.path || r.name);
+    return `${esc(DENTAL_SOURCE_WORDS[r.source] || "Installed program")}${sub ? `<span class="dt-sub dn-path">${esc(sub)}</span>` : ""}`;
+  };
+  const table = detailTableHtml("dt-dental", {
+    label: "Dental software", rows, noun: ["program", "programs"],
+    cols: [
+      // Vendor and category ride under the product name: the drawer is
+      // 600 px wide and seven columns broke words in half.
+      { key: "product", label: "Product", card: "title", sort: r => r.product,
+        html: r => `${esc(r.product)}<span class="dt-sub">${esc(r.vendor)} &middot; ${esc(r.category)}</span>` },
+      { key: "version", label: "Version", width: "15%", cls: "mono", sort: r => r.version || null, html: r => r.version ? esc(r.version) : NO_VALUE },
+      { key: "installed", label: "Installed", width: "15%", sort: r => r.installMs, html: r => dateCell(r.installMs),
+        colTip: "The install date Windows recorded for the program. Some installers leave it blank." },
+      { key: "updated", label: "Last updated", width: "16%", sort: r => r.modMs, html: updCell, colTip: DENTAL_UPDATED_TIP },
+      { key: "found", label: "How found", width: "24%", card: "wide", sort: r => r.source, html: found, colTip: DENTAL_FOUND_TIP },
+    ],
+  });
+  return `<div class="section" id="dentalSection">
+      <h3>Dental software (${rows.length})</h3>
+      ${table}
+    </div>`;
+}
+
 // ============== sign-in / out ==============
 $("#signinBtn").addEventListener("click", async () => {
   $("#signinErr").hidden = true;
@@ -7048,6 +7308,14 @@ const FILTER_GROUPS = [
     values: [["w11", "Windows 11"], ["w10", "Windows 10"], ["wold", "Older Windows"], ["s2025", "Server 2025"], ["s2022", "Server 2022"],
              ["s2019", "Server 2019"], ["s2016", "Server 2016"], ["sold", "Server 2012 R2 or older"], ["unk", "Not reported"]],
     of: a => [_osKey(a)] },
+  // Dental software (v0.14.193): one value per product found anywhere in
+  // the fleet (keys are catalog ids), plus "none found". See dentalOf().
+  { key: "ds", label: "Dental software", dynamic: true, findOver: 8,
+    of: a => { const ids = dentalOf(a).map(r => r.id); return ids.length ? ids : ["none"]; },
+    name: (a, k) => k === "none" ? "None found" : ((DENTAL_BY_ID.get(k) || {}).product || k),
+    order: keys => keys.filter(k => k !== "none")
+      .sort((x, y) => String((DENTAL_BY_ID.get(x) || {}).product || x).localeCompare(String((DENTAL_BY_ID.get(y) || {}).product || y)))
+      .concat(keys.includes("none") ? ["none"] : []) },
   { key: "bt", label: "Backup tool",
     values: [["veeam", "Veeam"], ["wsb", "Windows Server Backup"], ["other", "Other (Carbonite, IBackup)"], ["none", "None detected"]],
     of: a => {
@@ -7668,6 +7936,9 @@ function _reportsApi() {
     statBars: _statBars, rowsToCsv, downloadBlob, loadXlsx, loadHtml2Pdf, toast, withBusy, keepFocusAcross: _keepFocusAcross,
     openDrawer, openEndpointsWith: _openEndpointsWith, lsGet: _lsGet, lsSet: _lsSet, lsKey: _lsKey,
     NO_VALUE, SAMPLE_MODE, ACTIVITY_LIMIT,
+    // Dental software (v0.14.193)
+    dentalOf, dentalAgentNew, dentalDay, dentalIsoDay, dentalVersionKey, DENTAL_AGENT, DENTAL_CATEGORIES, DENTAL_BY_ID,
+    DENTAL_SOURCE_WORDS, DENTAL_MAC_NOTE, DENTAL_UPDATED_TIP, DENTAL_FOUND_TIP,
     // Documentation pack (v0.14.189)
     openModal, closeModal, onSnapshot, query, collection, orderBy, limit, failReason, lmiHealthOf, netInfoOf, fmtSize,
   };
@@ -13605,6 +13876,19 @@ function buildHostSections(a) {
     });
   }
 
+  // Dental software (v0.14.193): the drawer section's rows, dates as
+  // YYYY-MM-DD so spreadsheets sort them.
+  const dental = dentalOf(a);
+  if (dental.length) {
+    sections.push({
+      title: "Dental software",
+      headers: ["Product", "Vendor", "Category", "Version", "Installed", "Last updated", "How found", "Program name or path"],
+      rows: dental.map(r => [r.product, r.vendor, r.category, r.version || "", dentalIsoDay(r.installMs),
+        r.modMs != null ? dentalIsoDay(r.modMs) : (dentalAgentNew(a) ? "" : `Needs agent ${DENTAL_AGENT}`),
+        DENTAL_SOURCE_WORDS[r.source] || "Installed program", r.source === "registry" ? (r.name || "") : (r.path || r.name || "")]),
+    });
+  }
+
   // Installed apps — flat list, capped by report itself
   if (sw.installed && sw.installed.length) {
     sections.push({
@@ -13726,6 +14010,7 @@ function buildEndpointRows() {
     "VMs running from a checkpoint file", "Checkpoint files (AVHDX)", "Checkpoint files a day or older, not explained",
     "Backup had warnings",
     "Dell hardware", "Dell hardware parts not OK",
+    "Dental software",
     "Endpoint ID",
   ];
   const rows = agents.map(a => {
@@ -13816,6 +14101,8 @@ function buildEndpointRows() {
       // included) and the parts at warning or critical. Blank without data.
       hwm ? HW_STATUS_WORDS[hwm.overall] : "",
       hwm ? hwPartsText(hwm.notOk.filter(c => c.status === "warning" || c.status === "critical"), 5) : "",
+      // Dental software (v0.14.193): "Product version" per product, "; " between.
+      dentalListText(a),
       a.id,
     ];
   });
@@ -16110,6 +16397,8 @@ function renderDrawer(pcId) {
         ${driveTableHtml(stor.drives)}
       ` : ""}
     </div>
+
+    ${dentalSectionHtml(a)}
 
     ${sw && sw.installed ? `<div class="section">
       <h3>Software (${sw.count})</h3>
