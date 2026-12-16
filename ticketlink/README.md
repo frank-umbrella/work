@@ -4,11 +4,12 @@ A Tampermonkey userscript that adds a small panel to Gmail and Google Sheets.
 The panel lists the ticket numbers mentioned in the draft you are writing, or
 on the Sheets tab you are looking at ("Ticket #2112"), and turns them into
 links to those tickets in Spiceworks Cloud Help Desk when you click Link all.
-In Gmail it also has Undo and an optional link-as-you-type switch. The panel
-can be dragged by its header, resized and collapsed, and it remembers where it
-was left.
+In Gmail it also has Undo and an optional link-as-you-type switch. In Sheets
+there is also "Link whole cells (no setup)" for workbooks without the
+Ticket Linker script. The panel can be dragged by its header, resized and
+collapsed, and it remembers where it was left.
 
-Current version: 0.3.0.
+Current version: 0.4.0.
 
 Live: https://frank-umbrella.github.io/work/ticketlink/ (bench tile under Userscripts, noindex)
 Install: https://frank-umbrella.github.io/work/ticketlink/ticketlink.user.js
@@ -38,8 +39,8 @@ Install: https://frank-umbrella.github.io/work/ticketlink/ticketlink.user.js
 ## How it works in Google Sheets
 
 The Sheets grid is drawn on a canvas, so the panel cannot read cells from the
-page itself, and a userscript cannot change cells. So Sheets works in two
-halves.
+page itself, and a userscript cannot change cell text directly. So Sheets
+works in two halves: reading the tab, and one of two ways of linking.
 
 Listing (read only). The panel reads the current tab from Google's own
 read-only HTML view of it (`/spreadsheets/d/<id>/htmlview/sheet?gid=<gid>`,
@@ -51,10 +52,17 @@ export address is refused from the page (it redirects to another site), and
 the gviz CSV drops text in a column that is mostly numbers, so neither is
 used.
 
-Linking (on click). One-time setup per workbook adds a small marked block of
-Apps Script. It only adds a "Ticket Linker" menu (onOpen) with one item, "Link
-ticket numbers on this tab". It has no onEdit, so it never changes a cell by
-itself. The panel's Link all button clicks that menu item for you.
+Hidden rows and columns are not in that view, so tickets in them are neither
+listed nor linked. The view can take a few seconds to show a link made a
+moment ago; for one minute after a whole-cell run the panel shows those cells
+as linked anyway.
+
+Linking, way 1: Link all (precise, needs setup). One-time setup per workbook
+adds a small marked block of Apps Script. It only adds a "Ticket Linker" menu
+(onOpen) with one item, "Link ticket numbers on this tab". It has no onEdit,
+so it never changes a cell by itself. The panel's Link all button clicks that
+menu item for you. The block is unchanged in 0.4.0 (its marker still says
+0.3.0), so workbooks set up earlier need no Update.
 
 - Setup: if the workbook's Ticket Linker menu is missing, the panel shows "Set
   up this workbook". It opens Extensions > Apps Script in a new tab, and the
@@ -80,6 +88,40 @@ itself. The panel's Link all button clicks that menu item for you.
 - Large tabs are done in blocks of 250 rows. If Google's time limit gets
   close, it stops and says to run it again; done cells are skipped then.
 
+Linking, way 2: Link whole cells (no setup). For a workbook without the
+script, or when you would rather not add one. It needs no script and no
+Google permission, because it does what a person would do, through Google's
+own menus: for each cell, go there with the Name box, open Insert > Link,
+paste the ticket address into Google's link box, Apply, then press Enter in
+the cell editor that Google opens, which saves the cell. The whole cell
+becomes the link.
+
+- Which cells: those that mention exactly one ticket number. A cell naming
+  the same ticket twice is linked to it; a cell naming two different tickets
+  is skipped, since a whole-cell link can point at only one (Link all can
+  link each mention).
+- Also skipped, and counted in the panel's summary: cells that already have
+  any link (from the view, and again live: Google's menu says "Edit link"
+  instead of "Link"), formula cells (the formula bar starts with =), cells
+  that also hold a web address (a whole-cell link would hide it), and cells
+  whose text in the formula bar no longer matches what the panel read.
+- Addresses: the HTML view's header cells carry the real column number and
+  each row the real row number, so frozen rows and columns, hidden rows and
+  columns and merged cells map back to the right A1 address. Before changing
+  anything the run also checks that the formula bar shows that cell's text.
+  A merged cell is linked through its top-left cell.
+- Safety: each step waits for Google to answer. If something does not look
+  as expected (no menu, no link box, the link not in the editor), that cell
+  is cancelled with Escape and the run stops with a note. A run does not
+  start while a cell is being typed in.
+- Speed: a second or two per cell, at most 100 cells per click (click again
+  for the rest). The button becomes Stop while it runs; Stop finishes the
+  current cell. The selection you had is put back at the end.
+- Undo: these are ordinary edits, so Ctrl+Z takes them back one cell at a
+  time, newest first. In testing some cells needed a second press.
+- English Google menus only: it looks for the menu items "Link" and "Edit
+  link".
+
 Living with Unlink. Ticket Linker's block has no onEdit, so it never meets
 Unlink's onEdit and both can be added and removed in either order.
 `unlink.user.js` is unchanged. Unlink only strips links from text that looks
@@ -97,10 +139,16 @@ later keeps the ticket link, also when the cell holds a web address.
   still be removed by hand with Gmail's own Remove link.
 - The reader needs a Spiceworks sign-in to open a linked ticket.
 - Sheets: each workbook needs the one-time setup, and each person a one-time
-  Google authorization before Link all works.
-- Sheets: there is no Undo button. In a test, Ctrl+Z did not take back links
-  made by a script; whether it undoes a Link all is not confirmed. To take a
-  link off, use the cell's Remove link.
+  Google authorization before Link all works. Link whole cells needs neither.
+- Sheets: there is no Undo button. Ctrl+Z takes back Link whole cells one cell
+  at a time. In a test, Ctrl+Z did not take back links made by a script;
+  whether it undoes a Link all is not confirmed. To take a link off, use the
+  cell's Remove link.
+- Sheets, Link whole cells: the whole cell is the link, so a cell with two
+  different tickets is skipped, and so is a cell that also holds a web
+  address. It drives Google's own menus and link box, so a change in Google's
+  page could stop it; it then stops with a note rather than guess. It works
+  with English menus only. Hidden rows and columns are skipped.
 - Sheets: the reading route is not an official Google API and could change.
   If it stops working the panel says it could not read the tab; the Ticket
   Linker menu still works.
@@ -176,12 +224,64 @@ onOpen" path and its Copy button, a very large tab, a tab with formulas
 holding ticket numbers, Update from an older block (there is none yet), and
 0.3.0 inside Gmail itself.
 
+Checked on 2026-12-16 for 0.4.0 (Link whole cells):
+
+- `node --check` on the userscript; the Apps Script block tests above still
+  pass (the block did not change).
+- Gmail path on the local test page with real clicks: the list, Link all (four
+  mentions, right addresses, quoted text untouched, cursor kept) and Undo (text
+  restored exactly).
+- Live on the scratch sheet "Ticket Linker scratch test" in the work Chrome
+  profile, by loading the script into the page, on a tab with row 1 and
+  column A frozen, row 3 and column C hidden, and E8:F9 merged. The workbook
+  had no Ticket Linker script (Link all greyed out); Unlink's script and the
+  installed Ticket Linker 0.3.0 were present.
+  - The HTML view's row and column numbers mapped every ticket cell to the
+    right address past the hidden column and row and the freeze bars, and
+    hidden cells were not listed.
+  - One run linked a cell with words around the ticket, a plain ticket cell,
+    a cell naming the same ticket twice and the merged cell, each as a whole
+    cell to the right ticket address, with the cell text unchanged. It skipped
+    a cell with two different tickets, a cell that already had a link and a
+    formula cell, and the panel said so. The earlier selection (a range) was
+    put back.
+  - Ctrl+Z took the links back newest first, one cell at a time, with the
+    text intact; four cells took seven presses, so some cells needed two.
+  - Stop: pressed during a ten-cell run, it finished the cell in hand, linked
+    3 and said "Stopped as asked"; the next click linked the remaining 7 and
+    left the first 3 alone.
+  - A cell linked by hand a moment earlier (before Google's view showed it)
+    was caught by the live "Edit link" check and left with its own link.
+  - It also worked on a second sheet tab, and it refused to start while a
+    cell was being typed in, leaving the typing in place.
+- While building, the first version clicked Apply and then moved on. That left
+  Google's cell editor open, and the next cell received the previous cell's
+  text. Found on the scratch sheet and undone with Ctrl+Z. The shipped
+  version waits for the link to appear in the editor and saves it with Enter
+  before it moves.
+
+Not verified for 0.4.0: a real Tampermonkey install, a run of more than 11
+cells (the 100-cell cap), a tab where a merge crosses a hidden row or column,
+cells with line breaks, non-English Google menus, and a narrow window.
+
 Not yet verified: 0.2.0 inside Gmail itself (the new panel shell, replies
 with quoted text, the link surviving Send), the "all" address loaded by the
 script's author (it was supplied by the user), and a ticket in the waiting
 state.
 
 ## Changelog
+
+### 0.4.0 - 2026-12-16
+
+Sheets can now link tickets without adding anything to the workbook. Before,
+a sheet that was not set up showed "Ticket #2112 not linked" but Link all
+could not be clicked, and adding the workbook script is not always wanted.
+The new "Link whole cells (no setup)" button makes each cell that mentions one
+ticket into a link to it, using Google's own Insert link, with no script and
+no permission prompt. The whole cell becomes the link, so cells naming two
+different tickets are skipped and counted; Link all is still the way to link
+just the ticket words. A run shows its progress, can be stopped, puts your
+selection back, and Ctrl+Z takes the links back one cell at a time.
 
 ### 0.3.0 - 2026-12-07
 

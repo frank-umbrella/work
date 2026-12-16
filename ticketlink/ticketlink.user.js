@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Ticket Linker - Spiceworks ticket links in Gmail and Google Sheets
 // @namespace    https://github.com/frank-umbrella/work
-// @version      0.3.0
-// @description  Lists the "Ticket #2112" mentions in a Gmail draft and turns them into links to those Spiceworks tickets, with Link all and Undo. In Google Sheets it lists the tickets on the current tab and links them on request through a small Apps Script added to the workbook once.
+// @version      0.4.0
+// @description  Lists the "Ticket #2112" mentions in a Gmail draft and turns them into links to those Spiceworks tickets, with Link all and Undo. In Google Sheets it lists the tickets on the current tab and links them on request, either the ticket words through a small Apps Script added to the workbook once, or whole cells with no setup.
 // @author       Umbrella Automation
 // @match        https://mail.google.com/*
 // @match        https://docs.google.com/spreadsheets/d/*
@@ -33,6 +33,10 @@
  * without the script gets a "Set up this workbook" button, which opens
  * Extensions > Apps Script and remembers, for about 3 minutes, that it did
  * so for this spreadsheet.
+ * "Link whole cells (no setup)" needs no script: for each cell that
+ * mentions one ticket it uses Google's own Insert > Link, as a person would
+ * (Name box, Insert > Link, link box, Apply, Enter in the cell editor), and
+ * checks each step before the next. The whole cell becomes the link.
  *
  * Apps Script editor (script.google.com), only for a project bound to a
  * spreadsheet: adds, updates or removes the marked Ticket Linker block and
@@ -51,7 +55,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '0.3.0';
+  const VERSION = '0.4.0';
   const IS_SHEETS = location.hostname === 'docs.google.com' && /^\/spreadsheets\/d\//.test(location.pathname);
   const IS_SCRIPT = location.hostname === 'script.google.com';
   // Gmail is the default path; the only other Google pages it acts on are
@@ -483,6 +487,8 @@
   // =================================================================== SHEETS
   function sheetsMode() {
     const INTENT_MS = 3 * 60 * 1000;
+    const WHOLE_MAX = 100;          // cells per "Link whole cells" run
+    const RECENT_MS = 60 * 1000;    // how long a fresh whole-cell link shows as linked before Google's view catches up
     const thisSheetId = (location.pathname.match(/^\/spreadsheets\/d\/([A-Za-z0-9_-]+)/) || [])[1] || '';
 
     const status = el('p', { class: 'st', 'aria-live': 'polite', text: 'Reading this tab...' });
@@ -491,13 +497,18 @@
     const refreshButton = el('button', { class: 'b sec', type: 'button', 'data-act': 'refresh', text: 'Refresh' });
     const setupBox = el('div', { class: 'act' });
     const setupButton = el('button', { class: 'b pri', type: 'button', 'data-act': 'setup', title: 'Opens Extensions > Apps Script for this workbook' }, ['Set up this workbook']);
-    setupBox.appendChild(el('p', { class: 'help', text: 'This workbook is not set up yet. Setting up adds a small script with a Ticket Linker menu. If you just did it, reload this page.' }));
+    setupBox.appendChild(el('p', { class: 'help', text: 'Link all needs a small script in this workbook, set up once. Setting up adds a Ticket Linker menu. If you just did it, reload this page.' }));
     setupBox.appendChild(setupButton);
+    const wholeButton = el('button', { class: 'b sec', type: 'button', 'data-act': 'link-whole',
+      title: 'Uses Google\'s own Insert link on each cell. No script, no permission prompt.' }, ['Link whole cells (no setup)']);
+    const wholeBox = el('div', { class: 'act' }, [wholeButton,
+      el('p', { class: 'help', text: 'Makes the whole cell the link, for cells that mention one ticket. Slower. Ctrl+Z takes back one cell at a time.' })]);
     const sheetNote = el('div', { class: 'note', 'aria-live': 'polite' });
     body.appendChild(status);
     body.appendChild(list);
     body.appendChild(el('div', { class: 'acts' }, [linkAllButton, refreshButton]));
     body.appendChild(setupBox);
+    body.appendChild(wholeBox);
     body.appendChild(sheetNote);
     setupBox.style.display = 'none';
 
@@ -523,6 +534,9 @@
     function textOf(html) {
       return decode(html.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]*>/g, ''));
     }
+    // Text with all white space taken out, for comparing what the HTML view
+    // shows with what the formula bar shows.
+    function squash(s) { return String(s || '').replace(/\s+/g, ''); }
     // The ticket number a link points at, if it is a Spiceworks ticket link.
     // Google wraps cell links in its own redirect, so the address may be
     // percent-encoded once or twice.
@@ -532,54 +546,114 @@
       const m = h.match(LINK_HREF);
       return m ? m[1] : null;
     }
+    function columnName(n) { // 0 -> A, 26 -> AA
+      let s = '';
+      for (n += 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s;
+      return s;
+    }
+    // A web address in the text, roughly as Unlink sees one. A whole-cell
+    // ticket link would hide it, so such cells are skipped.
+    function hasWebAddress(s) {
+      const t = String(s || '').replace(/\S+@\S+/g, ' ');
+      return /[a-z][a-z0-9+.\-]*:\/\/\S/i.test(t) || /(^|[^\w.\-])www\.[a-z0-9\-]/i.test(t) ||
+        /(^|[^\w.\-@])[a-z0-9\-]+(\.[a-z0-9\-]+)*\.[a-z]{2,}(?![\w\-])(?!\.\w)/i.test(t);
+    }
+
+    // Cells this panel linked as whole cells a moment ago. Google's HTML view
+    // can take a while to show a new link, so these count as linked meanwhile.
+    const recent = new Map(); // gid + '!' + ref -> { text, number, at }
+
     // Reads the cells of the tab from Google's read-only HTML view. Parsed
     // with regular expressions, not DOMParser, because Google's pages only
     // allow Trusted Types HTML.
-    function parseCells(html) {
+    //
+    // Cell addresses: the header row has one <th id="...C<column index>">
+    // per shown column (hidden columns are left out, the freeze bar is a
+    // <th> without an id), and each row starts with <th id="...R<row
+    // index>"> (hidden rows are left out, the freeze bar row has no id).
+    // Merged cells carry colspan and rowspan. A cell whose place cannot be
+    // worked out gets no address, and every address is checked against the
+    // formula bar before anything is changed.
+    function parseCells(html, gid) {
       const found = new Map();
+      const cells = [];
       const start = html.indexOf('<table');
       if (start < 0) return null;
       const table = html.slice(start, html.indexOf('</table>', start) + 8);
-      const cells = table.match(/<td\b[^>]*>[\s\S]*?<\/td>/gi) || [];
-      for (const cell of cells) {
-        // Mentions inside a link to the same ticket count as linked; the rest
-        // of the cell (links taken out) is searched for unlinked mentions.
-        const rest = cell.replace(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi, function (all, attrs, inner) {
-          const hm = attrs.match(/href="([^"]*)"/i);
-          const n = hm ? linkedNumber(hm[1]) : null;
-          const text = textOf(inner);
-          for (const m of text.matchAll(PATTERN)) {
-            if (n !== null && m[1] === n) addCount(found, m[1], 'linked');
-            else if (n !== null) addCount(found, m[1], 'unlinked'); // linked to the wrong ticket: Link all fixes it
-          }
-          // Mentions inside links to anything else are left alone by Link all,
-          // so they are not listed.
-          return '\u0000';
-        });
-        for (const m of textOf(rest).matchAll(PATTERN)) addCount(found, m[1], 'unlinked');
-      }
-      return found;
+      const head = (table.match(/<thead\b[\s\S]*?<\/thead>/i) || [''])[0];
+      const cols = (head.match(/<th\b[^>]*>/gi) || []).slice(1).map(function (th) {
+        const m = th.match(/\bid="[^"]*?C(\d+)"/);
+        return m ? Number(m[1]) : null;
+      });
+      const bodyHtml = table.slice(Math.max(0, table.indexOf('<tbody')));
+      const rows = bodyHtml.match(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi) || [];
+      const taken = {}; // 'rowPos,colPos' covered by a merge from an earlier row
+      rows.forEach(function (tr, rowPos) {
+        const rm = tr.match(/<th\b[^>]*\bid="[^"]*?R(\d+)"/);
+        const rowIndex = rm ? Number(rm[1]) : null;
+        let colPos = 0;
+        const tds = tr.match(/<td\b[^>]*>[\s\S]*?<\/td>/gi) || [];
+        for (const td of tds) {
+          while (taken[rowPos + ',' + colPos]) colPos++;
+          const attrs = (td.match(/^<td\b([^>]*)>/i) || ['', ''])[1];
+          const cs = Number((attrs.match(/\bcolspan="(\d+)"/i) || [])[1] || 1);
+          const rs = Number((attrs.match(/\browspan="(\d+)"/i) || [])[1] || 1);
+          for (let r = 0; r < rs; r++) for (let c = 0; c < cs; c++) if (r || c) taken[(rowPos + r) + ',' + (colPos + c)] = true;
+          const col = colPos < cols.length ? cols[colPos] : null;
+          const ref = rowIndex !== null && col !== null ? columnName(col) + (rowIndex + 1) : null;
+          colPos += cs;
+
+          // Mentions inside a link to the same ticket count as linked; the
+          // rest of the cell (links taken out) is searched for unlinked ones.
+          const cell = { ref: ref, text: textOf(td), numbers: new Set(), links: 0, unlinked: [] };
+          const rest = td.replace(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi, function (all, a, inner) {
+            cell.links++;
+            const hm = a.match(/href="([^"]*)"/i);
+            const n = hm ? linkedNumber(hm[1]) : null;
+            for (const m of textOf(inner).matchAll(PATTERN)) {
+              cell.numbers.add(m[1]);
+              if (n !== null && m[1] === n) addCount(found, m[1], 'linked');
+              else if (n !== null) cell.unlinked.push(m[1]); // linked to the wrong ticket: Link all fixes it
+            }
+            // Mentions inside links to anything else are left alone, so they
+            // are not listed.
+            return '\u0000';
+          });
+          for (const m of textOf(rest).matchAll(PATTERN)) { cell.numbers.add(m[1]); cell.unlinked.push(m[1]); }
+          if (!cell.numbers.size) continue;
+          // Only the list uses this; a run still checks every cell itself.
+          const r = ref && recent.get(gid + '!' + ref);
+          const justLinked = !!(r && Date.now() - r.at < RECENT_MS && squash(r.text) === squash(cell.text) && !cell.links);
+          cell.unlinked.forEach(function (n) { addCount(found, n, justLinked ? 'linked' : 'unlinked'); });
+          cells.push(cell);
+        }
+      });
+      return { found: found, cells: cells };
     }
 
-    let scanning = false, lastScan = 0, scannedGid = null, lastFound = null, linking = false;
+    let scanning = false, lastScan = 0, scannedGid = null, lastFound = null, lastCells = null, linking = false;
+    let wholeRun = null; // { stop } while "Link whole cells" is running
     async function scan() {
       if (scanning) return;
       scanning = true;
       const gid = currentGid();
       try {
-        const res = await fetch('/spreadsheets/d/' + thisSheetId + '/htmlview/sheet?headers=false&gid=' + gid, { credentials: 'same-origin' });
+        const res = await fetch('/spreadsheets/d/' + thisSheetId + '/htmlview/sheet?headers=false&gid=' + gid, { credentials: 'same-origin', cache: 'no-store' });
         if (!res.ok) throw new Error('status ' + res.status);
-        const found = parseCells(await res.text());
-        if (!found) throw new Error('no table');
+        const parsed = parseCells(await res.text(), gid);
+        if (!parsed) throw new Error('no table');
         if (gid !== currentGid()) return; // the tab changed while reading
         scannedGid = gid;
-        lastFound = found;
+        lastFound = parsed.found;
+        lastCells = parsed.cells;
         render();
       } catch (e) {
         lastFound = null;
+        lastCells = null;
         status.textContent = 'Could not read this tab. Click Refresh to try again.';
         list.textContent = '';
         linkAllButton.disabled = true;
+        wholeButton.disabled = !wholeRun;
       } finally {
         scanning = false;
         lastScan = Date.now();
@@ -604,13 +678,16 @@
     function render() {
       const setup = setUpState();
       setupBox.style.display = setup === 'no' ? '' : 'none';
+      if (wholeRun) return; // the run keeps its own progress in the status line
       if (!lastFound) return;
       const totals = renderList(list, lastFound);
       if (!totals.numbers) status.textContent = 'No ticket numbers on this tab.';
       else status.textContent = totals.unlinked ? 'Ticket numbers on this tab:' : 'All ticket numbers on this tab are linked.';
       linkAllButton.textContent = totals.unlinked ? 'Link all (' + totals.unlinked + ')' : 'Link all';
       linkAllButton.disabled = !totals.unlinked || setup !== 'yes' || linking;
-      linkAllButton.title = setup === 'yes' ? 'Runs Ticket Linker > ' + MENU_ITEM : 'Set up this workbook first';
+      linkAllButton.title = setup === 'yes' ? 'Runs Ticket Linker > ' + MENU_ITEM + ' (links only the ticket words)' : 'Set up this workbook first';
+      wholeButton.textContent = 'Link whole cells (no setup)';
+      wholeButton.disabled = !totals.unlinked || linking;
     }
 
     // ---------- Menus ----------
@@ -689,6 +766,7 @@
       if (!menu) { render(); return; }
       linking = true;
       linkAllButton.disabled = true;
+      wholeButton.disabled = true;
       linkAllButton.textContent = 'Linking...';
       clear(sheetNote);
       try {
@@ -716,8 +794,205 @@
       }
     }
 
+    // ---------- Link whole cells (Google's own Insert link, no script) ----------
+    //
+    // For each cell: go there through the Name box, check the formula bar
+    // shows the text the HTML view had (so the address is right and it is not
+    // a formula), open Insert > Link (it says "Edit link" when the cell
+    // already has one), put the ticket address in Google's link box, Apply,
+    // check the cell editor now holds that link, and press Enter in it, which
+    // saves the cell the way a person would. Every step waits for Google to
+    // answer; anything unexpected cancels that cell and stops the run.
+
+    function nameBox() { return document.getElementById('t-name-box'); }
+    function formulaBarText() {
+      const e = document.getElementById('t-formula-bar-input');
+      const c = e && (e.querySelector('.cell-input') || e);
+      return c ? c.textContent : null;
+    }
+    // Google's in-cell editor, when it is open.
+    function openEditor() {
+      return Array.prototype.filter.call(document.querySelectorAll('.cell-input'), function (e) {
+        return !e.closest('#t-formula-bar-input') && visible(e);
+      })[0] || null;
+    }
+    function linkBox() {
+      const b = Array.prototype.filter.call(document.querySelectorAll('.docsLinkSmartinsertlinkBubble'), visible)[0];
+      const input = b && b.querySelector('input[aria-label="Link"]');
+      return input ? { bubble: b, input: input } : null;
+    }
+    async function cancelEditor() {
+      const box = linkBox();
+      if (box) { key(box.input, 'Escape', 'Escape', 27); await waitFor(function () { return !linkBox(); }, 1000); }
+      const ed = openEditor();
+      if (ed) { key(ed, 'Escape', 'Escape', 27); await waitFor(function () { return !openEditor(); }, 1500); }
+      await closeMenus();
+      return !openEditor() && !linkBox();
+    }
+    async function goTo(ref) {
+      const nb = nameBox();
+      if (!nb || !ref) return false;
+      nb.focus();
+      nb.value = ref;
+      key(nb, 'Enter', 'Enter', 13);
+      await sleep(250);
+      return true;
+    }
+    // The editor holds one link, to this ticket, over all of its text.
+    function editorHasLink(ed, number) {
+      const links = ed.querySelectorAll('a[href]');
+      if (!links.length) return false;
+      let text = '';
+      for (const a of links) {
+        if (linkedNumber(a.getAttribute('href')) !== number) return false;
+        text += a.textContent;
+      }
+      return squash(text) === squash(ed.textContent);
+    }
+
+    // Returns 'ok', a skip reason ('formula', 'linked', 'changed'), or a
+    // failure that stops the run.
+    async function linkWholeCell(cell, number) {
+      if (openEditor() || linkBox()) return 'busy';
+      await goTo(cell.ref);
+      const here = await waitFor(function () {
+        const nb = nameBox(), ft = formulaBarText();
+        if (!nb || nb.value.split(':')[0] !== cell.ref || ft === null) return null;
+        if (/^=/.test(ft)) return 'formula';
+        return squash(ft) === squash(cell.text) ? 'same' : null;
+      }, 2000);
+      if (!here) return 'changed';
+      if (here === 'formula') return 'formula';
+
+      fire(document.getElementById('docs-insert-menu'), ['mousedown', 'mouseup']);
+      const item = await waitFor(function () {
+        let hit = null;
+        openMenus().forEach(function (m) {
+          Array.prototype.forEach.call(m.querySelectorAll('.goog-menuitem'), function (it) {
+            // "Link" or "Edit link", followed by the shortcut ("LinkCtrl+K"),
+            // not a longer word.
+            const t = (it.textContent || '').replace(/\s+/g, ' ').trim();
+            if (visible(it) && /^(Edit link|Link)(?![a-z])/.test(t)) hit = it;
+          });
+        });
+        return hit;
+      }, 1500);
+      if (!item) { await closeMenus(); return 'nomenu'; }
+      if (/^Edit link/i.test((item.textContent || '').trim())) { await closeMenus(); return 'linked'; }
+      if (item.getAttribute('aria-disabled') === 'true') { await closeMenus(); return 'nomenu'; }
+      fire(item, ['mouseover', 'mousedown', 'mouseup', 'click']);
+
+      const box = await waitFor(linkBox, 2000);
+      if (!box) { await cancelEditor(); return 'nolinkbox'; }
+      if (box.input.value) { await cancelEditor(); return 'linked'; }
+      box.input.focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(box.input, ticketUrl(number));
+      box.input.dispatchEvent(new Event('input', { bubbles: true }));
+      await sleep(250);
+      const apply = Array.prototype.filter.call(box.bubble.querySelectorAll('button'), function (b) {
+        return b.textContent.trim() === 'Apply' && visible(b);
+      })[0];
+      if (!apply || apply.disabled) { await cancelEditor(); return 'noapply'; }
+      apply.click();
+
+      // Google puts the link into its cell editor; Enter there saves it.
+      const ed = await waitFor(function () {
+        const e = openEditor();
+        return e && !linkBox() && editorHasLink(e, number) ? e : null;
+      }, 3000);
+      if (!ed) { await cancelEditor(); return 'unconfirmed'; }
+      key(ed, 'Enter', 'Enter', 13);
+      if (!await waitFor(function () { return !openEditor(); }, 2000)) { await cancelEditor(); return 'stuck'; }
+      return 'ok';
+    }
+
+    async function linkWholeCells() {
+      if (wholeRun) { wholeRun.stop = true; wholeButton.disabled = true; wholeButton.textContent = 'Stopping...'; return; }
+      if (linking) return;
+      wholeRun = { stop: false };
+      linkAllButton.disabled = true;
+      refreshButton.disabled = true;
+      clear(sheetNote);
+      status.textContent = 'Reading this tab...';
+      const gid = currentGid();
+      const skipped = { linked: 0, formula: 0, several: 0, address: 0, web: 0, changed: 0, more: 0 };
+      const todo = [];
+      let done = 0, failure = '', before = '', stopped = false;
+      try {
+        // Never step on a cell someone is typing in.
+        if (openEditor() || linkBox()) { failure = 'editing'; return; }
+        await scanForRun();
+        if (!lastCells || scannedGid !== gid) { failure = 'read'; return; }
+        for (const c of lastCells) {
+          if (!c.unlinked.length && !c.links) continue;
+          if (c.links) { if (c.unlinked.length) skipped.linked++; continue; }
+          const numbers = Array.from(c.numbers);
+          if (numbers.length > 1) { skipped.several++; continue; }
+          if (!c.ref) { skipped.address++; continue; }
+          if (hasWebAddress(c.text)) { skipped.web++; continue; }
+          todo.push({ cell: c, number: numbers[0] });
+        }
+        const count = Math.min(todo.length, WHOLE_MAX);
+        before = (nameBox() && nameBox().value) || '';
+        wholeButton.textContent = 'Stop';
+        wholeButton.disabled = false;
+        for (let i = 0; i < count; i++) {
+          if (wholeRun.stop) { stopped = true; break; }
+          if (currentGid() !== gid) { failure = 'tab'; break; }
+          status.textContent = 'Linking whole cells: ' + (i + 1) + ' of ' + count + ' (' + todo[i].cell.ref + ')';
+          const r = await linkWholeCell(todo[i].cell, todo[i].number);
+          if (r === 'ok') {
+            done++;
+            recent.set(gid + '!' + todo[i].cell.ref, { text: todo[i].cell.text, number: todo[i].number, at: Date.now() });
+          } else if (r === 'formula') skipped.formula++;
+          else if (r === 'linked') skipped.linked++;
+          else if (r === 'changed') skipped.changed++;
+          else { failure = r + ' at ' + todo[i].cell.ref; break; }
+        }
+        if (todo.length > count && !stopped && !failure) skipped.more = todo.length - count;
+      } finally {
+        // Only a failed step can leave Google's link box or editor open.
+        if (failure && failure !== 'editing' && failure !== 'read' && !/^busy/.test(failure)) await cancelEditor();
+        if (before) await goTo(before);
+        wholeRun = null;
+        refreshButton.disabled = false;
+        report(done, skipped, failure, stopped);
+        await scan();
+        render();
+      }
+    }
+    // A fresh read for a run, even if a periodic read is under way.
+    async function scanForRun() {
+      if (scanning) await waitFor(function () { return !scanning; }, 8000);
+      await scan();
+    }
+    function report(done, skipped, failure, stopped) {
+      clear(sheetNote);
+      const lines = [];
+      lines.push((done ? 'Linked ' + done + (done === 1 ? ' whole cell.' : ' whole cells.') : 'No cells were linked.') +
+        (stopped ? ' Stopped as asked.' : '') + (done ? ' Ctrl+Z takes them back one cell at a time.' : ''));
+      const why = [];
+      if (skipped.linked) why.push(skipped.linked + ' already have a link');
+      if (skipped.several) why.push(skipped.several + ' mention more than one ticket (use Link all)');
+      if (skipped.formula) why.push(skipped.formula + ' are formulas');
+      if (skipped.web) why.push(skipped.web + ' also hold a web address');
+      if (skipped.changed) why.push(skipped.changed + ' changed since the panel read them (click again)');
+      if (skipped.address) why.push(skipped.address + ' could not be placed on the grid');
+      if (skipped.more) why.push(skipped.more + ' are left for the next run (' + WHOLE_MAX + ' at a time)');
+      if (why.length) lines.push('Skipped: ' + why.join('; ') + '.');
+      lines.forEach(function (t) { sheetNote.appendChild(el('p', { text: t })); });
+      if (failure) {
+        sheetNote.appendChild(el('p', { class: 'err', text: failure === 'read' ? 'Could not read this tab, so nothing was changed.' :
+          failure === 'editing' ? 'A cell is being edited. Press Enter or Esc in the sheet first, then click again.' :
+          failure === 'tab' ? 'Stopped because the sheet tab changed.' :
+          'Stopped: Google\'s link box did not respond as expected (' + failure + '). That cell was left as it was.' }));
+      }
+      toast(done ? 'Linked ' + done + (done === 1 ? ' cell.' : ' cells.') : 'No cells were linked.');
+    }
+
     linkAllButton.addEventListener('click', function () { if (!linkAllButton.disabled) linkAll(); });
-    refreshButton.addEventListener('click', function () { scan(); });
+    refreshButton.addEventListener('click', function () { if (!wholeRun) scan(); });
+    wholeButton.addEventListener('click', function () { if (!wholeButton.disabled) linkWholeCells(); });
     setupButton.addEventListener('click', async function () {
       if (setupButton.disabled) return;
       setupButton.disabled = true;
@@ -730,10 +1005,11 @@
     });
 
     // Read again when the tab changes, when this window comes back into
-    // focus, and every 20 seconds while the panel is open.
-    window.addEventListener('focus', function () { if (Date.now() - lastScan > 3000) scan(); });
+    // focus, and every 20 seconds while the panel is open (not during a run).
+    window.addEventListener('focus', function () { if (!wholeRun && Date.now() - lastScan > 3000) scan(); });
     setInterval(function () {
       mount();
+      if (wholeRun) return;
       if (currentGid() !== scannedGid && !scanning) { scan(); return; }
       if (document.visibilityState === 'visible' && !panel.classList.contains('min') && !linking && Date.now() - lastScan > 20000) scan();
       else render();

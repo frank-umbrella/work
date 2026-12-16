@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Ticket Linker v0.3.0 - Spiceworks ticket links in Gmail and Google Sheets</title>
-<meta name="version" content="0.3.0" />
+<title>Ticket Linker v0.4.0 - Spiceworks ticket links in Gmail and Google Sheets</title>
+<meta name="version" content="0.4.0" />
 <meta name="robots" content="noindex, nofollow" />
 <meta name="description" content="Ticket Linker is a Tampermonkey userscript that finds ticket numbers in a Gmail draft or a Google Sheets tab and turns them into links to those Spiceworks tickets." />
 <meta name="theme-color" content="#1A9BE8" />
@@ -43,7 +43,7 @@
 <body>
 <header>
   <div class="wrap">
-    <h1>Ticket Linker <span class="v">v0.3.0</span></h1>
+    <h1>Ticket Linker <span class="v">v0.4.0</span></h1>
     <p>When an email mentions "Ticket #2112", the reader has to go and find that ticket. Ticket Linker adds a small panel to Gmail and Google Sheets that lists the ticket numbers in your draft or on the current tab and turns them into links to those tickets in Spiceworks.</p>
     <a class="btn" href="ticketlink.user.js">Install the userscript</a>
   </div>
@@ -57,7 +57,7 @@
         <li>Install the <a href="https://www.tampermonkey.net/" target="_blank" rel="noopener">Tampermonkey</a> browser extension in the work Chrome profile if you do not have it.</li>
         <li>Click <strong>Install the userscript</strong> above. Tampermonkey opens its install screen. Click Install.</li>
         <li>Reload Gmail and start a message. The panel appears at the bottom left once the draft mentions a ticket.</li>
-        <li>In Google Sheets the panel appears at the bottom left of every workbook. Each workbook needs a one-time setup before it can link (see below).</li>
+        <li>In Google Sheets the panel appears at the bottom left of every workbook. It can link whole cells straight away; linking only the ticket words needs a one-time setup per workbook (see below).</li>
       </ol>
       <p>In Chrome, Tampermonkey may need "Allow user scripts" turned on in its extension settings (or Developer mode on the Extensions page) before scripts will run.</p>
     </div>
@@ -105,15 +105,15 @@
     <div class="grid">
       <div class="card">
         <h3>See what is on the tab</h3>
-        <p>The panel lists the ticket numbers on the tab you are looking at and says whether each one is linked yet. Nothing in the sheet changes until you click Link all.</p>
+        <p>The panel lists the ticket numbers on the tab you are looking at and says whether each one is linked yet. Nothing in the sheet changes until you click one of the two link buttons.</p>
         <ul>
           <li>It reads the tab again when you switch tabs, every 20 seconds, and when you click Refresh.</li>
           <li>Reading uses Google's own read-only view of the tab, with your sign-in. Nothing goes anywhere else.</li>
         </ul>
       </div>
       <div class="card">
-        <h3>Set up this workbook (once)</h3>
-        <p>Linking cells needs a small Apps Script in the workbook. If it is not there yet, the panel shows <strong>Set up this workbook</strong>. Click it: the Apps Script editor opens in a new tab, Ticket Linker adds its code and saves it. Close that tab and reload the sheet.</p>
+        <h3>Set up this workbook (once, for Link all)</h3>
+        <p>Link all needs a small Apps Script in the workbook. If it is not there yet, the panel shows <strong>Set up this workbook</strong>. Click it: the Apps Script editor opens in a new tab, Ticket Linker adds its code and saves it. Close that tab and reload the sheet.</p>
         <ul>
           <li>The script adds a Ticket Linker menu to the sheet. It never changes a cell by itself.</li>
           <li>Opening Apps Script by hand never adds code by itself. The Ticket Linker panel there has Add, Update and Remove buttons.</li>
@@ -121,7 +121,7 @@
         </ul>
       </div>
       <div class="card">
-        <h3>Link all</h3>
+        <h3>Link all (needs setup)</h3>
         <p>Runs Ticket Linker &gt; Link ticket numbers on this tab for you. Only the ticket words become a link; the rest of the cell, its formatting and any other links stay as they were.</p>
         <ul>
           <li>The first time each person uses it in a workbook, Google shows "Authorization required". Click OK, choose your account and Allow. Then click Link all again.</li>
@@ -129,10 +129,20 @@
         </ul>
       </div>
       <div class="card">
-        <h3>Taking a link out</h3>
-        <p>There is no Undo button in Sheets. To take a link off, click the cell, then the link's Remove link button (or right-click, View more cell actions, Remove link).</p>
+        <h3>Link whole cells (no setup)</h3>
+        <p>For a workbook without the script, or when you would rather not add it. The whole cell becomes a link to its ticket, using Google's own Insert link, one cell after another. No script and no permission prompt.</p>
         <ul>
-          <li>Ctrl+Z may not undo links made by a script. This has not been confirmed for Link all yet.</li>
+          <li>Only cells that mention one ticket. A cell naming the same ticket twice is linked; one naming two different tickets is skipped (Link all handles those).</li>
+          <li>Also skipped, and counted in the panel: cells that already have a link, formulas, and cells that also hold a web address.</li>
+          <li>It takes a second or two per cell, up to 100 cells per click. The button turns into Stop while it runs. Your selected cell is put back at the end.</li>
+          <li>Ctrl+Z takes the links back one cell at a time (now and then a cell needs a second press).</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Taking a link out</h3>
+        <p>To take a link off, click the cell, then the link's Remove link button (or right-click, View more cell actions, Remove link). Links from Link whole cells also go with Ctrl+Z.</p>
+        <ul>
+          <li>Links made by Link all may not go with Ctrl+Z. That has not been confirmed yet.</li>
         </ul>
       </div>
     </div>
@@ -152,7 +162,7 @@
     </div>
   </section>
 
-  <footer>Ticket Linker v0.3.0. Built for Umbrella Automation. Source: <code>ticketlink.user.js</code> in this folder.</footer>
+  <footer>Ticket Linker v0.4.0. Built for Umbrella Automation. Source: <code>ticketlink.user.js</code> in this folder.</footer>
 </div>
 </body>
 </html>
