@@ -657,6 +657,36 @@ changelog.js), so index.html only carries the markup, CSS, the
   `Type` is `UpdateClassification` plus `KBArticleIDs`; the dashboard
   shows non-classification names muted with a tooltip until then.
 
+## Client documentation pack (v0.14.189)
+
+- **Where.** All in `reports.js` (after `REPORTS`): `openDocPack(clientId)`
+  (options dialog), `buildPack()` (model), `packHtml()` (one HTML string
+  for preview, print and PDF), `packPdf()` (html2pdf in a clean iframe,
+  `pagebreak.avoid: tr`, client name, page numbers and footer drawn on
+  each page), `showPackView()` (full-window preview `#dpView`).
+  index.html has the Clients button (`openDocPackFor`), the Reports API
+  additions, the `.dp-*` / `.cd-*` styles and `editClientDetails()`.
+- **Data.** Everything from loaded state, reusing `CLIENT_SECTIONS[0..1]`
+  (type/status counts, Hyper-V map), `backupTools` / `backupLast` /
+  `backupStatus`, `computeEndpointHealth`, `lmiHealthOf`, `netInfoOf`.
+  Notes are the only on-demand read: per endpoint one `config/current`
+  get and one notes query (newest 50, one-shot onSnapshot), four
+  endpoints at a time. Cost for N endpoints: N + sum(max(1, notes))
+  reads, about 2N. Client-safe copy or Notes off: 0 reads.
+- **Secrets.** Allow-list per section plus `packClean()` on every value:
+  known SentinelOne tokens, install-token hashes, master and per-endpoint
+  webhook URLs, plus webhook-shaped URLs, credential query params and
+  32+ character opaque strings. Client-safe drops `sensitive` columns
+  and strips IPv4, MAC, service tags, serials and admin names. Sample
+  mode: "Check sample packs for secrets" in the dialog
+  (`docPackSelfCheck`).
+- **Contact fields.** `clients/{id}.details` { contactName, phone, email,
+  address, isp, circuitId, links (up to 5) } plus `detailsUpdatedAt/By`;
+  the rules already let admins write any client field. Links must be
+  https, with no user:password and no token/key/sig style query values.
+- **Not done.** Warranty only from the session's Hardware report cache
+  (no Dell call). IPv6 is not pattern-stripped (no section prints it).
+
 ## Open questions (deferred)
 
 - Should the agent also report Hyper-V VM list? (Belarc does — easy add)

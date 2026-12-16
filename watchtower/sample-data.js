@@ -529,7 +529,11 @@ function buildFixtures(now) {
   // ----- clients -----
   const clients = {
     nwd: { id: "sample-client-northwind", name: "Northwind Dental (sample)", notes: "Two-chair dental office. Front desk opens at 7:30.", helpDeskUrl: "https://helpdesk.example.com/northwind", sentinelOneToken: "SAMPLE-S1-SITE-TOKEN-NORTHWIND-NOT-REAL", createdAt: iso(420 * D), createdBy: ADMIN },
-    hsl: { id: "sample-client-harbor", name: "Harbor Street Law (sample)", notes: "Hyper-V host with three guests. Partners travel with laptops.", helpDeskUrl: "https://helpdesk.example.com/harbor-street", sentinelOneToken: "SAMPLE-S1-SITE-TOKEN-HARBOR-NOT-REAL", createdAt: iso(380 * D), createdBy: ADMIN },
+    hsl: { id: "sample-client-harbor", name: "Harbor Street Law (sample)", notes: "Hyper-V host with three guests. Partners travel with laptops.", helpDeskUrl: "https://helpdesk.example.com/harbor-street", sentinelOneToken: "SAMPLE-S1-SITE-TOKEN-HARBOR-NOT-REAL", createdAt: iso(380 * D), createdBy: ADMIN,
+      // Contacts and links (v0.14.189): shown in the documentation pack.
+      details: { contactName: "Dana Example", phone: "555-0142", email: "office@example.com", address: "100 Example Street, Harbor Town", isp: "Sample Cable Co", circuitId: "SAMPLE-CIRCUIT-0001",
+        links: [{ label: "Client portal", url: "https://portal.example.com/harbor-street" }, { label: "Case management app", url: "https://cases.example.com/hsl" }] },
+      detailsUpdatedAt: iso(12 * D), detailsUpdatedBy: ADMIN },
     bvp: { id: "sample-client-bluevalley", name: "Blue Valley Pediatrics (sample)", notes: null, createdAt: iso(300 * D), createdBy: TECH },
     crf: { id: "sample-client-cedar", name: "Cedar Ridge Farm Supply (sample)", notes: "Shop floor endpoints use shared logins.", createdAt: iso(250 * D), createdBy: TECH },
     lrv: { id: "sample-client-longname", name: "The Lakeside Regional Cooperative of Independent Veterinary Clinics and Animal Hospitals (sample)", notes: "Very long client name on purpose: checks wrapping in the table, the drawer subhead and the client filter.", helpDeskUrl: "https://helpdesk.example.com/a/very/long/path/for/the/lakeside/regional/veterinary/cooperative/portal", createdAt: iso(90 * D), createdBy: ADMIN },
@@ -1030,6 +1034,14 @@ function buildFixtures(now) {
     host: "HSL-RECEPTION", client: "hsl", hw: "generic", os: "w10", int: "10.30.0.40", ext: "198.51.100.20", isp: 1,
     config: { enabled: false },
     wu: wuNoSeverity(),
+  });
+  // Registered but never checked in (v0.14.189): no check-in time, no
+  // install time and no report yet, so it reads "Never checked in".
+  agentIds["HSL-SCAN-02"] = "sample-hsl-scan-02";
+  put("agents/sample-hsl-scan-02", {
+    pcId: "sample-hsl-scan-02", hostname: "HSL-SCAN-02", client: clients.hsl.name, clientId: clients.hsl.id, helpDeskUrl: clients.hsl.helpDeskUrl,
+    tokenLegacy: false, agentVersion: LATEST_AGENT, lastCheckin: null, installedAt: null, externalIp: null, internalIp: null,
+    monitorWsb: true, monitorOmsa: true, monitorDisk: true, alertsSnoozeUntil: null, lifecycle: "active", offlinePeriods: [], wsbPendingFailures: [],
   });
 
   // ---------------------------------------------------------------------

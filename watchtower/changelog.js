@@ -9,6 +9,12 @@
 // fixes). Patch-level no-op bumps don't need entries -- only stuff a
 // human reader would want to know about.
 export const CHANGELOG = [
+  { version: "0.14.189", date: "2026-12-15", changes: [
+    "Handing a client over to a colleague, or keeping a record of what a client has, meant copying details out of several tabs. Each client now has a documentation pack: one document with its endpoints, Hyper-V hosts and their virtual machines, backups, security and remote access, hardware, network, open problems and notes. Find Documentation pack on the client's row in the Clients tab, or on the Client summary report.",
+    "Preview shows the pack on screen; Print and Save as PDF put the client name and page numbers on every page. Each section says when its data was last reported, and an empty section says why.",
+    "A client-safe copy leaves out IP addresses, MAC addresses, service tags, serial numbers, local administrator usernames and internal notes, so you can give it to the client. Passwords, install tokens, SentinelOne tokens and webhook addresses are never in any pack.",
+    "Edit client details, in the client's expanded row, keeps a main contact, phone, email, site address, ISP, account or circuit ID and up to five links for the pack. Do not store passwords there.",
+  ] },
   { version: "0.14.188", date: "2026-12-15", changes: [
     "The lists in the endpoint panel, starting with pending Windows updates, were hard to read: values ran together and wrapped unevenly. They are now proper tables with one value per column, sizes in GB where that is clearer, and the KB number on its own.",
     "Pending updates put security and critical ones first and link each KB number to Microsoft's support article. When Windows gives no severity, the panel says so once instead of repeating \"Unspecified\" on every row, and the Severity column only appears when at least one update has one.",

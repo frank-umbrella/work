@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- The version in this title is also set from APP_VERSION at boot; bump both. -->
-<title>Watchtower v0.14.188 &middot; Umbrella Automation</title>
+<title>Watchtower v0.14.189 &middot; Umbrella Automation</title>
 <meta name="description" content="Internal monitoring dashboard for Umbrella Automation client endpoints.">
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -2062,6 +2062,7 @@
   .activity-icon.t-client_added     { background: #0a6b6b; }
   .activity-icon.t-client_deleted   { background: #6b7280; }
   .activity-icon.t-client_help_desk_url_set { background: #0a6b6b; }
+  .activity-icon.t-client_details_updated { background: #0a6b6b; }
   .activity-icon.t-token_generated  { background: #0a6b6b; }
   .activity-icon.t-token_revoked    { background: #6b7280; }
   .activity-icon.t-agent_decommissioned { background: #d04646; }
@@ -2680,6 +2681,81 @@
     body.rp-active .stat-bars .row .label { background: #f1f3f7; }
     body.rp-active .stat-bars .row .label .fill { background: #cfe8e8; }
   }
+
+  /* ---------------------------------------------------------------
+     Client documentation pack (v0.14.189). The options dialog sits in
+     the shared modal; the preview is a full-window view (#dpView, made
+     by reports.js) with a toolbar over a white "paper" page. The paper
+     keeps print colours in both themes because it shows the printout;
+     its own styles (PACK_CSS) live in reports.js so the PDF iframe gets
+     the same ones.
+     --------------------------------------------------------------- */
+  #modal .dp-opts select { width: 100%; max-width: 100%; padding: 8px 11px; border: 1px solid var(--control-line); border-radius: 7px; font-size: 14px; background: var(--surface); color: var(--ink); margin-bottom: 14px; }
+  #modal .dp-switch-row { display: flex; align-items: center; gap: 10px; margin: 0 0 4px; }
+  #modal .dp-opts label.dp-switch-label { display: inline; margin: 0; font-size: 14px; text-transform: none; letter-spacing: 0; color: var(--ink); font-weight: 600; cursor: pointer; }
+  #modal .dp-hint { font-size: 12.5px; color: var(--ink-soft); margin: 0 0 12px; }
+  #modal p.ask-hint.dp-hint { margin: 0 0 14px; }
+  #modal .dp-secs { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px 4px; margin: 0 0 14px; min-width: 0; }
+  #modal .dp-secs legend { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-faint); font-weight: 600; padding: 0 4px; }
+  #modal .dp-secs .dp-hint { margin: 0 0 8px; }
+  #modal .dp-sec-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 14px; margin-bottom: 8px; }
+  #modal .dp-opts label.dp-check { display: flex; align-items: center; gap: 8px; margin: 0; padding: 5px 0; font-size: 14px; text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--ink); cursor: pointer; min-height: 32px; }
+  #modal .dp-check input { margin: 0; width: 16px; height: 16px; accent-color: var(--accent); flex: 0 0 auto; }
+  #modal .dp-check input:disabled { opacity: 0.5; }
+  #modal .dp-check:has(input:disabled) { color: var(--ink-faint); cursor: default; }
+  #modal .dp-progress { font-size: 13px; color: var(--ink-soft); margin: 0 0 6px; font-variant-numeric: tabular-nums; }
+  #modal .dp-progress:empty { display: none; }
+  #modal .dp-never { margin: 0 0 10px; }
+  #modal .dp-selfcheck { border-top: 1px dashed var(--line-strong); margin-top: 12px; padding-top: 12px; }
+  #modal .dp-selftable { width: 100%; border-collapse: collapse; font-size: 13px; margin: 10px 0 6px; }
+  #modal .dp-selftable caption { text-align: left; font-weight: 600; margin-bottom: 4px; }
+  #modal .dp-selftable th, #modal .dp-selftable td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); font-weight: 400; }
+  #modal .dp-selftable thead th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-faint); font-weight: 700; }
+  #modal .dp-selftable .num { text-align: right; font-variant-numeric: tabular-nums; }
+  #modal .dp-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; width: 100%; }
+  @media (max-width: 479.98px) { #modal .dp-sec-grid { grid-template-columns: minmax(0, 1fr); } }
+  body.dp-open { overflow: hidden; }
+  .dp-view { position: fixed; inset: 0; z-index: 190; display: flex; flex-direction: column; background: var(--bg); color: var(--ink); }
+  .dp-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 16px; padding-top: max(10px, env(safe-area-inset-top)); background: var(--surface); border-bottom: 1px solid var(--line); }
+  .dp-bar h2 { flex: 1 1 200px; min-width: 0; margin: 0; font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
+  .dp-bar-safe { display: inline-block; margin-left: 6px; font-size: 12px; font-weight: 600; color: var(--accent-ink); background: var(--accent-soft); padding: 1px 8px; border-radius: 4px; vertical-align: 1px; }
+  .dp-bar-act { display: flex; flex-wrap: wrap; gap: 8px; }
+  .dp-stage { flex: 1 1 auto; overflow: auto; overflow-x: hidden; padding: 20px 16px max(28px, env(safe-area-inset-bottom)); }
+  .dp-paper { margin: 0 auto; max-width: 794px; background: #ffffff; border: 1px solid var(--line); box-shadow: var(--shadow); }
+  .dp-paper.dp-paper-letter { max-width: 816px; }
+  .dp-paper .dp-doc { max-width: none; font-size: 12.5px; padding: 40px 44px; }
+  @media (max-width: 639.98px) {
+    .dp-stage { padding: 10px 8px 24px; }
+    .dp-paper .dp-doc { padding: 18px 14px; }
+  }
+  @media print {
+    html body.dp-printing > *:not(#dpView) { display: none !important; }
+    html body.dp-printing > #dpView { display: block !important; position: static; background: #fff; }
+    body.dp-printing { overflow: visible; background: #fff; }
+    body.dp-printing .dp-bar { display: none !important; }
+    body.dp-printing .dp-stage { overflow: visible; padding: 0; }
+    body.dp-printing .dp-paper { max-width: none; border: 0; box-shadow: none; }
+    body.dp-printing .dp-paper .dp-doc { padding: 0; font-size: 10pt; }
+    body.dp-printing .dp-endnote { display: none; }
+  }
+  /* Edit client details dialog and the Contacts and links block in the
+     expanded client row (v0.14.189). */
+  #modal .cd-form input[type="text"] { margin-bottom: 4px; }
+  #modal .cd-form .cd-err { margin: 0 0 10px; }
+  #modal .cd-form label { margin-top: 10px; }
+  #modal .cd-intro { margin: 0 0 4px; }
+  #modal .cd-links { border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px 10px; margin: 16px 0 10px; min-width: 0; }
+  #modal .cd-links legend { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-faint); font-weight: 600; padding: 0 4px; }
+  #modal .cd-link { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 0 10px; }
+  #modal .cd-link .cd-err { grid-column: 1 / -1; }
+  #modal .cd-reminder { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink); margin: 4px 0 6px; }
+  @media (max-width: 479.98px) { #modal .cd-link { grid-template-columns: minmax(0, 1fr); } }
+  .client-details { padding: 6px 12px 14px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+  .client-details-lines { margin: 0; font-size: 13px; color: var(--ink); overflow-wrap: anywhere; }
+  .client-details-links { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; }
+  .client-details-links a { color: var(--accent); text-decoration: none; overflow-wrap: anywhere; display: inline-flex; align-items: center; gap: 4px; }
+  .client-details-links a:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .client-details .meta { margin: 0; }
 </style>
 </head>
 <body>
@@ -2957,6 +3033,7 @@
               <option value="client_added">Client added</option>
               <option value="client_deleted">Client deleted</option>
               <option value="client_help_desk_url_set">Client help desk URL set</option>
+              <option value="client_details_updated">Client details edited</option>
               <option value="token_generated">Token generated</option>
               <option value="token_revoked">Token revoked</option>
               <option value="agent_decommissioned">Endpoint decommissioned</option>
@@ -3372,7 +3449,7 @@ const firebaseConfig = {
 // Release chore: also bump the version chip in docs.html (hard-coded
 // there) and the <title> literal at the top of this file, and add the
 // release's entry at the top of changelog.js.
-const APP_VERSION = "0.14.188";
+const APP_VERSION = "0.14.189";
 const ALLOWED_DOMAIN = "umbrellaautomation.com";
 const WORKER_URL = "https://watchtower-worker.umbrelladev.workers.dev";
 
@@ -3468,6 +3545,10 @@ const ICONS = {
   "mail": '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
   "message-square": '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
   "lock": '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  // file-text, pencil: added v0.14.189 (client documentation pack and
+  // Edit client details), Lucide main path data.
+  "file-text": '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+  "pencil": '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>',
 };
 // Sizes: 14 in badges, pills and dense cells; 16 in buttons and menus;
 // 18-20 for section headers and panels. Decorative by default
@@ -7057,7 +7138,18 @@ function _reportsApi() {
     statBars: _statBars, rowsToCsv, downloadBlob, loadXlsx, loadHtml2Pdf, toast, withBusy, keepFocusAcross: _keepFocusAcross,
     openDrawer, openEndpointsWith: _openEndpointsWith, lsGet: _lsGet, lsSet: _lsSet, lsKey: _lsKey,
     NO_VALUE, SAMPLE_MODE, ACTIVITY_LIMIT,
+    // Documentation pack (v0.14.189)
+    openModal, closeModal, onSnapshot, query, collection, orderBy, limit, failReason, lmiHealthOf, netInfoOf, fmtSize,
   };
+}
+// Documentation pack (v0.14.189): the Clients tab button loads the
+// reports module (if the Reports tab was never opened) and opens the
+// pack's options dialog for that client.
+function openDocPackFor(clientId) {
+  _rpLoad().then(m => m.openDocPack(clientId)).catch(err => {
+    console.error("[docpack] load failed", err);
+    toast("Could not load the documentation pack. Check your connection, then try again.", true);
+  });
 }
 function _rpLoad() {
   if (_rpModule) return Promise.resolve(_rpModule);
@@ -9586,6 +9678,7 @@ const ACTIVITY_ICONS = {
     client_added: "plus",
     client_deleted: "trash-2",
     client_help_desk_url_set: "link",
+    client_details_updated: "pencil",
     token_generated: "key",
     token_revoked: "ban",
     agent_decommissioned: "power",
@@ -10057,6 +10150,7 @@ function renderClients() {
         <td class="num" data-label="Created" data-card-wide>${fmtAge(c.createdAt)}</td>
         <td class="actions">
           <button class="btn btn-sm btn-primary" data-act="gen" data-id="${esc(c.id)}" data-tip="Creates a new install token for this client. You paste it into the installer on each endpoint. It is shown only once.">+ Token</button>
+          <button class="btn btn-sm" data-act="docpack" data-id="${esc(c.id)}" data-tip="Makes one document about this client to print or save as a PDF: its endpoints, Hyper-V hosts, backups, security, hardware, network, open problems and notes. A client-safe option leaves out addresses, serial numbers and internal notes.">${icon("file-text", { size: 14 })} Documentation pack</button>
           <button class="btn btn-sm" data-act="rename" data-id="${esc(c.id)}" data-tip="Changes this client's name everywhere: on its endpoints and its install tokens too.">Rename</button>
           <button class="btn btn-sm btn-danger" data-act="del" data-id="${esc(c.id)}" data-tip="Deletes this client. Only possible once no endpoints report under it. Asks first.">Delete</button>
         </td>
@@ -10151,9 +10245,27 @@ function renderClients() {
         </div>
       `;
 
+      // Contacts and links (v0.14.189): optional fields on the client
+      // doc (`details`), shown in the documentation pack. Edited in a
+      // dialog (editClientDetails); never meant for passwords.
+      const det = (c.details && typeof c.details === "object") ? c.details : {};
+      const detLines = [det.contactName, det.phone, det.email, det.address, det.isp && `ISP: ${det.isp}`, det.circuitId && `Account or circuit ID: ${det.circuitId}`].filter(Boolean);
+      const detLinks = (Array.isArray(det.links) ? det.links : []).filter(l => l && /^https:\/\//i.test(l.url || ""));
+      const detailsHtml = `
+        <div class="client-section-label">Contacts and links</div>
+        <div class="client-details">
+          ${detLines.length || detLinks.length ? `
+            ${detLines.length ? `<p class="client-details-lines">${detLines.map(esc).join(" &middot; ")}</p>` : ""}
+            ${detLinks.length ? `<ul class="client-details-links">${detLinks.map(l => `<li><a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.label || l.url)} ${icon("external-link", { size: 14 })}</a></li>`).join("")}</ul>` : ""}`
+            : `<p class="meta">No contact details yet. They appear in the documentation pack.</p>`}
+          <button class="btn btn-sm" data-act="details" data-id="${esc(c.id)}" data-tip="Main contact, phone, email, site address, ISP and up to five links. Shown in the documentation pack. Do not store passwords here.">${icon("pencil", { size: 14 })} Edit client details</button>
+        </div>
+      `;
+
       rows.push(`
         <tr class="tokens-row"><td colspan="5">
           ${hostsHtml}
+          ${detailsHtml}
           ${helpDeskHtml}
           ${s1TokenHtml}
           ${tokensHtml}
@@ -10182,7 +10294,7 @@ function renderClients() {
       renderClients();
     });
   });
-  $$("#clientsBody [data-act='gen'], #clientsBody [data-act='del'], #clientsBody [data-act='revoke'], #clientsBody [data-act='rename'], #clientsBody [data-act='savehelpdesk'], #clientsBody [data-act='clearhelpdesk'], #clientsBody [data-act='saves1token'], #clientsBody [data-act='clears1token'], #clientsBody [data-act='togs1token']").forEach(btn => {
+  $$("#clientsBody [data-act='gen'], #clientsBody [data-act='del'], #clientsBody [data-act='revoke'], #clientsBody [data-act='rename'], #clientsBody [data-act='savehelpdesk'], #clientsBody [data-act='clearhelpdesk'], #clientsBody [data-act='saves1token'], #clientsBody [data-act='clears1token'], #clientsBody [data-act='togs1token'], #clientsBody [data-act='docpack'], #clientsBody [data-act='details']").forEach(btn => {
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
       const act = btn.dataset.act;
@@ -10196,6 +10308,8 @@ function renderClients() {
       else if (act === "clearhelpdesk") saveHelpDeskUrl(id, "");
       else if (act === "saves1token") saveSentinelOneToken(id);
       else if (act === "clears1token") saveSentinelOneToken(id, "");
+      else if (act === "docpack") openDocPackFor(id);
+      else if (act === "details") editClientDetails(id);
       else if (act === "togs1token") {
         // Flip the paired input between password + text. Also swap
         // the button label so the operator knows which state they're in.
@@ -11144,6 +11258,116 @@ async function saveHelpDeskUrl(clientId, override) {
   } catch (e) {
     toast("Could not save the help desk URL. Try again. (Details: " + (e.message || e) + ")", true);
   }
+}
+
+// Edit client details (v0.14.189): optional contact fields and up to
+// five labelled https links, merged onto /clients/{id} as `details`
+// (admins may write any client field; see firestore.rules). Shown in
+// the expanded client row and in the documentation pack. Links are
+// checked for a user name or password in the address and for
+// secret-looking query values (token=, key=, sig= ...); other fields
+// rely on the reminder under the form.
+const CLIENT_DETAIL_FIELDS = [
+  ["contactName", "Main contact name", 120, "text", "Dana Example"],
+  ["phone", "Phone", 40, "tel", "555-0100"],
+  ["email", "Email", 200, "email", "office@example.com"],
+  ["address", "Site address", 300, "text", "100 Example Street, Sample City"],
+  ["isp", "ISP", 120, "text", "Example Fiber"],
+  ["circuitId", "ISP account or circuit ID", 120, "text", "Account number or circuit ID"],
+];
+const CLIENT_LINK_MAX = 5;
+function _clientLinkProblem(label, url) {
+  if (!label && !url) return "";
+  if (!url) return "Add the https address for this link, or clear its label.";
+  let u;
+  try { u = new URL(url); } catch { return "This is not a web address. It must start with https://."; }
+  if (u.protocol !== "https:") return "Links must start with https://.";
+  if (u.username || u.password) return "Remove the user name or password from this address. Do not store passwords here.";
+  for (const k of u.searchParams.keys()) {
+    if (/^(token|key|apikey|api_key|access_token|secret|sig|signature|password|pwd|auth|code)$/i.test(k)) {
+      return `This address carries a "${k}" value, which looks like a secret. Link to the page without it.`;
+    }
+  }
+  if (!label) return "Give this link a label.";
+  return "";
+}
+function editClientDetails(clientId) {
+  const client = state.clients.find(c => c.id === clientId);
+  if (!client) return;
+  const d = (client.details && typeof client.details === "object") ? client.details : {};
+  const links = Array.isArray(d.links) ? d.links.slice(0, CLIENT_LINK_MAX) : [];
+  const field = ([key, label, max, kind, ph]) => `
+    <label for="cd-${key}">${esc(label)}</label>
+    <input type="text" id="cd-${key}" maxlength="${max}" autocomplete="off" spellcheck="false"${kind === "tel" ? ' inputmode="tel"' : kind === "email" ? ' inputmode="email"' : ""} placeholder="${esc(ph)}" value="${esc(d[key] || "")}" aria-describedby="cdErr-${key}">
+    <p class="ask-err cd-err" id="cdErr-${key}" role="alert" hidden></p>`;
+  const linkRow = (i) => {
+    const l = links[i] || {};
+    return `<div class="cd-link" role="group" aria-label="Link ${i + 1}">
+      <div><label for="cd-ll-${i}">Link ${i + 1} label</label><input type="text" id="cd-ll-${i}" maxlength="80" autocomplete="off" placeholder="Client portal" value="${esc(l.label || "")}" aria-describedby="cdErr-link-${i}"></div>
+      <div><label for="cd-lu-${i}">Link ${i + 1} address</label><input type="text" id="cd-lu-${i}" maxlength="1024" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://portal.example.com" value="${esc(l.url || "")}" aria-describedby="cdErr-link-${i}"></div>
+      <p class="ask-err cd-err" id="cdErr-link-${i}" role="alert" hidden></p>
+    </div>`;
+  };
+  openModal({
+    title: "Edit client details",
+    sub: client.name || "",
+    body: `<div class="cd-form">
+      <p class="ask-hint cd-intro">All optional. They are shown in this client's documentation pack.</p>
+      ${CLIENT_DETAIL_FIELDS.map(field).join("")}
+      <fieldset class="cd-links"><legend>Links (up to ${CLIENT_LINK_MAX})</legend>
+        ${Array.from({ length: CLIENT_LINK_MAX }, (_, i) => linkRow(i)).join("")}
+      </fieldset>
+      <p class="cd-reminder">${icon("lock", { size: 14 })} Do not store passwords here.</p>
+      <p class="ask-err" id="cdErr" role="alert" hidden></p>
+    </div>`,
+    foot: `<button type="button" class="btn" data-modal-close>Cancel</button>
+      <button type="button" class="btn btn-primary" id="cdSave">Save details</button>`,
+  });
+  const show = (id, msg) => { const el = document.getElementById(id); if (!el) return; el.textContent = msg || ""; el.hidden = !msg; };
+  const ok = $("#cdSave");
+  ok.addEventListener("click", () => withBusy(ok, "Saving", async () => {
+    show("cdErr", "");
+    let first = null;
+    const out = {};
+    for (const [key, label] of CLIENT_DETAIL_FIELDS) {
+      const input = document.getElementById(`cd-${key}`);
+      const v = input.value.trim();
+      let msg = "";
+      if (key === "email" && v && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) msg = "This does not look like an email address.";
+      show(`cdErr-${key}`, msg);
+      input.setAttribute("aria-invalid", msg ? "true" : "false");
+      if (msg && !first) first = input;
+      out[key] = v || null;
+    }
+    const outLinks = [];
+    for (let i = 0; i < CLIENT_LINK_MAX; i++) {
+      const li = document.getElementById(`cd-ll-${i}`), ui = document.getElementById(`cd-lu-${i}`);
+      const label = li.value.trim(), url = ui.value.trim();
+      const msg = _clientLinkProblem(label, url);
+      show(`cdErr-link-${i}`, msg);
+      ui.setAttribute("aria-invalid", msg ? "true" : "false");
+      if (msg && !first) first = url ? ui : li;
+      if (!msg && url) outLinks.push({ label, url });
+    }
+    if (first) { first.focus(); return; }
+    out.links = outLinks;
+    try {
+      const at = new Date().toISOString();
+      await setDoc(doc(db, "clients", clientId), { details: out, detailsUpdatedAt: at, detailsUpdatedBy: state.user.email }, { merge: true });
+      const idx = state.clients.findIndex(c => c.id === clientId);
+      if (idx >= 0) Object.assign(state.clients[idx], { details: out, detailsUpdatedAt: at, detailsUpdatedBy: state.user.email });
+      closeModal();
+      renderClients();
+      logActivity({
+        type: "client_details_updated",
+        target: { type: "client", id: clientId, label: client.name },
+        details: { fields: CLIENT_DETAIL_FIELDS.map(([k]) => k).filter(k => out[k]), links: outLinks.length },
+      });
+      toast(`Details saved for ${client.name}.`);
+    } catch (e) {
+      show("cdErr", `Could not save the details. ${failReason(e)}`);
+    }
+  }));
 }
 
 // Save the per-client SentinelOne install token. Same storage pattern
@@ -17257,6 +17481,7 @@ const WALL_ACTIVITY_WORDS = {
   client_deleted: "Client deleted",
   client_renamed: "Client renamed",
   client_help_desk_url_set: "Help desk link set",
+  client_details_updated: "Client details edited",
   token_generated: "Install token created",
   token_revoked: "Install token revoked",
   agent_decommissioned: "Decommissioned",

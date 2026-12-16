@@ -289,7 +289,8 @@ function readWarrantyCache(tag) {
 const CLIENT_SECTIONS = [
   // A client's one-page overview is built from these, in order. Each
   // takes the built client context and returns a section (or null).
-  // Later documentation-pack sections go here.
+  // The documentation pack (below) reuses the first two for its cover
+  // counts and its Hyper-V map.
   (ctx) => {
     const types = [["phy", "Physical"], ["hyp", "Hyper-V host"], ["vm", "Virtual machine"], ["unk", "Type not reported"]];
     const sts = [["ok", "Healthy"], ["warn", "Stale"], ["bad", "Dead"], ["muted", "Never checked in"], ["disabled", "Monitoring off"]];
@@ -1113,6 +1114,7 @@ export function render(opts = {}) {
         <button type="button" class="rp-star" id="rpStar" aria-pressed="${isFav}" aria-label="Star this report" data-tip="${isFav ? "Starred: listed at the top. Select to unstar." : "Star this report to list it at the top."}">${A.icon("star", { size: 18 })}</button>
       </div>
       <div class="rp-actions" role="group" aria-label="Print and export">
+        ${rep.id === "client" && S.client && (A.state.clients || []).some(c => c.id === S.client) ? `<button type="button" class="btn btn-sm" id="rpDocPack" data-tip="Makes this client's documentation pack: endpoints, Hyper-V, backups, security, hardware, network, open problems and notes, with a client-safe option.">${A.icon("file-text", { size: 14 })} Documentation pack</button>` : ""}
         <button type="button" class="btn btn-sm" id="rpPrint"${dis} data-tip="Prints the report in light colours with the Umbrella Automation header.">${A.icon("printer", { size: 14 })} Print</button>
         <button type="button" class="btn btn-sm" id="rpPdf"${dis} data-tip="Saves the report as a PDF file.">PDF</button>
         <button type="button" class="btn btn-sm" id="rpXlsx"${dis} data-tip="Saves the rows on screen, in this order, as an Excel workbook.">Excel</button>
@@ -1199,6 +1201,7 @@ export function init(api) {
     const t = e.target.closest("button");
     if (!t || t.disabled) return;
     if (t.dataset.rpPc) { A.openDrawer(t.dataset.rpPc); return; }
+    if (t.id === "rpDocPack") { openDocPack(S.client); return; }
     if (t.id === "rpStar") {
       const f = favs();
       const next = f.includes(S.id) ? f.filter(x => x !== S.id) : [...f, S.id];
@@ -1223,5 +1226,741 @@ export function init(api) {
   });
 }
 
+// ======================================================================
+// Client documentation pack (v0.14.189)
+// ======================================================================
+// One document per client that a technician can hand to a colleague or
+// keep on file: what the client has, where it is and how it is
+// protected. Opened from the Clients tab (Documentation pack on a
+// client's row) and from the Client summary report. One options dialog,
+// then Preview (an in-app print-styled page), Print or Save as PDF.
+//
+// Data: everything comes from what the dashboard already holds (the
+// endpoint list, the client document, the session's warranty cache),
+// except notes. Notes live per endpoint (config/current.notes and the
+// notes subcollection), so a full copy with the Notes section reads them
+// when the pack is generated: per endpoint one config read and one notes
+// query (newest 50), four endpoints at a time, with a progress line and
+// a plain message for each endpoint that fails. A client-safe copy, or
+// a pack without Notes, reads nothing.
+//
+// Secrets: sections only read named fields (an allow-list per section),
+// and every value that reaches the document passes through packClean():
+// install tokens, SentinelOne site tokens and webhook addresses known to
+// the dashboard are replaced by "[removed]", as is anything shaped like
+// a webhook URL, a credential in a query string or a long opaque token.
+// A client-safe copy also drops the columns marked `sensitive` and
+// strips IPv4 and MAC addresses, service tags, serial numbers and local
+// administrator names from any text.
+const PACK_SECTIONS = [
+  ["contacts", "Contacts and links"],
+  ["endpoints", "Endpoint list"],
+  ["hyperv", "Hyper-V map"],
+  ["backups", "Backups"],
+  ["security", "Security and remote access"],
+  ["hardware", "Hardware and warranty"],
+  ["network", "Network"],
+  ["problems", "Open problems"],
+  ["notes", "Notes"],
+];
+const PACK_SAFE_TEXT = "Leaves out IP addresses, MAC addresses, service tags, serial numbers, usernames of local administrators and internal notes.";
+const PACK_NEVER_TEXT = "Never included: passwords, install tokens, SentinelOne tokens and webhook addresses.";
+const DP = { client: "", safe: false, paper: "letter", off: new Set() };
+const REMOVED = "[removed]";
+const RE_HOOK_URL = /\bhttps?:\/\/[^\s"'<>]*hook[^\s"'<>]*/gi;
+const RE_CRED_PARAM = /([?&#](?:token|key|apikey|api_key|access_token|secret|sig|signature|password|pwd|auth|code)=)[^&\s"'<>]+/gi;
+const RE_OPAQUE = /\b(?=[A-Za-z0-9+/=_]*\d)(?=[A-Za-z0-9+/=_]*[A-Za-z])[A-Za-z0-9+/=_]{32,}/g;
+const RE_IPV4 = /\b(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\b/g;
+const RE_MAC = /\b[0-9A-F]{2}(?:[:-][0-9A-F]{2}){5}\b/gi;
+
+// Known secret values, read from the dashboard's own state, so they can
+// be removed wherever they turn up (a note that quotes a token, say).
+function packSecrets(cfgs) {
+  const out = new Set();
+  const add = (v) => { if (typeof v === "string" && v.trim().length >= 8) out.add(v.trim()); };
+  for (const c of A.state.clients || []) add(c.sentinelOneToken);
+  for (const t of A.state.tokens || []) { add(t.hash); if (t.hash) add(String(t.hash).slice(0, 12)); }
+  add(A.state.globalWebhookUrl);
+  for (const c of cfgs.values()) {
+    if (!c || typeof c !== "object") continue;
+    for (const [k, v] of Object.entries(c)) if (/token|secret|key|password|webhook/i.test(k)) add(v);
+  }
+  return out;
+}
+// Values a client-safe copy must not show, for this client's endpoints.
+function packSafeSecrets(agents) {
+  const out = new Set();
+  const add = (v, min = 4) => { if (typeof v === "string" && v.trim().length >= min) out.add(v.trim()); };
+  for (const a of agents) {
+    add(a.internalIp, 7); add(a.externalIp, 7);
+    const r = a.report || {};
+    const s = r.system || {};
+    add(s.serviceTag);
+    for (const n of (r.network && r.network.nics) || []) { add(n.mac); for (const ip of n.ipv4 || []) add(ip, 7); }
+    for (const d of (r.storage && r.storage.drives) || []) add(d.serial);
+    for (const d of (r.omsa && r.omsa.physicalDisks) || []) add(d.serial);
+    for (const d of (r.usb && r.usb.devices) || []) add(d.serial);
+    for (const m of (r.localAdmins && r.localAdmins.members) || []) if (m && /[\\@]/.test(m.name || "")) add(m.name);
+  }
+  return out;
+}
+// The one gate every pack value passes through.
+function packClean(P, v) {
+  if (v == null) return "";
+  let s = String(v);
+  for (const x of P.secrets) if (s.includes(x)) s = s.split(x).join(REMOVED);
+  s = s.replace(RE_HOOK_URL, REMOVED).replace(RE_CRED_PARAM, `$1${REMOVED}`).replace(RE_OPAQUE, REMOVED);
+  if (P.safe) {
+    for (const x of P.safeSecrets) if (s.includes(x)) s = s.split(x).join(REMOVED);
+    s = s.replace(RE_IPV4, REMOVED).replace(RE_MAC, REMOVED);
+  }
+  return s;
+}
+
+function packAgents(clientId) {
+  return (A.state.agents || []).filter(a => a.decommissioned !== true && A.clientKey(a) === clientId)
+    .sort((x, y) => hostOf(x).localeCompare(hostOf(y), undefined, { numeric: true, sensitivity: "base" }));
+}
+function packClient(clientId) {
+  return (A.state.clients || []).find(c => c.id === clientId) || null;
+}
+function reportedLine(agents) {
+  const t = agents.map(lastMs).filter(v => v != null);
+  if (!agents.length) return "";
+  if (!t.length) return "No endpoint at this client has reported yet.";
+  const lo = Math.min(...t), hi = Math.max(...t);
+  const never = agents.length - t.length;
+  return (lo === hi ? `From each endpoint's last report: ${stamp(hi)}.` : `From each endpoint's last report: newest ${stamp(hi)}, oldest ${stamp(lo)}.`)
+    + (never ? ` ${plural(never, "endpoint")} never checked in.` : "");
+}
+function roleText(a) {
+  const ty = of("ty", a)[0], rl = of("rl", a)[0];
+  const t = { hyp: "Hyper-V host", vm: "Virtual machine", phy: "Physical" }[ty] || "Type not reported";
+  return t + (rl === "srv" ? ", server" : rl === "ws" ? ", workstation" : "");
+}
+function yearsText(days) {
+  if (days == null || !Number.isFinite(days)) return "";
+  return days >= 365.25 ? `${Math.round(days / 365.25 * 10) / 10} years` : `${Math.round(days)} days`;
+}
+// Newest backup run from whichever tool reports one: { result, at }.
+function backupRun(a) {
+  const r = a.report || {};
+  if (r.wsb && r.wsb.installed && (r.wsb.lastBackupTime || r.wsb.lastBackupResult)) {
+    return { result: r.wsb.lastBackupResult || "", at: A.toMs(r.wsb.lastBackupTime) };
+  }
+  if (r.veeam && r.veeam.installed) {
+    const sess = [];
+    for (const p of r.veeam.products || []) {
+      for (const s of p.recentSessions || []) sess.push(s);
+      if (p.lastJob && p.lastJob.endTime) sess.push(p.lastJob);
+    }
+    const done = sess.filter(s => s.endTime).sort((x, y) => (A.toMs(y.endTime) || 0) - (A.toMs(x.endTime) || 0));
+    if (done.length) return { result: done[0].result || "", at: A.toMs(done[0].endTime) };
+  }
+  for (const k of ["carbonite", "ibackup"]) {
+    const p = r[k];
+    if (p && p.installed && (p.lastBackupResult || p.lastBackupAt)) return { result: p.lastBackupResult || "", at: A.toMs(p.lastBackupAt) };
+  }
+  return { result: "", at: null };
+}
+function backupTargets(a) {
+  const r = a.report || {};
+  const out = [];
+  if (r.wsb && r.wsb.installed) for (const t of r.wsb.targets || []) out.push(t.label || t.path || "");
+  if (r.veeam && r.veeam.installed) {
+    for (const p of r.veeam.products || []) {
+      for (const j of p.jobs || []) if (j.name) out.push(`${j.name}${j.destination ? ` (${j.destination})` : ""}`);
+      const names = Array.from(new Set((p.recentSessions || []).map(s => s.jobName).filter(Boolean)));
+      for (const n of names) out.push(n);
+    }
+  }
+  return Array.from(new Set(out.filter(Boolean))).join("; ");
+}
+function disksText(a) {
+  const r = a.report || {};
+  const out = [];
+  for (const v of (r.omsa && r.omsa.installed && r.omsa.virtualDisks) || []) {
+    out.push(`${v.layout || "Virtual disk"} ${v.size || ""}${v.state ? ` (${v.state})` : ""}`.replace(/\s+/g, " ").trim());
+  }
+  for (const d of (r.storage && r.storage.drives) || []) {
+    const size = A.fmtSize(Number(d.sizeGB) * 1024);
+    out.push(`${d.model || "Drive"}${size ? `, ${size}` : ""}${d.interfaceType === "USB" ? " (USB)" : ""}`);
+  }
+  return out.join("; ");
+}
+function warrantyEnd(a) {
+  const s = (a.report && a.report.system) || {};
+  if (s.isVirtual) return "Not applicable";
+  const tag = s.serviceTag || "";
+  if (!tag || !A.isDellHost(s.manufacturer)) return "Not recorded";
+  readWarrantyCache(tag);
+  const w = _warr.get(tag);
+  if (!w || w.error || w.unavailable || w.notFound || !w.endDate) return "Not recorded";
+  const end = String(w.endDate).slice(0, 10);
+  return w.status === "expired" ? `${end} (expired)` : end;
+}
+function wuText(a) {
+  const wu = a.report && a.report.windowsUpdates;
+  if (!wu) return "Not reported";
+  if (wu._error && typeof wu.pendingCount !== "number") return "Could not check";
+  const n = typeof wu.pendingCount === "number" ? wu.pendingCount : null;
+  const crit = (wu.severityBreakdown && wu.severityBreakdown.Critical) || 0;
+  const parts = [n == null ? "Count not reported" : `${n} pending`];
+  if (crit) parts.push(`${crit} critical`);
+  if (wu.rebootRequired === true) parts.push("reboot pending");
+  return parts.join(", ");
+}
+function idracText(a) {
+  const d = a.report && a.report.idrac;
+  if (!d || !d.installed) return "Not installed";
+  return `Installed, service ${d.serviceState || "state unknown"}`;
+}
+function adminNames(a) {
+  const la = a.report && a.report.localAdmins;
+  if (!la || la._error || !Array.isArray(la.members)) return "Not reported";
+  return la.members.map(m => m && m.name).filter(Boolean).join("; ") || "None listed";
+}
+
+// One-shot read through a listener (the dashboard reads Firestore with
+// onSnapshot everywhere): resolves with the first snapshot, then detaches.
+function readOnce(q, ms = 20000) {
+  return new Promise((resolve, reject) => {
+    let un = null, done = false;
+    const t = setTimeout(() => { if (!done) { done = true; if (un) un(); reject(new Error(`no answer after ${ms / 1000} seconds`)); } }, ms);
+    un = A.onSnapshot(q, snap => {
+      if (done) return;
+      done = true; clearTimeout(t);
+      setTimeout(() => { if (un) un(); }, 0);
+      resolve(snap);
+    }, err => { if (done) return; done = true; clearTimeout(t); reject(err); });
+  });
+}
+function withTimeout(p, ms = 20000) {
+  return Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(`no answer after ${ms / 1000} seconds`)), ms))]);
+}
+// Reads the per-endpoint notes for a full copy. Returns
+// { cfg: Map, notes: Map, fails: [{ host, reason }], reads }.
+async function loadPackNotes(agents, onProgress) {
+  const cfg = new Map(), notes = new Map(), fails = [];
+  let i = 0, done = 0, reads = 0;
+  const next = async () => {
+    while (i < agents.length) {
+      const a = agents[i++];
+      const why = [];
+      try {
+        const s = await withTimeout(A.getDoc(A.doc(A.db, "agents", a.id, "config", "current")));
+        reads++;
+        cfg.set(a.id, s.exists() ? s.data() : {});
+      } catch (e) { why.push(`internal note: ${A.failReason(e)}`); }
+      try {
+        const snap = await readOnce(A.query(A.collection(A.db, "agents", a.id, "notes"), A.orderBy("createdAt", "desc"), A.limit(50)));
+        reads += Math.max(1, snap.docs.length);
+        notes.set(a.id, snap.docs.map(d => d.data()));
+      } catch (e) { why.push(`notes: ${A.failReason(e)}`); }
+      if (why.length) fails.push({ host: hostOf(a), reason: why.join("; ") });
+      done++;
+      if (onProgress) onProgress(done, agents.length);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, agents.length) }, next));
+  return { cfg, notes, fails, reads };
+}
+
+// Builds the pack model: { client, safe, paper, now, by, sections }.
+// Every string in it has been through packClean().
+async function buildPack(clientId, opts, onProgress) {
+  const client = packClient(clientId) || { id: clientId, name: clientNameFor(clientId) };
+  const agents = packAgents(clientId);
+  const safe = !!opts.safe;
+  const off = opts.off || new Set();
+  const want = (id) => !off.has(id);
+  const needNotes = want("notes") && !safe && agents.length > 0;
+  const loaded = needNotes ? await loadPackNotes(agents, onProgress) : { cfg: new Map(), notes: new Map(), fails: [], reads: 0 };
+  const P = { safe, secrets: packSecrets(loaded.cfg), safeSecrets: safe ? packSafeSecrets(agents) : new Set() };
+  const now = Date.now();
+  const ctx = { agents, scope: { client: clientId, retired: true }, now, clientName: clientNameFor };
+  const rep = reportedLine(agents);
+  const noEndpoints = "This client has no endpoints yet, so there is nothing to list.";
+  const user = A.state.user || {};
+  const sections = [];
+
+  // Cover counts reuse the Client summary's type and status table.
+  const types = CLIENT_SECTIONS[0](ctx);
+  const usedCols = types.columns.filter(c => c.key === "type" || c.key === "total" || types.rows.some(r => r[c.key] > 0));
+  const cover = {
+    id: "cover", kind: "cover",
+    kv: [["Generated", stamp(now)], ["Generated by", user.displayName ? `${user.displayName} (${user.email || ""})` : (user.email || "Not known")],
+      ["Endpoints", agents.length ? plural(agents.length, "endpoint") : "None yet"]],
+    columns: usedCols.map(c => ({ key: c.key, label: c.label, num: c.type === "num" })), rows: types.rows,
+    empty: "This client has no endpoints yet.",
+  };
+
+  if (want("contacts")) {
+    const d = (client.details && typeof client.details === "object") ? client.details : {};
+    const kv = [["Main contact", d.contactName], ["Phone", d.phone], ["Email", d.email], ["Site address", d.address],
+      ["ISP", d.isp], ["ISP account or circuit ID", d.circuitId], ["Help desk", client.helpDeskUrl]].filter(([, v]) => v);
+    const links = (Array.isArray(d.links) ? d.links : []).filter(l => l && l.url).slice(0, 5).map(l => ({ label: l.label || l.url, url: l.url }));
+    const upd = A.toMs(client.detailsUpdatedAt);
+    sections.push({ id: "contacts", title: "Contacts and links", kind: "kv", kv, links,
+      asOf: upd != null ? `Last edited ${stamp(upd)}${client.detailsUpdatedBy ? ` by ${client.detailsUpdatedBy}` : ""}.` : "",
+      empty: kv.length || links.length ? "" : "No contact details recorded. Add them with Edit client details on the Clients tab." });
+  }
+  if (want("endpoints")) {
+    sections.push({ id: "endpoints", title: "Endpoint list", asOf: rep, empty: noEndpoints,
+      columns: [{ key: "host", label: "Hostname" }, { key: "role", label: "Role" }, { key: "os", label: "Operating system" },
+        { key: "ip", label: "IP addresses", sensitive: true }, { key: "ver", label: "Agent version" }, { key: "last", label: "Last check-in" }, { key: "status", label: "Status" }],
+      rows: agents.map(a => {
+        const lm = lastMs(a);
+        return { host: hostOf(a), role: roleText(a), os: osName(a) || "Not reported",
+          ip: [a.internalIp ? `Internal ${a.internalIp}` : "", a.externalIp ? `Public ${a.externalIp}` : ""].filter(Boolean).join("; ") || "Not reported",
+          ver: a.agentVersion || "Not reported", last: lm != null ? stamp(lm) : "Never",
+          status: A.statusOf(a).label + (a.lifecycle === "retired" ? " (retired)" : "") };
+      }) });
+  }
+  if (want("hyperv")) {
+    const hv = CLIENT_SECTIONS[1](ctx);
+    sections.push({ id: "hyperv", title: "Hyper-V map", asOf: rep,
+      empty: agents.length ? "No Hyper-V hosts or virtual machines at this client." : noEndpoints,
+      columns: [{ key: "hostName", label: "Hyper-V host" }, { key: "vm", label: "Virtual machine" }, { key: "vmStatus", label: "Status" }, { key: "note", label: "Note" }],
+      rows: hv.rows.map(r => ({ hostName: r.hostName, vm: r.vm || "None", vmStatus: r.vmStatus, note: r.note })) });
+  }
+  if (want("backups")) {
+    const rows = agents.map(a => {
+      const tools = backupTools(a);
+      const srv = of("rl", a)[0] === "srv";
+      if (!tools.length) return { host: hostOf(a), tool: "No backup detected", target: "", result: "", ok: "", age: "", health: srv ? "Server with no backup" : "", _r: srv ? 0 : 3 };
+      const st = backupStatus(a);
+      const run = backupRun(a);
+      const last = backupLast(a);
+      const f = A.backupDiskAgeFinding(a);
+      return { host: hostOf(a), tool: tools.join(", "), target: backupTargets(a) || "Not reported",
+        result: run.result || run.at != null ? `${run.result || "Result not reported"}${run.at != null ? `, ${stamp(run.at)}` : ""}` : "Not reported",
+        ok: last.ok != null ? stamp(last.ok) : "Not reported",
+        age: f ? `${yearsText(f.ageDays)}${f.exceeds ? ", past replacement age" : ""}` : "Not known",
+        health: st.label, _r: st.kind === "bad" ? 1 : st.kind === "warn" ? 2 : 4 };
+    }).sort((x, y) => x._r - y._r || x.host.localeCompare(y.host));
+    const none = rows.filter(r => r.tool === "No backup detected").length;
+    sections.push({ id: "backups", title: "Backups", asOf: rep, empty: noEndpoints,
+      note: rows.length ? (none ? `${plural(none, "endpoint")} with no backup detected.` : "Every endpoint reports a backup tool.")
+        + " Watchtower judges Windows Server Backup only; other tools show their last result." : "",
+      columns: [{ key: "host", label: "Endpoint" }, { key: "tool", label: "Backup tool" }, { key: "target", label: "Target" },
+        { key: "result", label: "Last result" }, { key: "ok", label: "Last success" }, { key: "age", label: "Backup disk age" }, { key: "health", label: "Health" }],
+      rows });
+  }
+  if (want("security")) {
+    sections.push({ id: "security", title: "Security and remote access", asOf: rep, empty: noEndpoints,
+      columns: [{ key: "host", label: "Endpoint" }, { key: "defender", label: "Defender" }, { key: "s1", label: "SentinelOne" },
+        { key: "lmi", label: "LogMeIn" }, { key: "idrac", label: "iDRAC" }, { key: "wu", label: "Windows updates" },
+        { key: "admins", label: "Local administrators", sensitive: true }],
+      rows: agents.map(a => ({ host: hostOf(a), defender: valueLabel("df", of("df", a)[0]), s1: valueLabel("s1", of("s1", a)[0]),
+        lmi: A.lmiHealthOf(a).word, idrac: idracText(a), wu: wuText(a), admins: adminNames(a) })) });
+  }
+  if (want("hardware")) {
+    sections.push({ id: "hardware", title: "Hardware and warranty", asOf: rep, empty: noEndpoints,
+      note: agents.length ? "Warranty end dates come from a Dell lookup already made on the Hardware inventory report in this browser session. This pack does not ask Dell." : "",
+      columns: [{ key: "host", label: "Endpoint" }, { key: "make", label: "Make and model" }, { key: "tag", label: "Service tag", sensitive: true },
+        { key: "cpu", label: "CPU" }, { key: "ram", label: "RAM" }, { key: "disks", label: "Disks and RAID" }, { key: "warranty", label: "Warranty end" }],
+      rows: agents.map(a => {
+        const s = (a.report && a.report.system) || {};
+        const cpu = s.cpu && s.cpu.name ? `${s.cpu.name}${s.cpu.cores ? `, ${s.cpu.cores} cores` : ""}` : "Not reported";
+        return { host: hostOf(a), make: [s.manufacturer, s.model].filter(Boolean).join(" ") || "Not reported",
+          tag: s.isVirtual ? "Virtual machine" : (s.serviceTag || "Not recorded"), cpu,
+          ram: s.memory && s.memory.totalGB ? `${s.memory.totalGB} GB` : "Not reported",
+          disks: disksText(a) || "Not reported", warranty: warrantyEnd(a) };
+      }) });
+  }
+  if (want("network")) {
+    const sites = new Map();
+    for (const a of agents) {
+      const k = a.externalIp || "";
+      if (!sites.has(k)) sites.set(k, { ext: k, isps: new Set(), geo: new Set(), hosts: [] });
+      const s = sites.get(k);
+      const ni = A.netInfoOf(a);
+      if (ni.isp) s.isps.add(ni.isp);
+      if (ni.geo) s.geo.add(ni.geo);
+      s.hosts.push(hostOf(a));
+    }
+    const d = (client.details && typeof client.details === "object") ? client.details : {};
+    const rec = [d.isp ? `Recorded ISP: ${d.isp}.` : "", d.circuitId ? `Account or circuit ID: ${d.circuitId}.` : ""].filter(Boolean).join(" ");
+    sections.push({ id: "network", title: "Network", asOf: rep, empty: noEndpoints,
+      note: agents.length ? `${rec ? rec + " " : ""}Grouped by public IP address. The ISP and location are looked up from that address at each check-in, so an endpoint on a VPN shows the VPN's provider.` : rec,
+      columns: [{ key: "ext", label: "Public IP", sensitive: true }, { key: "isp", label: "ISP" }, { key: "geo", label: "Approximate location" },
+        { key: "n", label: "Endpoints", num: true }, { key: "hosts", label: "Endpoint names" }],
+      rows: Array.from(sites.values()).sort((x, y) => y.hosts.length - x.hosts.length).map(s => ({
+        ext: s.ext || "Not reported", isp: Array.from(s.isps).join(", ") || "Not reported", geo: Array.from(s.geo).join("; ") || "Not reported",
+        n: s.hosts.length, hosts: s.hosts.join(", ") })) });
+  }
+  if (want("problems")) {
+    const rows = [];
+    for (const a of agents) {
+      for (const i of A.computeEndpointHealth(a).issues || []) {
+        if (i.kind !== "bad" && i.kind !== "warn") continue;
+        rows.push({ host: hostOf(a), sev: i.kind === "bad" ? "Critical" : "Warning", problem: i.label || "", detail: i.detail || "", _r: i.kind === "bad" ? 0 : 1 });
+      }
+    }
+    rows.sort((x, y) => x._r - y._r || x.host.localeCompare(y.host));
+    const snoozed = agents.filter(a => a.alertsSnoozeUntil && A.toMs(a.alertsSnoozeUntil) > now).length;
+    sections.push({ id: "problems", title: "Open problems", asOf: rep,
+      empty: agents.length ? "No open problems: every endpoint is checking in and its checks are clean." : noEndpoints,
+      note: snoozed ? `${plural(snoozed, "endpoint")} ${snoozed === 1 ? "has" : "have"} alerts snoozed; ${snoozed === 1 ? "its" : "their"} problems are still listed.` : "",
+      columns: [{ key: "host", label: "Endpoint" }, { key: "sev", label: "Severity" }, { key: "problem", label: "Problem" }, { key: "detail", label: "Detail" }],
+      rows });
+  }
+  if (want("notes")) {
+    if (safe) {
+      sections.push({ id: "notes", title: "Notes", asOf: "", rows: [], columns: [], empty: "Left out of this client-safe copy." });
+    } else {
+      const rows = [];
+      if (client.notes) rows.push({ about: "Client", body: client.notes, by: "", when: "" });
+      for (const a of agents) {
+        const c = loaded.cfg.get(a.id);
+        if (c && c.notes) rows.push({ about: hostOf(a), body: c.notes, by: c.updatedBy || "", when: A.toMs(c.updatedAt) != null ? stamp(A.toMs(c.updatedAt)) : "" });
+        for (const n of loaded.notes.get(a.id) || []) {
+          if (!n || !n.body) continue;
+          const t = A.toMs(n.createdAt);
+          rows.push({ about: hostOf(a), body: n.body, by: n.createdByName || n.createdBy || "", when: t != null ? stamp(t) : "" });
+        }
+      }
+      const failNote = loaded.fails.length
+        ? `Could not load notes for ${loaded.fails.map(f => `${f.host} (${f.reason})`).join("; ")}. Open ${loaded.fails.length === 1 ? "that endpoint's" : "each endpoint's"} panel to read them.` : "";
+      sections.push({ id: "notes", title: "Notes", asOf: needNotes ? `Loaded ${stamp(now)}.` : "", empty: "No notes for this client or its endpoints.",
+        note: failNote, columns: [{ key: "about", label: "About" }, { key: "body", label: "Note", pre: true }, { key: "by", label: "By" }, { key: "when", label: "When" }],
+        rows });
+    }
+  }
+
+  // Finalize: drop sensitive columns from a client-safe copy, then send
+  // every value through packClean().
+  const C = (v) => packClean(P, v);
+  const fin = (sec) => {
+    const cols = (sec.columns || []).filter(c => !(safe && c.sensitive));
+    return { ...sec, title: C(sec.title), asOf: C(sec.asOf), note: C(sec.note), empty: C(sec.empty),
+      columns: cols,
+      rows: (sec.rows || []).map(r => Object.fromEntries(cols.map(c => [c.key, C(r[c.key])]))),
+      kv: (sec.kv || []).map(([k, v]) => [C(k), C(v)]),
+      links: (sec.links || []).map(l => ({ label: C(l.label), url: C(l.url), live: C(l.url) === l.url && /^https:\/\//i.test(l.url) })) };
+  };
+  return { clientId, client: C(client.name || "Unnamed client"), safe, paper: opts.paper === "a4" ? "a4" : "letter", now,
+    cover: fin(cover), sections: sections.map(fin), fails: loaded.fails, reads: loaded.reads, endpoints: agents.length };
+}
+
+const PACK_CSS = `
+.dp-doc { box-sizing: border-box; width: 100%; max-width: 760px; margin: 0 auto; padding: 28px 32px; background: #ffffff; color: #1a1f2b;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 11px; line-height: 1.45; text-align: left; }
+.dp-doc *, .dp-doc *::before, .dp-doc *::after { box-sizing: border-box; }
+.dp-doc .dp-lockup { font-size: 13px; font-weight: 700; color: #0a6b6b; margin: 0 0 20px; }
+.dp-doc .dp-lockup span { color: #475063; font-weight: 600; }
+.dp-doc .dp-kicker { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #0a6b6b; margin: 0 0 4px; }
+.dp-doc h1 { font-size: 22px; line-height: 1.2; margin: 0 0 10px; overflow-wrap: anywhere; }
+.dp-doc .dp-safe { border: 1.5px solid #0a6b6b; color: #074a4a; padding: 6px 10px; border-radius: 4px; margin: 0 0 12px; }
+.dp-doc .dp-safe b { display: block; }
+.dp-doc .dp-kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 16px; margin: 6px 0 12px; }
+.dp-doc .dp-kv dt { color: #475063; }
+.dp-doc .dp-kv dd { margin: 0; overflow-wrap: anywhere; }
+.dp-doc h2 { font-size: 14px; margin: 24px 0 0; padding-bottom: 4px; border-bottom: 1.5px solid #0a6b6b; break-after: avoid; page-break-after: avoid; }
+.dp-doc .dp-asof { color: #475063; font-size: 10.5px; margin: 4px 0 8px; }
+.dp-doc table { width: 100%; border-collapse: collapse; }
+.dp-doc thead { display: table-header-group; }
+.dp-doc th { text-align: left; vertical-align: bottom; background: #f1f3f7; color: #475063; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.04em; padding: 5px 6px; border-bottom: 1px solid #c9cfdb; }
+.dp-doc td { padding: 5px 6px; border-bottom: 1px solid #e3e6ec; vertical-align: top; overflow-wrap: anywhere; }
+.dp-doc th.num, .dp-doc td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.dp-doc tr { break-inside: avoid; page-break-inside: avoid; }
+.dp-doc .dp-pre { white-space: pre-wrap; }
+.dp-doc .dp-empty, .dp-doc .dp-note { color: #475063; margin: 6px 0 0; }
+.dp-doc ul.dp-links { margin: 8px 0 0; padding-left: 18px; }
+.dp-doc ul.dp-links li { margin: 2px 0; overflow-wrap: anywhere; }
+.dp-doc a { color: #0a6b6b; }
+.dp-doc .dp-url { color: #475063; }
+.dp-doc .dp-endnote { margin: 26px 0 0; padding-top: 8px; border-top: 1px solid #c9cfdb; color: #475063; font-size: 10px; }
+@media screen and (max-width: 639.98px) {
+  .dp-doc { padding: 18px 14px; }
+  .dp-doc .dp-kv { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .dp-doc .dp-kv dd { margin-bottom: 6px; }
+  .dp-doc table, .dp-doc tbody, .dp-doc tr, .dp-doc td { display: block; width: 100%; }
+  .dp-doc thead { display: none; }
+  .dp-doc tr { border: 1px solid #e3e6ec; border-radius: 6px; padding: 8px 10px; margin: 0 0 8px; }
+  .dp-doc td { border: 0; padding: 2px 0; }
+  .dp-doc td.num { text-align: left; }
+  .dp-doc td::before { content: attr(data-label); display: block; font-size: 10px; font-weight: 600; color: #475063; text-transform: uppercase; letter-spacing: 0.04em; }
+}`;
+function packFooterText(m) { return `Generated by Watchtower on ${stamp(m.now)}. Reflects the last report from each endpoint.`; }
+function packTableHtml(sec) {
+  if (!sec.rows.length) return `<p class="dp-empty">${esc(sec.empty)}</p>`;
+  const head = sec.columns.map(c => `<th scope="col"${c.num ? ' class="num"' : ""}>${esc(c.label)}</th>`).join("");
+  const body = sec.rows.map(r => `<tr>${sec.columns.map(c => `<td data-label="${esc(c.label)}"${c.num ? ' class="num"' : c.pre ? ' class="dp-pre"' : ""}>${esc(r[c.key] === "" ? "-" : r[c.key])}</td>`).join("")}</tr>`).join("");
+  return `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+}
+function packSectionHtml(sec) {
+  let inner;
+  if (sec.kind === "kv") {
+    inner = (sec.kv.length ? `<dl class="dp-kv">${sec.kv.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` : "")
+      + (sec.links.length ? `<p class="dp-note">Links</p><ul class="dp-links">${sec.links.map(l => l.live
+        ? `<li><a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.label)}</a> <span class="dp-url">${esc(l.url)}</span></li>`
+        : `<li>${esc(l.label)} <span class="dp-url">${esc(l.url)}</span></li>`).join("")}</ul>` : "")
+      + (sec.empty ? `<p class="dp-empty">${esc(sec.empty)}</p>` : "");
+  } else inner = packTableHtml(sec);
+  return `<section class="dp-sec" data-dp-sec="${esc(sec.id)}"><h2>${esc(sec.title)}</h2>${sec.asOf ? `<p class="dp-asof">${esc(sec.asOf)}</p>` : ""}${inner}${sec.note ? `<p class="dp-note">${esc(sec.note)}</p>` : ""}</section>`;
+}
+export function packHtml(m) {
+  const c = m.cover;
+  return `<div class="dp-doc" data-paper="${m.paper}">
+  <p class="dp-lockup">Umbrella Automation <span>/ Watchtower</span></p>
+  <p class="dp-kicker">Client documentation pack</p>
+  <h1>${esc(m.client)}</h1>
+  ${m.safe ? `<div class="dp-safe"><b>Client-safe copy</b>${esc(PACK_SAFE_TEXT)}</div>` : ""}
+  <dl class="dp-kv">${c.kv.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
+  <section class="dp-sec" data-dp-sec="cover"><h2>Endpoints by type and status</h2>${packTableHtml(c)}</section>
+  ${m.sections.map(packSectionHtml).join("")}
+  <p class="dp-endnote">${esc(packFooterText(m))} ${esc(PACK_NEVER_TEXT)}</p>
+</div>`;
+}
+function packFileName(m) {
+  return `watchtower-docpack-${A.slugKey(m.client)}-${day(m.now)}${m.safe ? "-client-safe" : ""}.pdf`;
+}
+function cssString(s) { return `"${String(s).replace(/[\\"]/g, "\\$&").replace(/[\r\n]+/g, " ")}"`; }
+
+// Save as PDF: the same document in a clean iframe, handed to the PDF
+// library the Reports tab and the endpoint PDF use. Rows never split
+// across pages; each page gets the client name, page numbers and the
+// footer line.
+export async function packPdf(m) {
+  try { await A.loadHtml2Pdf(); } catch { }
+  if (!window.html2pdf) {
+    A.toast("The PDF tool did not load. Check your connection, or use Print and choose Save as PDF.", true);
+    return false;
+  }
+  const frame = document.createElement("iframe");
+  frame.setAttribute("aria-hidden", "true");
+  frame.style.cssText = "position:fixed;left:-12000px;top:0;width:760px;height:2000px;border:0;background:#fff;";
+  frame.srcdoc = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(m.client)}</title><style>html,body{margin:0;background:#fff;}${PACK_CSS}</style></head><body>${packHtml(m)}</body></html>`;
+  document.body.appendChild(frame);
+  const name = packFileName(m);
+  try {
+    await new Promise(res => { frame.addEventListener("load", res, { once: true }); setTimeout(res, 1500); });
+    const el = frame.contentDocument && frame.contentDocument.querySelector(".dp-doc");
+    if (!el) throw new Error("the document did not render");
+    const foot = packFooterText(m);
+    await window.html2pdf().set({
+      margin: [40, 24, 40, 24], filename: name, image: { type: "jpeg", quality: 0.95 },
+      html2canvas: { scale: 2, backgroundColor: "#ffffff", logging: false },
+      jsPDF: { unit: "pt", format: m.paper === "a4" ? "a4" : "letter", orientation: "portrait" },
+      pagebreak: { mode: ["css"], avoid: ["tr", ".dp-kv", "h2"] },
+    }).from(el).toPdf().get("pdf").then(pdf => {
+      const n = pdf.internal.getNumberOfPages();
+      const w = pdf.internal.pageSize.getWidth(), h = pdf.internal.pageSize.getHeight();
+      for (let i = 1; i <= n; i++) {
+        pdf.setPage(i);
+        pdf.setFontSize(8);
+        pdf.setTextColor(71, 80, 99);
+        pdf.text(`${m.client}${m.safe ? " (client-safe copy)" : ""}`, 24, 22);
+        pdf.text(`Page ${i} of ${n}`, w - 24, 22, { align: "right" });
+        pdf.text(foot, 24, h - 18);
+      }
+    }).save();
+    A.toast(`Saved ${name}`);
+    return true;
+  } catch (e) {
+    A.toast(`Could not build the PDF. Try again, or use Print and choose Save as PDF. (${e.message || e})`, true);
+    return false;
+  } finally {
+    frame.remove();
+  }
+}
+
+// ---------- preview (an in-app print-styled page) ----------
+let _dpModel = null;
+function closePackView(reopen) {
+  const v = document.getElementById("dpView");
+  if (v) v.remove();
+  document.body.classList.remove("dp-open", "dp-printing");
+  _dpModel = null;
+  if (reopen) openDocPack(DP.client);
+}
+function packPrint() {
+  if (!_dpModel) return;
+  const m = _dpModel;
+  let st = document.getElementById("dpPageStyle");
+  if (!st) { st = document.createElement("style"); st.id = "dpPageStyle"; document.head.appendChild(st); }
+  st.textContent = `@media print { @page { size: ${m.paper === "a4" ? "A4" : "letter"} portrait; margin: 16mm 12mm 18mm;
+    @top-left { content: ${cssString(m.client + (m.safe ? " (client-safe copy)" : ""))}; font: 8pt sans-serif; color: #475063; }
+    @top-right { content: "Page " counter(page) " of " counter(pages); font: 8pt sans-serif; color: #475063; }
+    @bottom-left { content: ${cssString(packFooterText(m))}; font: 8pt sans-serif; color: #475063; } } }`;
+  document.body.classList.add("dp-printing");
+  const done = () => { st.textContent = ""; document.body.classList.remove("dp-printing"); window.removeEventListener("afterprint", done); };
+  window.addEventListener("afterprint", done);
+  window.print();
+}
+function showPackView(m) {
+  closePackView(false);
+  _dpModel = m;
+  const v = document.createElement("div");
+  v.id = "dpView";
+  v.className = "dp-view";
+  v.setAttribute("role", "dialog");
+  v.setAttribute("aria-modal", "true");
+  v.setAttribute("aria-labelledby", "dpViewTitle");
+  v.innerHTML = `<div class="dp-bar">
+      <button type="button" class="btn btn-sm" id="dpViewBack" data-tip="Closes the preview and goes back to the pack options. Escape does the same.">${A.icon("x", { size: 16 })} Close preview</button>
+      <h2 id="dpViewTitle">${esc(m.client)}${m.safe ? " <span class=\"dp-bar-safe\">Client-safe copy</span>" : ""}</h2>
+      <div class="dp-bar-act">
+        <button type="button" class="btn btn-sm" id="dpViewPrint" data-tip="Prints this page with your browser: client name and page numbers on every page.">${A.icon("printer", { size: 16 })} Print</button>
+        <button type="button" class="btn btn-sm btn-primary" id="dpViewPdf" data-tip="Saves this document as a PDF file.">${A.icon("download", { size: 16 })} Save as PDF</button>
+      </div>
+    </div>
+    <div class="dp-stage"><style>${PACK_CSS}</style><div class="dp-paper dp-paper-${m.paper}">${packHtml(m)}</div></div>`;
+  document.body.appendChild(v);
+  document.body.classList.add("dp-open");
+  v.querySelector("#dpViewBack").addEventListener("click", () => closePackView(true));
+  v.querySelector("#dpViewPrint").addEventListener("click", packPrint);
+  const pdfBtn = v.querySelector("#dpViewPdf");
+  pdfBtn.addEventListener("click", () => A.withBusy(pdfBtn, "Building PDF", () => packPdf(m)));
+  v.addEventListener("keydown", e => {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closePackView(true); return; }
+    if (e.key === "Tab") {
+      const f = Array.from(v.querySelectorAll("button:not([disabled]), a[href]")).filter(x => x.offsetParent !== null);
+      if (!f.length) return;
+      if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
+      else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+    }
+  });
+  v.querySelector("#dpViewBack").focus({ preventScroll: true });
+}
+
+// ---------- the options dialog ----------
+function packClientOptions(sel) {
+  return (A.state.clients || []).slice().sort((x, y) => (x.name || "").localeCompare(y.name || ""))
+    .map(c => `<option value="${esc(c.id)}"${c.id === sel ? " selected" : ""}>${esc(c.name || "Unnamed client")}</option>`).join("");
+}
+function readPackOpts() {
+  const g = (id) => document.getElementById(id);
+  DP.client = g("dpClient") ? g("dpClient").value : DP.client;
+  DP.safe = !!(g("dpSafe") && g("dpSafe").checked);
+  DP.paper = g("dpPaper") && g("dpPaper").value === "a4" ? "a4" : "letter";
+  DP.off = new Set(PACK_SECTIONS.map(([id]) => id).filter(id => { const cb = g(`dpSec-${id}`); return cb && !cb.checked && !(id === "notes" && cb.disabled); }));
+  return { safe: DP.safe, paper: DP.paper, off: new Set(DP.off) };
+}
+function syncSafeUi() {
+  const safe = document.getElementById("dpSafe");
+  const notes = document.getElementById("dpSec-notes");
+  const hint = document.getElementById("dpNotesHint");
+  if (!safe || !notes) return;
+  notes.disabled = safe.checked;
+  if (hint) hint.hidden = !safe.checked;
+}
+export function openDocPack(clientId) {
+  const clients = A.state.clients || [];
+  if (clientId && clients.some(c => c.id === clientId)) DP.client = clientId;
+  if (!clients.some(c => c.id === DP.client)) DP.client = clients[0] ? clients[0].id : "";
+  if (!DP.client) { A.toast("Add a client on the Clients tab first.", true); return; }
+  const secBoxes = PACK_SECTIONS.map(([id, label]) => `<label class="dp-check"><input type="checkbox" id="dpSec-${id}"${DP.off.has(id) ? "" : " checked"}> ${esc(label)}</label>`).join("");
+  A.openModal({
+    title: "Documentation pack",
+    sub: "One document with what this client has, where it is and how it is protected.",
+    body: `<div class="dp-opts">
+      <label for="dpClient">Client</label>
+      <select id="dpClient">${packClientOptions(DP.client)}</select>
+      <div class="dp-switch-row">
+        <label class="switch"><input type="checkbox" id="dpSafe" role="switch" aria-describedby="dpSafeHint"${DP.safe ? " checked" : ""}><span class="slider"></span></label>
+        <label for="dpSafe" class="dp-switch-label">Client-safe copy</label>
+      </div>
+      <p class="ask-hint dp-hint" id="dpSafeHint">${esc(PACK_SAFE_TEXT)}</p>
+      <fieldset class="dp-secs"><legend>Sections</legend>
+        <p class="dp-hint">The cover (name, date, endpoint counts) is always included.</p>
+        <div class="dp-sec-grid">${secBoxes}</div>
+        <p class="dp-hint" id="dpNotesHint" hidden>Notes are left out of a client-safe copy.</p>
+      </fieldset>
+      <label for="dpPaper">Paper size</label>
+      <select id="dpPaper"><option value="letter"${DP.paper === "letter" ? " selected" : ""}>Letter</option><option value="a4"${DP.paper === "a4" ? " selected" : ""}>A4</option></select>
+      <p class="dp-hint dp-never">${esc(PACK_NEVER_TEXT)}</p>
+      <p class="dp-progress" id="dpProgress" role="status" aria-live="polite"></p>
+      <div class="ask-err" id="dpErr" role="alert" hidden></div>
+      ${A.SAMPLE_MODE ? `<div class="dp-selfcheck"><button type="button" class="btn btn-sm" id="dpSelfCheck" data-tip="Sample mode only. Builds a full and a client-safe pack for every sample client and counts the sample tokens, webhook addresses, IP and MAC addresses, serial numbers and service tags found in them.">Check sample packs for secrets</button><div id="dpSelfOut"></div></div>` : ""}
+    </div>`,
+    foot: `<div class="dp-foot">
+      <button type="button" class="btn" data-modal-close>Cancel</button>
+      <button type="button" class="btn" id="dpPrintBtn" data-tip="Opens the preview and the browser's print dialog.">${A.icon("printer", { size: 16 })} Print</button>
+      <button type="button" class="btn" id="dpPdfBtn" data-tip="Saves the pack as a PDF file without opening the preview.">${A.icon("download", { size: 16 })} Save as PDF</button>
+      <button type="button" class="btn btn-primary" id="dpPreviewBtn" data-tip="Shows the pack as a page you can read on screen, then print or save.">Preview</button>
+    </div>`,
+  });
+  syncSafeUi();
+  document.getElementById("dpSafe").addEventListener("change", syncSafeUi);
+  const go = (mode) => (e) => {
+    const btn = e.currentTarget;
+    const err = document.getElementById("dpErr");
+    const prog = document.getElementById("dpProgress");
+    A.withBusy(btn, mode === "pdf" ? "Building PDF" : "Building", async () => {
+      err.hidden = true;
+      const opts = readPackOpts();
+      try {
+        const m = await buildPack(DP.client, opts, (d, n) => { if (prog.isConnected) prog.textContent = `Loading notes: ${d} of ${plural(n, "endpoint")}`; });
+        prog.textContent = m.fails.length
+          ? `Notes could not be loaded for ${plural(m.fails.length, "endpoint")}: ${m.fails.map(f => f.host).join(", ")}. The pack says so in its Notes section.`
+          : "";
+        if (mode === "pdf") { await packPdf(m); return; }
+        A.closeModal();
+        showPackView(m);
+        if (mode === "print") setTimeout(packPrint, 60);
+      } catch (ex) {
+        err.textContent = `Could not build the pack. ${A.failReason(ex)}`;
+        err.hidden = false;
+      }
+    });
+  };
+  document.getElementById("dpPreviewBtn").addEventListener("click", go("preview"));
+  document.getElementById("dpPrintBtn").addEventListener("click", go("print"));
+  document.getElementById("dpPdfBtn").addEventListener("click", go("pdf"));
+  const sc = document.getElementById("dpSelfCheck");
+  if (sc) sc.addEventListener("click", () => A.withBusy(sc, "Checking", async () => {
+    const r = await docPackSelfCheck();
+    const out = document.getElementById("dpSelfOut");
+    if (!out) return;
+    const cats = Object.keys(r.full);
+    out.innerHTML = `<table class="dp-selftable"><caption>Found in the packs of ${plural(r.clients, "sample client")}</caption><thead><tr><th scope="col">Value</th><th scope="col" class="num">Full copy</th><th scope="col" class="num">Client-safe</th></tr></thead><tbody>${cats.map(k => `<tr><th scope="row">${esc(k)}</th><td class="num">${r.full[k]}</td><td class="num">${r.safe[k]}</td></tr>`).join("")}</tbody></table>
+      <p class="dp-hint">${r.pass ? "Pass: no tokens or webhook addresses in either copy, and nothing from the list in the client-safe copy." : "Fail: see the counts above."}</p>`;
+  }));
+}
+
+// Sample mode only: builds both variants for every sample client and
+// counts the sample's secret and identifying values found in the output.
+export async function docPackSelfCheck() {
+  if (!A.SAMPLE_MODE) throw new Error("The self-check only runs in sample mode.");
+  const needles = { "Tokens": new Set(), "Webhook URLs": new Set(), "IP addresses": new Set(), "MAC addresses": new Set(), "Serial numbers": new Set(), "Service tags": new Set(), "Admin usernames": new Set() };
+  const add = (k, v) => { if (typeof v === "string" && v.trim()) needles[k].add(v.trim()); };
+  for (const c of A.state.clients || []) add("Tokens", c.sentinelOneToken);
+  for (const t of A.state.tokens || []) { add("Tokens", t.hash); if (t.hash) add("Tokens", String(t.hash).slice(0, 12)); }
+  add("Webhook URLs", A.state.globalWebhookUrl);
+  for (const a of A.state.agents || []) {
+    try { const s = await A.getDoc(A.doc(A.db, "agents", a.id, "config", "current")); if (s.exists()) add("Webhook URLs", s.data().webhookUrl); } catch {}
+    add("IP addresses", a.internalIp); add("IP addresses", a.externalIp);
+    const r = a.report || {};
+    for (const n of (r.network && r.network.nics) || []) { add("MAC addresses", n.mac); for (const ip of n.ipv4 || []) add("IP addresses", ip); }
+    for (const d of (r.storage && r.storage.drives) || []) add("Serial numbers", d.serial);
+    for (const d of (r.omsa && r.omsa.physicalDisks) || []) add("Serial numbers", d.serial);
+    for (const d of (r.usb && r.usb.devices) || []) add("Serial numbers", d.serial);
+    add("Service tags", r.system && r.system.serviceTag);
+    for (const m of (r.localAdmins && r.localAdmins.members) || []) if (m && /[\\@]/.test(m.name || "")) add("Admin usernames", m.name);
+  }
+  const count = (html) => {
+    const out = {};
+    for (const [k, set] of Object.entries(needles)) {
+      let n = 0;
+      for (const v of set) { let i = html.indexOf(v); while (i >= 0) { n++; i = html.indexOf(v, i + v.length); } }
+      out[k] = n;
+    }
+    return out;
+  };
+  const sum = (a, b) => { for (const k of Object.keys(b)) a[k] = (a[k] || 0) + b[k]; return a; };
+  const full = {}, safe = {};
+  const clients = A.state.clients || [];
+  for (const c of clients) {
+    sum(full, count(packHtml(await buildPack(c.id, { safe: false, off: new Set() }))));
+    sum(safe, count(packHtml(await buildPack(c.id, { safe: true, off: new Set() }))));
+  }
+  const pass = full["Tokens"] === 0 && full["Webhook URLs"] === 0 && Object.values(safe).every(n => n === 0);
+  return { clients: clients.length, full, safe, pass, needles: Object.fromEntries(Object.entries(needles).map(([k, s]) => [k, s.size])) };
+}
+
 // For checks in the browser console and the release verification.
-export const _test = { S, REPORTS, get out() { return _out; }, equivPlain, scopeText, fileName };
+export const _test = { S, REPORTS, get out() { return _out; }, equivPlain, scopeText, fileName,
+  buildPack, packHtml, packClean, packPdf, docPackSelfCheck, DP, get packModel() { return _dpModel; } };
