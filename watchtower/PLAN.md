@@ -630,6 +630,33 @@ changelog.js), so index.html only carries the markup, CSS, the
   only saw endpoints whose drawer had been opened in the session. Asks
   with a typed "reset", writes in batches of 10, reports partial failure.
 
+## Drawer detail tables (v0.14.188)
+
+- **One component.** `detailTableHtml(id, spec)` builds every list-like
+  drawer section as a real `<table class="dtab">`: aria-label, `<th
+  scope="col">` headings in sentence case, `<colgroup>` widths with
+  `table-layout: fixed`, `.num` right-aligned tabular figures, `.mono`
+  identifiers, long text wrapping inside its cell. Under 640px the
+  wrapper becomes the `dtstack` container and each row is a card whose
+  cells show their heading via `data-label`. Used by pending updates,
+  network adapters, volumes, physical drives, installed apps, hotfixes,
+  USB history and local administrators.
+- **Sort and Show all.** Headings reuse `applySort` / `paintSortHeaders`
+  (asc, desc, default); only the tbody is re-rendered. `preview` rows
+  show first, the rest behind "Show all N ..." / "Hide". Sort is kept
+  per table for the session, Show all per endpoint.
+- **Pending updates.** `wuParse()` reads the KB from the title (the agent
+  sends no KB field), drops the KB and trailing build number from the
+  title, keeps only real MSRC severities ("Unspecified" means Windows
+  gave none) and orders critical/security first, then by size.
+  `fmtSize()` is the shared MB/GB/TB formatter. The PDF section uses the
+  same helpers. Exports (CSV, Excel) are unchanged.
+- **Agent gap, not fixed here.** The probe sends `Categories.Item(0)`,
+  which is sometimes a product (e.g. a Windows version name) rather than
+  the classification. A later agent could send the category whose
+  `Type` is `UpdateClassification` plus `KBArticleIDs`; the dashboard
+  shows non-classification names muted with a tooltip until then.
+
 ## Open questions (deferred)
 
 - Should the agent also report Hyper-V VM list? (Belarc does — easy add)

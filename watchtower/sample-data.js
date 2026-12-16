@@ -626,6 +626,36 @@ function buildFixtures(now) {
     for (const [s, count] of Object.entries(sev)) for (let i = 0; i < count; i++) updates.push(updateItem(n++, s, s === "Unspecified" ? { category: "Definition Updates", title: `Sample Defender definition update (KB99902${String(n).padStart(2, "0")})`, sizeMB: 0 } : {}));
     return { pendingCount: updates.length, severityBreakdown: sev, rebootRequired: reboot, updates };
   };
+  // Pending updates in the exact shape the agent sends (title, severity,
+  // category, sizeMB, isBeta; no KB field, so the dashboard reads the KB
+  // from the title). category is the FIRST of the update's categories,
+  // which can be a product group rather than a type (the "Windows 11"
+  // row). wuMixed: real severities, a size over 1 GB, a long title, a
+  // title without a KB, and more pending than listed. wuNoSeverity:
+  // Windows gave no severity for any of them.
+  const wuRow = (title, severity, category, sizeMB) => ({ title, severity, category, sizeMB, isBeta: false });
+  const wuMixed = () => {
+    const updates = [
+      wuRow("Windows Malicious Software Removal Tool x64 - v5.999 (KB9990313)", "Unspecified", "Windows 11", 86.2),
+      wuRow("2026-12 Cumulative Update for Windows 11 Version 24H2 for x64-based Systems (KB9990311) (26100.9999)", "Critical", "Security Updates", 3421.7),
+      wuRow("2026-12 Security Update for Example Framework 4.8.1 for Windows 11 Version 24H2 (KB9990312)", "Important", "Security Updates", 185.1),
+      wuRow("2026-12 Dynamic Cumulative Update for Windows 11 Version 24H2 for x64-based Systems, with an unusually long servicing stack note for the sample (KB9990315)", "Moderate", "Update Rollups", 642),
+      wuRow("Security Intelligence Update for Microsoft Defender Antivirus - KB9990314 (Version 1.999.123.0) - Current Channel (Broad)", "Unspecified", "Definition Updates", 1.3),
+      wuRow("Update for Example Runtime (KB9990316)", "Unspecified", "Updates", 12.4),
+      wuRow("Example Office Suite 2026 add-in compatibility update", "Unspecified", "Feature Packs", 4.2),
+    ];
+    return { pendingCount: 9, severityBreakdown: { Critical: 1, Important: 1, Moderate: 1, Unspecified: 6 }, categoryBreakdown: {}, rebootRequired: false, updates };
+  };
+  const wuNoSeverity = () => {
+    const updates = [
+      wuRow("Windows Malicious Software Removal Tool x64 - v5.999 (KB9990321)", "Unspecified", "Windows 10, version 1903 and later", 86.2),
+      wuRow("2026-11 Cumulative Update for Windows 10 Version 22H2 for x64-based Systems (KB9990322) (19045.9999)", "Unspecified", "Security Updates", 22051.6),
+      wuRow("2026-12 Example Framework Security Update for Windows 10 Version 22H2 (KB9990323)", "Unspecified", "Security Updates", 185.1),
+      wuRow("Update for Example Runtime (KB9990324)", "Unspecified", "Updates", 9.4),
+      wuRow("2026-12 Servicing Stack Update for Windows 10 Version 22H2 (KB9990325)", "Unspecified", "Critical Updates", 14.8),
+    ];
+    return { pendingCount: 5, severityBreakdown: { Unspecified: 5 }, categoryBreakdown: {}, rebootRequired: false, updates };
+  };
   const defender = (mode) => {
     if (mode === "absent") return undefined;
     const base = { enabled: true, realtimeOn: true, serviceEnabled: true, definitionsVersion: "1.999.123.0", definitionsUpdated: iso(6 * H), lastQuickScan: iso(20 * H), lastFullScan: iso(9 * D), engineVersion: "1.1.99999.1", productVersion: "4.18.99999.1" };
@@ -999,6 +1029,7 @@ function buildFixtures(now) {
   endpoint({
     host: "HSL-RECEPTION", client: "hsl", hw: "generic", os: "w10", int: "10.30.0.40", ext: "198.51.100.20", isp: 1,
     config: { enabled: false },
+    wu: wuNoSeverity(),
   });
 
   // ---------------------------------------------------------------------
@@ -1200,7 +1231,7 @@ function buildFixtures(now) {
       error: "Could not set LogMeIn to start automatically",
     } },
     defender: "passive",
-    wu: wuPending({ Important: 3, Moderate: 2, Low: 1, Unspecified: 2 }),
+    wu: wuMixed(),
   });
   endpoint({
     host: "LRV-SURGERY-01", client: "lrv", int: "10.60.10.110", ext: "192.0.2.140", isp: 1, domain: "lrv.sample.example",

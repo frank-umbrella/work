@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- Keep the version in the title in step with the version chip below. -->
-<title>Watchtower Operator's Guide v0.14.187</title>
+<title>Watchtower Operator's Guide v0.14.188</title>
 <meta name="description" content="Operator guide for Watchtower: install, customize, uninstall, troubleshoot.">
 <meta name="robots" content="noindex">
 <!-- See index.html for rationale -- same no-cache policy. -->
@@ -219,7 +219,7 @@
       </svg>
       <div>
         <div class="meta">Umbrella Automation</div>
-        <h1>Watchtower &middot; Docs <!-- Keep in step with APP_VERSION in index.html --><span class="version-chip">v0.14.187</span></h1>
+        <h1>Watchtower &middot; Docs <!-- Keep in step with APP_VERSION in index.html --><span class="version-chip">v0.14.188</span></h1>
       </div>
     </a>
     <a class="btn brand-link" href="index.html">&larr; Back to dashboard</a>
@@ -548,7 +548,7 @@ Remove-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" 
 
 <h3 id="reactivation">Reactivation</h3>
 <p>If a decommissioned endpoint checks in again with the same pcId (for example Watchtower was reinstalled over an install whose <code>config.json</code> was still there), the worker clears the decommissioned fields on that check-in and writes an <code>agent_reactivated</code> activity entry, and the endpoint shows up in the active Endpoints view again.</p>
-<p>This does not take back an admin <b>Decommission</b>: the uninstall request stays in the endpoint's settings and is handed to the agent on that same check-in, so the agent still removes itself. The dashboard has no button to cancel the request.</p>
+<p>An admin <b>Decommission</b> is different (worker 0.5.1 and later). It keeps telling the agent to uninstall at every check-in until the uninstaller reports back, even if the endpoint is offline for weeks, and the endpoint stays decommissioned in the meantime. Once that report arrives the request is cleared, so if Watchtower is installed on that endpoint again and keeps its pcId, it is reactivated and stays monitored. A normal reinstall after uninstalling gets a new pcId and appears as a new entry. The dashboard has no button to cancel a pending request.</p>
 
 <h3 id="filtering-decom">Finding decommissioned endpoints</h3>
 <p>Use the <b>Lifecycle</b> group in the Endpoints filter panel (see <a href="#endpoints-filtering">Filtering the Endpoints table</a>):</p>
@@ -601,8 +601,8 @@ Remove-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" 
   <tr><td><code>sentinelone</code></td><td>SentinelOne agent version, service state.</td></tr>
   <tr><td><code>omsa</code></td><td>Dell OpenManage: per-controller info (model, firmware, driver, status), virtual disks (RAID arrays with layout, size and state), physical disks (vendor, product, capacity, status, SMART predictive-failure flag). Worst-case rollup so a single bad disk shows red.</td></tr>
   <tr><td><code>idrac</code></td><td>Dell iDRAC Service Module: version, service state.</td></tr>
-  <tr><td><code>hotfixes</code></td><td>Total count and the most recent 10 or so (ID and install date).</td></tr>
-  <tr><td><code>windowsUpdates</code></td><td>Pending Windows Updates from the Windows Update Agent COM API (<code>IsInstalled=0 and IsHidden=0</code>). Total count, breakdown by MSRC severity (Critical, Important, Moderate, Low, Unspecified) and category, plus the first 30 update titles with KB number and size. Also includes <code>rebootRequired</code>, derived from the CBS Servicing, WindowsUpdate and PendingFileRenameOperations registry keys. True means an earlier round of updates installed but the endpoint hasn't restarted to finish them.</td></tr>
+  <tr><td><code>hotfixes</code></td><td>Total count and the most recent 50 (ID, description, install date and installed by).</td></tr>
+  <tr><td><code>windowsUpdates</code></td><td>Pending Windows Updates from the Windows Update Agent COM API (<code>IsInstalled=0 and IsHidden=0</code>). Total count, breakdown by MSRC severity (Critical, Important, Moderate, Low, Unspecified) and category, plus the first 30 updates with title, severity, the first listed category and size in MB (the KB number is part of the title). Also includes <code>rebootRequired</code>, derived from the CBS Servicing, WindowsUpdate and PendingFileRenameOperations registry keys. True means an earlier round of updates installed but the endpoint hasn't restarted to finish them.</td></tr>
   <tr><td><code>usb</code></td><td>USB device history from the registry: friendly name, product, serial. (Last-used timestamps are a roadmap item.)</td></tr>
   <tr><td><code>speed</code></td><td>Internet speed test (agent v0.14.47+): <code>downloadMbps</code>, <code>uploadMbps</code>, <code>latencyMs</code>, <code>tested_at</code>. From v0.14.51 it also tried to capture <code>isp</code>, <code>ispRaw</code>, <code>asn</code>, <code>cfColo</code>, <code>geo</code> and map coordinates by calling speed.cloudflare.com/meta. Cloudflare now refuses that call, so new results carry no ISP or location. Older results still have them, and the dashboard uses them only until the endpoint's next check-in (see ISP and location below). The test runs over HTTP against speed.cloudflare.com (no API key, no licensing concerns). It runs <b>once every 7 days per endpoint</b> in a background thread, so check-ins are never delayed. The result is cached in <code>%ProgramData%\Watchtower\speedtest.json</code> and sent on every check-in. About 15 MB per endpoint per week (10 MB down, 5 MB up). Shown in the Endpoints table as an optional "Speed" column and in the drawer's Status panel as the Internet speed row.</td></tr>
   <tr><td><code>events</code></td><td>Agent 0.14.57+, sent with check-ins and on their own: power events from the Windows event log (start, shutdown and restart with the account, program and reason; unexpected shutdowns; blue screens with the stop code; sleep and wake), network connects and disconnects (the network name is left out), the LogMeIn service stopping, starting or changing start type, and the times the endpoint could not reach Watchtower. Shown in the drawer's <a href="#endpoint-activity">Activity tab</a>, kept 90 days.</td></tr>
@@ -1070,7 +1070,9 @@ Remove-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" 
 <p>Important, Moderate and Low pending counts appear in the drawer's Windows Updates section but stay out of the table, to keep it calm during Patch Tuesday weeks. To narrow the table, tick <b>Critical Windows updates</b> or <b>Reboot pending</b> under <b>Needs attention</b> in the filter panel.</p>
 
 <h3 id="windows-updates-drawer">Endpoint drawer</h3>
-<p>The drawer shows a summary line (<code>N pending</code> with a pill per severity), the reboot-pending state when it applies, and a collapsible list of the first 10 update titles with severity, category and size. The agent sends at most 30 titles to keep check-ins small even on endpoints that haven't been patched in months; the headline count is always the full total.</p>
+<p>The drawer shows a summary line (<code>N updates pending</code> with a pill per severity), the reboot-pending state when it applies, and a table of the listed updates with one value per column: <b>Update</b> (the title, without the KB number and build suffix), <b>KB</b> (read from the title, linked to Microsoft's support article), <b>Type</b>, <b>Severity</b> and <b>Size</b> (MB under 1 GB, GB above). Security and critical updates come first, then the largest. The first 5 rows show; <b>Show all</b> opens the rest, and clicking a column heading sorts by it (a third click goes back to the default order). The agent sends at most 30 titles to keep check-ins small even on endpoints that haven't been patched in months; the headline count is always the full total, and a note under the table says when there are more pending than listed.</p>
+<p>Windows often gives no severity at all, typically for non-security updates. Then the summary says <i>Severity not reported by Windows</i> once, the Severity column is left out when no listed update has one, and a single update without one shows a dash. <b>Type</b> is the first category Windows lists for the update. That is usually a type such as Security Updates or Definition Updates, but for some updates it is a product group instead (for example a Windows version name); those show in muted text with a tooltip saying so.</p>
+<p>The other lists in the drawer use the same table: network adapters, volumes, physical drives, installed apps, hotfixes, USB device history and local administrators. Numbers line up on the right, identifiers (KB, serial, MAC, IP, version) are in a fixed-width font, and on a phone each row becomes a small card with a label on every value.</p>
 
 <h3 id="windows-updates-cost">Cost note</h3>
 <p>The COM search can take 30 to 90 seconds on an endpoint that hasn't contacted its update source recently. If the search fails (WSUS can't be reached, a COM error), the probe still reports <code>rebootRequired</code> from the registry. The registry check needs no network and no COM, so reboot pending is the most reliable signal of the set.</p>

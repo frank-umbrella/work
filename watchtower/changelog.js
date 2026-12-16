@@ -9,6 +9,12 @@
 // fixes). Patch-level no-op bumps don't need entries -- only stuff a
 // human reader would want to know about.
 export const CHANGELOG = [
+  { version: "0.14.188", date: "2026-12-15", changes: [
+    "The lists in the endpoint panel, starting with pending Windows updates, were hard to read: values ran together and wrapped unevenly. They are now proper tables with one value per column, sizes in GB where that is clearer, and the KB number on its own.",
+    "Pending updates put security and critical ones first and link each KB number to Microsoft's support article. When Windows gives no severity, the panel says so once instead of repeating \"Unspecified\" on every row, and the Severity column only appears when at least one update has one.",
+    "Network adapters, volumes, physical drives, installed apps, hotfixes, USB devices and local administrators use the same table. Click a column heading to sort. On a phone each row becomes a small card with a label on every value, so nothing scrolls sideways.",
+    "The PDF export lists pending updates the same way.",
+  ] },
   { version: "0.14.187", date: "2026-12-12", changes: [
     "One table in Settings shows every alert type with its email and chat switches side by side, so you can see and change what Watchtower sends without hunting through separate sections. Chat messages can now be turned off per alert type.",
     "Each switch saves as soon as you click it. Every chat switch that already sent messages starts on, so nothing changes until you turn one off. Agent updates still only post to chat, and uninstalls still only send email; the table marks those cells as not available.",

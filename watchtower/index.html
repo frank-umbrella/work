@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- The version in this title is also set from APP_VERSION at boot; bump both. -->
-<title>Watchtower v0.14.187 &middot; Umbrella Automation</title>
+<title>Watchtower v0.14.188 &middot; Umbrella Automation</title>
 <meta name="description" content="Internal monitoring dashboard for Umbrella Automation client endpoints.">
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -1897,6 +1897,56 @@
   table.compact td .model { color: var(--ink); font-weight: 500; }
   table.compact td .submeta { font-size: 11.5px; color: var(--ink-faint); margin-top: 1px; }
 
+  /* Detail tables (v0.14.188): the shared list pattern in the endpoint
+     drawer (pending updates, software, hotfixes, USB, adapters, volumes,
+     drives, local admins). One value per column, quiet sentence-case
+     header, fixed column widths from <colgroup>, numbers right-aligned
+     in tabular figures, identifiers in mono, long text wraps in its own
+     cell. Under 640px every row becomes a card whose cells keep their
+     column name (data-label). Built by detailTableHtml() in the script. */
+  .dt-wrap { min-width: 0; margin-top: 6px; }
+  table.dtab { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13px; }
+  .dtab thead th { position: relative; text-align: left; padding: 6px 8px; font-size: 12px; font-weight: 600; color: var(--ink-faint); border-bottom: 1px solid var(--line-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dtab tbody td { padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--ink); overflow-wrap: anywhere; }
+  .dtab tbody tr:last-child td { border-bottom: 0; }
+  .dtab tbody tr:hover td { background: var(--surface-2); }
+  .dtab th.num, .dtab td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .dtab td.num { white-space: nowrap; }
+  .dtab td.mono { font-family: var(--mono); font-size: 12px; color: var(--ink-soft); }
+  .dtab td.mono a { color: var(--accent); }
+  .dtab td.mono a .ico { width: 12px; height: 12px; margin-left: 2px; vertical-align: -1px; }
+  .dtab .dt-sub { display: block; margin-top: 2px; font-size: 11.5px; color: var(--ink-faint); }
+  .dtab .dt-dim { color: var(--ink-faint); }
+  .dtab td .badge { white-space: nowrap; }
+  .dtab.sortable th[data-sort] { padding-right: 20px; }
+  .dtab.sortable th[data-sort] .sort-ico { right: 3px; }
+  .dt-wrap > table[hidden] { display: none !important; }
+  .dtab tr.dt-more { display: none; }
+  .dt-wrap.is-open .dtab tr.dt-more { display: table-row; }
+  .dt-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin-top: 6px; font-size: 12px; color: var(--ink-faint); }
+  .dt-foot .dt-toggle { background: none; border: 0; padding: 4px 0; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+  .dt-foot .dt-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+  .dt-note { margin: 4px 0 0; font-size: 12px; color: var(--ink-faint); }
+  .dt-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 13px; margin-bottom: 4px; }
+  @media (max-width: 639.98px) {
+    .dt-wrap { container: dtstack / inline-size; }
+  }
+  /* Matches only inside the phone-width container named above. */
+  @container dtstack (min-width: 0px) {
+    table.dtab, .dtab tbody, .dtab td { display: block; width: auto; }
+    .dtab thead, .dtab colgroup { display: none; }
+    .dtab tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; padding: 10px 12px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: var(--radius); }
+    .dtab tbody tr.dt-more { display: none; }
+    .dt-wrap.is-open .dtab tbody tr.dt-more { display: grid; }
+    .dtab tbody td, .dtab tbody tr:last-child td { padding: 0; border: 0; background: transparent; }
+    .dtab tbody tr:hover td { background: transparent; }
+    .dtab td.num { text-align: left; white-space: normal; }
+    .dtab td::before { content: attr(data-label); display: block; margin-bottom: 2px; font-family: var(--sans); font-size: 11.5px; font-weight: 600; color: var(--ink-faint); }
+    .dtab td[data-card="title"] { grid-column: 1 / -1; font-weight: 600; }
+    .dtab td[data-card="title"]::before { display: none; }
+    .dtab td[data-card="wide"] { grid-column: 1 / -1; }
+  }
+
   /* drawer section summary line — used by OMSA + WSB headers */
   .section-summary { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; }
   .section-summary .label { font-size: 14px; color: var(--ink); }
@@ -3322,7 +3372,7 @@ const firebaseConfig = {
 // Release chore: also bump the version chip in docs.html (hard-coded
 // there) and the <title> literal at the top of this file, and add the
 // release's entry at the top of changelog.js.
-const APP_VERSION = "0.14.187";
+const APP_VERSION = "0.14.188";
 const ALLOWED_DOMAIN = "umbrellaautomation.com";
 const WORKER_URL = "https://watchtower-worker.umbrelladev.workers.dev";
 
@@ -4406,6 +4456,19 @@ function fmtAge(v) {
 // Format: under 1s = "Xms", under 1m = "X.Xs", under 1h = "Xm Ys",
 // over 1h = "Xh Ym". Always includes the raw ms in parentheses for
 // the engineer who wants the precise number.
+// Human size from megabytes (binary, as the agent reports them):
+// "86 MB" under 1 GB, "21.5 GB" under 1 TB, then "1.8 TB". Returns null
+// for missing or zero sizes so the caller shows its own empty marker.
+// Volumes and drives report GB: pass gb * 1024.
+function fmtSize(mb) {
+  const n = Number(mb);
+  if (mb === null || mb === undefined || mb === "" || !isFinite(n) || n <= 0) return null;
+  if (n < 1024) return n < 10 ? `${n.toFixed(1)} MB` : `${Math.round(n)} MB`;
+  const gb = n / 1024;
+  if (gb < 1024) return `${gb.toFixed(1)} GB`;
+  return `${(gb / 1024).toFixed(1)} TB`;
+}
+
 function fmtMs(ms) {
   if (ms === null || ms === undefined) return NO_VALUE_TEXT;
   const n = Number(ms);
@@ -12056,45 +12119,46 @@ function buildReportDom(a, logoPngDataUrl) {
           </div>
         `;
       }
-      const sev = wu.severityBreakdown || {};
-      const crit = sev.Critical || 0;
-      const imp = sev.Important || 0;
-      const mod = sev.Moderate || 0;
-      const low = sev.Low || 0;
-      const unsp = sev.Unspecified || 0;
-      const sevPills = [];
-      if (crit) sevPills.push(`<span style="background:#fee2e2;color:#7f1d1d;padding:1px 6px;border-radius:3px;font-size:10.5px;font-weight:700;">${crit} CRITICAL</span>`);
-      if (imp)  sevPills.push(`<span style="background:#fef3c7;color:#78350f;padding:1px 6px;border-radius:3px;font-size:10.5px;font-weight:700;">${imp} IMPORTANT</span>`);
-      if (mod)  sevPills.push(`<span style="background:#e0e7ff;color:#3730a3;padding:1px 6px;border-radius:3px;font-size:10.5px;font-weight:700;">${mod} MODERATE</span>`);
-      if (low)  sevPills.push(`<span style="background:#f3f4f6;color:#374151;padding:1px 6px;border-radius:3px;font-size:10.5px;font-weight:700;">${low} LOW</span>`);
-      if (unsp) sevPills.push(`<span style="background:#f3f4f6;color:#374151;padding:1px 6px;border-radius:3px;font-size:10.5px;font-weight:700;">${unsp} UNSPEC</span>`);
+      // Same reading as the drawer (v0.14.188): counts by real severity
+      // only, KB in its own column, sizes in human units.
+      const sevStyle = { Critical: "background:#fee2e2;color:#7f1d1d;", Important: "background:#fef3c7;color:#78350f;", Moderate: "background:#e0e7ff;color:#3730a3;", Low: "background:#f3f4f6;color:#374151;" };
+      const counts = wuSeverityCounts(wu);
+      const sevPills = counts
+        ? counts.map(([s, n]) => `<span style="${sevStyle[s]}padding:1px 6px;border-radius:3px;font-size:10.5px;font-weight:700;">${n} ${s.toUpperCase()}</span>`).join(" ")
+        : `<span style="color:#596172;">Severity not reported by Windows</span>`;
       const summaryLine = wu.pendingCount === 0
         ? `<span style="background:#dcfce7;color:#14532d;padding:1px 6px;border-radius:3px;font-size:10.5px;font-weight:700;">FULLY PATCHED</span> <span style="color:#737373;">no pending updates</span>`
-        : `<b>${wu.pendingCount}</b> update${wu.pendingCount === 1 ? "" : "s"} pending &middot; ${sevPills.join(" ")}`;
+        : `<b>${wu.pendingCount}</b> update${wu.pendingCount === 1 ? "" : "s"} pending &middot; ${sevPills}`;
       const rebootLine = wu.rebootRequired === true
         ? `<div style="margin-top:4px;"><span style="background:#fef3c7;color:#78350f;padding:1px 6px;border-radius:3px;font-size:10.5px;font-weight:700;">REBOOT PENDING</span> <span style="color:#737373;">a prior update needs a restart to finish</span></div>`
         : "";
-      const top = (wu.updates || []).slice(0, 8);
+      const all = (wu.updates || []).map(wuParse)
+        .sort((x, y) => (x.rank - y.rank) || (y.mb - x.mb) || x.title.localeCompare(y.title));
+      const top = all.slice(0, 8);
+      const anySev = all.some(p => p.sev);
+      const th = "padding:5px 8px;text-align:left;border-bottom:1px solid #e3e6ec;font-weight:600;";
+      const td = "padding:4px 8px;border-bottom:1px solid #f0f1f4;vertical-align:top;";
       const topTable = top.length ? `
-        <table style="width:100%;border-collapse:collapse;margin-top:6px;font-size:11.5px;">
-          <thead><tr style="background:#fafbfc;color:#666;font-size:10px;text-transform:uppercase;">
-            <th style="padding:5px 8px;text-align:left;border-bottom:1px solid #e3e6ec;">Title</th>
-            <th style="padding:5px 8px;text-align:left;border-bottom:1px solid #e3e6ec;">Severity</th>
-            <th style="padding:5px 8px;text-align:right;border-bottom:1px solid #e3e6ec;">Size</th>
+        <table style="width:100%;border-collapse:collapse;margin-top:6px;font-size:11.5px;table-layout:fixed;">
+          <colgroup><col><col style="width:78px"><col style="width:104px">${anySev ? '<col style="width:76px">' : ""}<col style="width:62px"></colgroup>
+          <thead><tr style="background:#fafbfc;color:#596172;font-size:10.5px;">
+            <th style="${th}">Update</th>
+            <th style="${th}">KB</th>
+            <th style="${th}">Type</th>
+            ${anySev ? `<th style="${th}">Severity</th>` : ""}
+            <th style="${th}text-align:right;">Size</th>
           </tr></thead>
           <tbody>
-            ${top.map(u => {
-              const s = (u.severity || "").toLowerCase();
-              const sBg = s === "critical" ? "#fee2e2" : s === "important" ? "#fef3c7" : "#f3f4f6";
-              const sFg = s === "critical" ? "#7f1d1d" : s === "important" ? "#78350f" : "#374151";
-              return `<tr>
-                <td style="padding:4px 8px;border-bottom:1px solid #f0f1f4;">${esc(u.title)}</td>
-                <td style="padding:4px 8px;border-bottom:1px solid #f0f1f4;"><span style="background:${sBg};color:${sFg};padding:1px 6px;border-radius:3px;font-size:10px;font-weight:700;">${esc(u.severity)}</span></td>
-                <td style="padding:4px 8px;text-align:right;border-bottom:1px solid #f0f1f4;color:#666;">${u.sizeMB != null ? `${u.sizeMB} MB` : NO_VALUE_TEXT}</td>
-              </tr>`;
-            }).join("")}
+            ${top.map(p => `<tr>
+                <td style="${td}">${esc(p.title)}</td>
+                <td style="${td}font-family:ui-monospace,Consolas,monospace;">${p.kb ? `KB${esc(p.kb)}` : NO_VALUE_TEXT}</td>
+                <td style="${td}${p.isType ? "" : "color:#596172;"}">${p.cat ? esc(p.cat) : NO_VALUE_TEXT}</td>
+                ${anySev ? `<td style="${td}">${p.sev ? `<span style="${sevStyle[p.sev]}padding:1px 6px;border-radius:3px;font-size:10px;font-weight:700;">${esc(p.sev)}</span>` : NO_VALUE_TEXT}</td>` : ""}
+                <td style="${td}text-align:right;white-space:nowrap;color:#596172;font-variant-numeric:tabular-nums;">${esc(fmtSize(p.mb) || NO_VALUE_TEXT)}</td>
+              </tr>`).join("")}
           </tbody>
         </table>
+        ${all.length > top.length ? `<div style="font-size:11px;color:#596172;margin-top:4px;">Showing ${top.length} of ${all.length} listed updates, security and critical first.</div>` : ""}
       ` : "";
       return sectionHdr("Windows Updates") + `
         <div style="font-size:12px;margin-bottom:4px;">${summaryLine}</div>
@@ -13544,6 +13608,259 @@ function _fmtAgeDays(days) {
   return `${y}y ${remD}d`;
 }
 
+// ============== Detail tables (v0.14.188) ==============
+// One builder for the list-like sections of the endpoint drawer, so
+// every list reads the same way: one value per column under a visible
+// heading. CSS: table.dtab. spec = {
+//   label:   accessible name of the table (aria-label),
+//   cols:    [{ key, label, width, cls: "num" | "mono", card: "title" |
+//              "wide", sort: row => value, colTip, html: row => cell HTML }],
+//   rows:    data rows, already in the default order,
+//   preview: rows shown before "Show all" (default all; 0 = none),
+//   noun:    ["update", "updates"] for the toggle wording,
+//   note:    optional HTML under the table }
+// Header clicks use the app's sort helpers (applySort, paintSortHeaders)
+// with the same three steps as the Endpoints table: ascending,
+// descending, back to the default order. Sort state is kept per table
+// for the session; "Show all" is kept per endpoint.
+const _dtSpecs = new Map();
+const _dtSort = {};
+const _dtOpen = new Set();
+let _dtPcId = null;
+function _dtCountText(spec, open) {
+  const n = spec.rows.length;
+  if (open) return `Showing all ${n}.`;
+  return spec.preview > 0 ? `Showing ${spec.preview} of ${n}.` : "";
+}
+function _dtBodyHtml(id) {
+  const spec = _dtSpecs.get(id);
+  const st = _dtSort[id];
+  const byKey = Object.fromEntries(spec.cols.map(c => [c.key, c]));
+  const rows = (st.key && byKey[st.key] && byKey[st.key].sort)
+    ? applySort(spec.rows, st, (r, k) => byKey[k].sort(r))
+    : spec.rows;
+  const preview = spec.preview == null ? Infinity : spec.preview;
+  return rows.map((r, i) => `<tr${i >= preview ? ' class="dt-more"' : ""}>${spec.cols.map(c =>
+    `<td data-label="${esc(c.label)}"${c.cls ? ` class="${c.cls}"` : ""}${c.card ? ` data-card="${c.card}"` : ""}>${c.html(r)}</td>`).join("")}</tr>`).join("");
+}
+function detailTableHtml(id, spec) {
+  _dtSpecs.set(id, spec);
+  if (!_dtSort[id]) _dtSort[id] = { key: null, dir: "asc" };
+  const n = spec.rows.length;
+  const open = _dtOpen.has(id);
+  const preview = spec.preview == null ? Infinity : spec.preview;
+  const sortable = spec.cols.some(c => c.sort);
+  const cols = spec.cols.map(c => `<col${c.width ? ` style="width:${c.width}"` : ""}>`).join("");
+  const head = spec.cols.map(c => `<th scope="col"${c.cls === "num" ? ' class="num"' : ""}${c.sort ? ` data-sort="${esc(c.key)}"` : ""}${c.colTip ? ` data-col-tip="${esc(c.colTip)}"` : ""}>${esc(c.label)}</th>`).join("");
+  const noun = spec.noun ? spec.noun[n === 1 ? 0 : 1] : "rows";
+  const foot = n > preview ? `<div class="dt-foot">
+      <span class="dt-count">${_dtCountText(spec, open)}</span>
+      <button type="button" class="dt-toggle" data-dt-toggle="${esc(id)}" aria-expanded="${open}" aria-controls="${esc(id)}-body">${open ? "Hide" : `Show all ${n} ${esc(noun)}`}</button>
+    </div>` : "";
+  // preview 0: the table stays out of sight until "Show all".
+  const tableHidden = preview === 0 && !open ? " hidden" : "";
+  return `<div class="dt-wrap${open ? " is-open" : ""}" id="${esc(id)}">
+    <table class="dtab${sortable ? " sortable" : ""}" aria-label="${esc(spec.label)}"${tableHidden}>
+      <colgroup>${cols}</colgroup>
+      <thead><tr>${head}</tr></thead>
+      <tbody id="${esc(id)}-body">${_dtBodyHtml(id)}</tbody>
+    </table>${foot}${spec.note || ""}
+  </div>`;
+}
+// Paint the sort cues on every detail table in the drawer (after each
+// drawer render; the cue spans are added by paintSortHeaders).
+function _dtPaintAll() {
+  $$("#dBody .dt-wrap").forEach(w => { if (_dtSort[w.id]) paintSortHeaders(`#${CSS.escape(w.id)}`, _dtSort[w.id]); });
+}
+document.addEventListener("click", (e) => {
+  const th = e.target.closest && e.target.closest(".dt-wrap th[data-sort]");
+  if (th) {
+    const wrap = th.closest(".dt-wrap");
+    const st = _dtSort[wrap.id];
+    if (!st || !_dtSpecs.has(wrap.id)) return;
+    const key = th.dataset.sort;
+    if (st.key === key) {
+      if (st.dir === "asc") st.dir = "desc";
+      else { st.key = null; st.dir = "asc"; }
+    } else { st.key = key; st.dir = "asc"; }
+    wrap.querySelector("tbody").innerHTML = _dtBodyHtml(wrap.id);
+    paintSortHeaders(`#${CSS.escape(wrap.id)}`, st);
+    return;
+  }
+  const btn = e.target.closest && e.target.closest(".dt-toggle[data-dt-toggle]");
+  if (btn) {
+    const id = btn.dataset.dtToggle;
+    const spec = _dtSpecs.get(id);
+    const wrap = document.getElementById(id);
+    if (!spec || !wrap) return;
+    const open = !_dtOpen.has(id);
+    if (open) _dtOpen.add(id); else _dtOpen.delete(id);
+    wrap.classList.toggle("is-open", open);
+    const table = wrap.querySelector("table");
+    if (spec.preview === 0) table.hidden = !open;
+    const n = spec.rows.length;
+    btn.setAttribute("aria-expanded", String(open));
+    btn.textContent = open ? "Hide" : `Show all ${n} ${spec.noun ? spec.noun[n === 1 ? 0 : 1] : "rows"}`;
+    const count = wrap.querySelector(".dt-count");
+    if (count) count.textContent = _dtCountText(spec, open);
+  }
+});
+
+// Muted dash with a spoken "not specified" for an empty table cell.
+const DT_NOT_SPECIFIED = '<span class="no-value" aria-hidden="true">-</span><span class="sr-only">not specified</span>';
+
+// KB number as a link to Microsoft's support article (same new-tab
+// convention as the help desk link), or plain text when there is none.
+function kbCellHtml(kb) {
+  const m = /(\d{5,8})/.exec(String(kb || ""));
+  if (!m) return NO_VALUE;
+  return `<a href="https://support.microsoft.com/help/${m[1]}" target="_blank" rel="noopener noreferrer" aria-label="KB${m[1]}, Microsoft Support article, opens in a new tab">KB${m[1]}${icon("external-link", { size: 12 })}</a>`;
+}
+
+// ---- Pending Windows updates ----
+// The agent sends title, severity (MsrcSeverity, "Unspecified" when
+// Windows gives none), category (the FIRST of the update's categories,
+// which can be a product name such as "EU Browser Choice Update-For
+// Europe Only" rather than a type) and sizeMB. There is no KB field, so
+// the KB is read from the title.
+const WU_SEVERITIES = ["Critical", "Important", "Moderate", "Low"];
+const WU_CLASSIFICATIONS = ["critical updates", "security updates", "definition updates", "update rollups", "updates", "feature packs", "service packs", "tools", "drivers", "upgrades"];
+function wuParse(u) {
+  const rawTitle = String((u && u.title) || "");
+  const kbM = /\bKB\s?(\d{5,8})\b/i.exec(String((u && u.kb) || "")) || /\bKB\s?(\d{5,8})\b/i.exec(rawTitle);
+  const title = rawTitle
+    .replace(/\s*\(KB\s?\d{5,8}\)/gi, "")
+    .replace(/\s+-\s+KB\s?\d{5,8}\b/gi, "")
+    .replace(/\s*\(\d{4,5}\.\d{1,6}\)\s*$/, "")
+    .replace(/\s{2,}/g, " ").trim() || rawTitle;
+  const sev = WU_SEVERITIES.includes(u && u.severity) ? u.severity : null;
+  const cat = String((u && u.category) || "").trim();
+  const isType = WU_CLASSIFICATIONS.includes(cat.toLowerCase());
+  const mb = Number(u && u.sizeMB) || ((u && u.sizeBytes) ? u.sizeBytes / 1048576 : 0);
+  // Security and critical first: by severity, else by type.
+  const lc = cat.toLowerCase();
+  const rank = (sev === "Critical" || lc === "critical updates") ? 0
+    : (sev === "Important" || lc === "security updates") ? 1
+    : sev ? 2 : 3;
+  return { title, rawTitle, kb: kbM ? kbM[1] : null, sev, cat, isType, mb, rank };
+}
+// "2 critical, 1 important" from the full-set breakdown; null when
+// Windows gave no severity for any pending update.
+function wuSeverityCounts(wu) {
+  const sb = (wu && wu.severityBreakdown) || {};
+  const out = WU_SEVERITIES.map(s => [s, Number(sb[s]) || 0]).filter(x => x[1] > 0);
+  return out.length ? out : null;
+}
+function wuSevBadge(sev) {
+  if (!sev) return DT_NOT_SPECIFIED;
+  const cls = sev === "Critical" ? "bad" : sev === "Important" ? "warn" : "muted";
+  return `<span class="badge ${cls}">${esc(sev)}</span>`;
+}
+function wuTypeHtml(p) {
+  if (!p.cat) return NO_VALUE;
+  if (p.isType) return esc(p.cat);
+  return `<span class="dt-dim tip-term" tabindex="0" data-tip="Windows listed a product group here, not the kind of update.">${esc(p.cat)}</span>`;
+}
+function wuTableHtml(wu) {
+  const parsed = (wu.updates || []).map(wuParse)
+    .sort((x, y) => (x.rank - y.rank) || (y.mb - x.mb) || x.title.localeCompare(y.title));
+  if (!parsed.length) return "";
+  const anySev = parsed.some(p => p.sev);
+  const sevOrder = (p) => p.sev ? WU_SEVERITIES.indexOf(p.sev) : null;
+  const cols = [
+    { key: "title", label: "Update", card: "title", sort: p => p.title, html: p => esc(p.title) },
+    { key: "kb", label: "KB", width: "96px", cls: "mono", sort: p => p.kb ? Number(p.kb) : null, html: p => kbCellHtml(p.kb) },
+    { key: "type", label: "Type", width: "108px", sort: p => p.cat, html: wuTypeHtml },
+    ...(anySev ? [{ key: "sev", label: "Severity", width: "90px", sort: sevOrder, html: p => wuSevBadge(p.sev) }] : []),
+    { key: "size", label: "Size", width: "70px", cls: "num", sort: p => p.mb || null, html: p => fmtSize(p.mb) ? esc(fmtSize(p.mb)) : NO_VALUE },
+  ];
+  const listed = parsed.length;
+  const note = (typeof wu.pendingCount === "number" && wu.pendingCount > listed)
+    ? `<p class="dt-note">Windows reports ${wu.pendingCount} pending. The agent lists the first ${listed}.</p>` : "";
+  return detailTableHtml("dt-wu", { label: "Pending Windows updates", cols, rows: parsed, preview: 5, noun: ["update", "updates"], note });
+}
+
+// ---- Other drawer lists ----
+function softwareTableHtml(sw) {
+  const rows = sw.installed || [];
+  return detailTableHtml("dt-sw", {
+    label: "Installed apps", rows, preview: 0, noun: ["installed app", "installed apps"],
+    cols: [
+      { key: "name", label: "Name", card: "title", sort: p => p.name, html: p => esc(p.name) || NO_VALUE },
+      { key: "version", label: "Version", width: "128px", cls: "mono", sort: p => p.version, html: p => p.version ? esc(p.version) : NO_VALUE },
+      { key: "publisher", label: "Publisher", width: "34%", sort: p => p.publisher, html: p => p.publisher ? esc(p.publisher) : NO_VALUE },
+    ],
+  });
+}
+function hotfixTableHtml(hf) {
+  const rows = hf.recent || [];
+  const note = (hf.total > rows.length)
+    ? `<p class="dt-note">The agent lists the ${rows.length} most recent of ${hf.total} installed.</p>` : "";
+  return detailTableHtml("dt-hf", {
+    label: "Installed hotfixes, newest first", rows, preview: 5, noun: ["hotfix", "hotfixes"], note,
+    cols: [
+      { key: "kb", label: "KB", width: "120px", cls: "mono", card: "title", sort: h => Number(String(h.id || "").replace(/\D/g, "")) || null, html: h => /\d{5,8}/.test(h.id || "") ? kbCellHtml(h.id) : (h.id ? esc(h.id) : NO_VALUE) },
+      { key: "type", label: "Type", sort: h => h.description, html: h => h.description ? esc(h.description) : NO_VALUE },
+      { key: "date", label: "Installed", width: "110px", cls: "num", sort: h => h.installedOn, html: h => h.installedOn ? esc(h.installedOn) : NO_VALUE },
+    ],
+  });
+}
+function usbTableHtml(usb) {
+  return detailTableHtml("dt-usb", {
+    label: "USB device history", rows: usb.devices || [], preview: 5, noun: ["device", "devices"],
+    cols: [
+      { key: "name", label: "Device", card: "title", sort: d => d.friendlyName || d.product, html: d => esc(d.friendlyName || d.product) || NO_VALUE },
+      { key: "serial", label: "Serial", width: "42%", cls: "mono", card: "wide", sort: d => d.serial, html: d => d.serial ? esc(d.serial) : NO_VALUE },
+    ],
+  });
+}
+function nicTableHtml(nics) {
+  const speed = (n) => { const v = Number(n.speedMbps); return v > 0 ? (v >= 1000 ? `${+(v / 1000).toFixed(1)} Gbps` : `${v} Mbps`) : null; };
+  return detailTableHtml("dt-nic", {
+    label: "Network adapters", rows: nics,
+    cols: [
+      { key: "name", label: "Adapter", card: "title", sort: n => n.name || n.description, html: n => `${esc(n.name || n.description) || NO_VALUE}${n.name && n.description ? `<span class="dt-sub">${esc(n.description)}</span>` : ""}` },
+      { key: "ip", label: "IPv4", width: "118px", cls: "mono", sort: n => (n.ipv4 || [])[0], html: n => (n.ipv4 || []).length ? n.ipv4.map(esc).join("<br>") : DT_NOT_SPECIFIED },
+      { key: "mac", label: "MAC", width: "138px", cls: "mono", sort: n => n.mac, html: n => n.mac ? esc(n.mac) : NO_VALUE },
+      { key: "speed", label: "Speed", width: "82px", cls: "num", sort: n => Number(n.speedMbps) || null, html: n => speed(n) ? esc(speed(n)) : NO_VALUE },
+    ],
+  });
+}
+function volumeTableHtml(vols) {
+  const pct = (v) => (Number(v.sizeGB) > 0 && v.freeGB != null) ? Math.round((Number(v.freeGB) / Number(v.sizeGB)) * 100) : null;
+  return detailTableHtml("dt-vol", {
+    label: "Volumes", rows: vols,
+    cols: [
+      { key: "letter", label: "Volume", card: "title", sort: v => v.letter, html: v => `${esc(v.letter) || NO_VALUE}${v.label ? `<span class="dt-sub">${esc(v.label)}</span>` : ""}` },
+      { key: "type", label: "Type", sort: v => v.type, html: v => `${esc(v.type || "") || NO_VALUE}${v.filesystem ? `<span class="dt-sub">${esc(v.filesystem)}</span>` : ""}` },
+      { key: "size", label: "Size", width: "80px", cls: "num", sort: v => Number(v.sizeGB) || null, html: v => fmtSize(v.sizeGB * 1024) ? esc(fmtSize(v.sizeGB * 1024)) : NO_VALUE },
+      { key: "free", label: "Free", width: "80px", cls: "num", sort: v => v.freeGB == null ? null : Number(v.freeGB), html: v => v.freeGB == null ? NO_VALUE : esc(fmtSize(v.freeGB * 1024) || "0 MB") },
+      { key: "pct", label: "Free %", width: "72px", cls: "num", sort: pct, html: v => pct(v) == null ? NO_VALUE : `${pct(v)}%` },
+    ],
+  });
+}
+function driveTableHtml(drives) {
+  return detailTableHtml("dt-drv", {
+    label: "Physical drives", rows: drives,
+    cols: [
+      { key: "model", label: "Drive", card: "title", sort: d => d.model, html: d => {
+        // Fields from agents 0.14.55+; older check-ins leave them out.
+        const vp = [d.vendorId, d.productId].filter(Boolean).join(" / ");
+        const sub = [
+          d.firmwareRevision ? `<span title="Drive firmware revision, useful for checking against known-bad firmware builds (for example the Samsung 870 EVO 'SVT02B6Q' firmware bug)">FW <code>${esc(d.firmwareRevision)}</code></span>` : "",
+          (d.manufacturer && d.manufacturer !== "(Standard disk drives)") ? `Mfr: ${esc(d.manufacturer)}` : "",
+          vp ? `<span title="Vendor ID / Product ID parsed from the drive's PNP device path">VP: ${esc(vp)}</span>` : "",
+        ].filter(Boolean).join(" &middot; ");
+        return `${esc(d.model || "Unknown model")}${sub ? `<span class="dt-sub">${sub}</span>` : ""}`;
+      } },
+      { key: "iface", label: "Interface", width: "80px", sort: d => d.interfaceType, html: d => d.interfaceType ? esc(d.interfaceType) : NO_VALUE },
+      { key: "size", label: "Size", width: "76px", cls: "num", sort: d => Number(d.sizeGB) || null, html: d => fmtSize(d.sizeGB * 1024) ? esc(fmtSize(d.sizeGB * 1024)) : NO_VALUE },
+      { key: "serial", label: "Serial", width: "116px", cls: "mono", sort: d => d.serial, html: d => d.serial ? esc(d.serial) : NO_VALUE },
+      { key: "status", label: "Status", width: "88px", sort: d => d.status, html: d => `<span class="badge ${(d.status || "").toLowerCase() === "ok" ? "ok" : "muted"}">${esc(d.status || "?")}</span>` },
+    ],
+  });
+}
+
 function renderLocalAdmins(a) {
   const admins = a.report && a.report.localAdmins;
   // Probe didn't ship yet for this agent version. Don't render anything --
@@ -13596,54 +13913,43 @@ function renderLocalAdmins(a) {
        </div>`
     : '';
 
-  // Member list as a compact table
-  const memberRows = members.length
-    ? members.map(m => {
-        const bare = _stripDomain(m.name || "");
-        const lowerBare = bare.toLowerCase();
-        const isRedFlag = ADMIN_RED_FLAG_PRINCIPALS.includes(lowerBare);
-        const isService = SERVICE_ACCOUNT_PATTERNS.some(re => re.test(bare));
-        const isBuiltinAdmin = lowerBare === "administrator" && (m.principalSource || "").toLowerCase() === "local";
-        // "account" rather than "user" -- every row in this table is an
-        // administrator, so labelling individuals as "user" reads as
-        // confusing/contradictory. "account" parallels "group" cleanly
-        // and just answers the actual question: is this an individual
-        // SAM/AD account, or a nested group whose members all inherit
-        // admin rights?
-        const typeChip = m.type === "group"
-          ? `<span class="badge muted" style="font-size:10.5px;padding:1px 7px;">group</span>`
-          : `<span class="badge muted" style="font-size:10.5px;padding:1px 7px;">account</span>`;
-        const srcChip = m.principalSource
-          ? `<span class="meta" style="font-size:11px;">${esc(m.principalSource)}</span>`
-          : `<span class="meta" style="font-size:11px;">?</span>`;
-        const flagChips = [];
-        if (isRedFlag) flagChips.push(`<span class="badge bad" style="font-size:10.5px;padding:1px 7px;" title="Catastrophic: effectively no authentication on this endpoint">red flag</span>`);
-        if (isBuiltinAdmin && admins.builtinAdministratorEnabled === true) flagChips.push(`<span class="badge warn" style="font-size:10.5px;padding:1px 7px;" title="Built-in Administrator account is the most-targeted default account in Windows">default account</span>`);
-        if (isService) flagChips.push(`<span class="badge muted" style="font-size:10.5px;padding:1px 7px;background:#e0f2fe;color:#075985;" title="Naming pattern suggests a service or automation account">service</span>`);
-        return `<tr>
-          <td style="padding:6px 10px;border-bottom:1px solid var(--line);font-size:13px;${isRedFlag ? 'color:#b91c1c;font-weight:600;' : ''}">${esc(m.name)}</td>
-          <td style="padding:6px 10px;border-bottom:1px solid var(--line);">${typeChip}</td>
-          <td style="padding:6px 10px;border-bottom:1px solid var(--line);">${srcChip}</td>
-          <td style="padding:6px 10px;border-bottom:1px solid var(--line);">${flagChips.join(' ')}</td>
-        </tr>`;
-      }).join('')
-    : `<tr><td colspan="4" style="padding:10px;text-align:center;color:var(--ink-faint);font-style:italic;">No members enumerated.</td></tr>`;
+  // Member list: the shared detail table (v0.14.188). Type and source
+  // are plain text; only the flags that mean something stay badges.
+  const flagsOf = (m) => {
+    const bare = _stripDomain(m.name || "");
+    const lowerBare = bare.toLowerCase();
+    const isBuiltinAdmin = lowerBare === "administrator" && (m.principalSource || "").toLowerCase() === "local";
+    return {
+      red: ADMIN_RED_FLAG_PRINCIPALS.includes(lowerBare),
+      def: isBuiltinAdmin && admins.builtinAdministratorEnabled === true,
+      svc: SERVICE_ACCOUNT_PATTERNS.some(re => re.test(bare)),
+    };
+  };
+  const memberTable = members.length ? detailTableHtml("dt-admins", {
+    label: "Members of the local Administrators group", rows: members,
+    cols: [
+      { key: "name", label: "Name", card: "title", sort: m => m.name,
+        html: m => flagsOf(m).red ? `<span style="color:var(--danger);font-weight:600;">${esc(m.name)}</span>` : esc(m.name) },
+      // "account" rather than "user": every row is an administrator, so
+      // the question is only individual account or nested group.
+      { key: "type", label: "Type", width: "78px", sort: m => m.type, html: m => m.type === "group" ? "group" : "account" },
+      { key: "source", label: "Source", width: "118px", sort: m => m.principalSource, html: m => m.principalSource ? esc(m.principalSource) : NO_VALUE },
+      { key: "flags", label: "Flags", width: "132px", html: m => {
+        const f = flagsOf(m);
+        const chips = [];
+        if (f.red) chips.push(`<span class="badge bad" title="Catastrophic: effectively no authentication on this endpoint">red flag</span>`);
+        if (f.def) chips.push(`<span class="badge warn" title="Built-in Administrator account is the most-targeted default account in Windows">default account</span>`);
+        if (f.svc) chips.push(`<span class="badge muted" title="Naming pattern suggests a service or automation account">service</span>`);
+        return chips.length ? chips.join(" ") : DT_NOT_SPECIFIED.replace("not specified", "no flags");
+      } },
+    ],
+  }) : `<div class="sub-empty">No members enumerated.</div>`;
 
   return `
     <div class="section">
       <h3>Local administrators ${countMeta} ${headerBadge}</h3>
       ${findingsHtml}
-      <table style="width:100%;border-collapse:collapse;font-size:13px;">
-        <thead>
-          <tr>
-            <th style="text-align:left;padding:8px 10px;font-size:11px;text-transform:uppercase;color:var(--ink-faint);letter-spacing:0.05em;background:var(--surface-2);border-bottom:1px solid var(--line);">Name</th>
-            <th style="text-align:left;padding:8px 10px;font-size:11px;text-transform:uppercase;color:var(--ink-faint);letter-spacing:0.05em;background:var(--surface-2);border-bottom:1px solid var(--line);">Type</th>
-            <th style="text-align:left;padding:8px 10px;font-size:11px;text-transform:uppercase;color:var(--ink-faint);letter-spacing:0.05em;background:var(--surface-2);border-bottom:1px solid var(--line);">Source</th>
-            <th style="text-align:left;padding:8px 10px;font-size:11px;text-transform:uppercase;color:var(--ink-faint);letter-spacing:0.05em;background:var(--surface-2);border-bottom:1px solid var(--line);">Flags</th>
-          </tr>
-        </thead>
-        <tbody>${memberRows}</tbody>
-      </table>
+      ${memberTable}
     </div>
   `;
 }
@@ -13886,6 +14192,8 @@ function renderDrawer(pcId) {
     return;
   }
   $("#dHost").textContent = a.hostname || a.id;
+  // "Show all" on the drawer's detail tables is per endpoint.
+  if (_dtPcId !== pcId) { _dtOpen.clear(); _dtPcId = pcId; }
   // Per-client help desk link surfaces in the drawer subhead too -- the
   // dashboard operator typically jumps from the Endpoints table into a
   // host drawer to start triaging; having the client's helpdesk URL one
@@ -14565,69 +14873,21 @@ function renderDrawer(pcId) {
         <div class="meta" style="margin-top:6px;font-family:var(--mono);font-size:11.5px;background:var(--surface-2);padding:8px 10px;border-radius:6px;white-space:pre-wrap;word-break:break-word;">${esc(JSON.stringify(net._diagnostics, null, 2))}</div>
       </details>` : ""}
       ${net._source ? `<div class="meta" style="font-size:11.5px;margin-top:4px;">Adapters listed via <code>${esc(net._source)}</code></div>` : ""}
-      <div class="list" style="margin-top:10px;">
-        ${(net.nics || []).length ? "" : `<div class="sub-empty">No network adapters reported.</div>`}
-        ${(net.nics || []).map(n => `
-          <div class="row"><div>
-            <div class="name">${esc(n.name || n.description)}</div>
-            <div class="meta">${esc((n.ipv4 || []).join(", ") || "no IPv4")} &middot; <code>${esc(n.mac)}</code> &middot; ${n.speedMbps ? n.speedMbps + " Mbps" : ""}</div>
-          </div></div>
-        `).join("")}
-      </div>
+      ${(net.nics || []).length ? nicTableHtml(net.nics) : `<div class="sub-empty" style="margin-top:10px;">No network adapters reported.</div>`}
     </div>
 
     <div class="section">
       <h3>Storage</h3>
-      <div class="list">
-        ${(stor.volumes || []).length ? "" : `<div class="sub-empty">No volumes reported.</div>`}
-        ${(stor.volumes || []).map(v => `
-          <div class="row">
-            <div class="name">${esc(v.letter)} <span class="meta">(${esc(v.filesystem || "")} ${esc(v.type)})</span></div>
-            <div class="meta">${v.sizeGB || 0} GB &middot; ${v.freeGB || 0} GB free</div>
-          </div>
-        `).join("")}
-      </div>
+      ${(stor.volumes || []).length ? volumeTableHtml(stor.volumes) : `<div class="sub-empty">No volumes reported.</div>`}
       ${(stor.drives && stor.drives.length) ? `
         <div style="margin-top:14px;font-size:12px;font-weight:600;color:var(--ink-soft);">Physical drives (${stor.drives.length})</div>
-        <div class="list" style="margin-top:4px;">
-          ${stor.drives.map(d => {
-            // Compose the "sub-meta" fields that only exist on agents
-            // >= v0.14.55. Older check-ins just show the three legacy
-            // fields (model / interface / size) with the new fields
-            // silently absent -- no "unknown" placeholder clutter.
-            const vp = [d.vendorId, d.productId].filter(Boolean).join(" / ");
-            const fwLine = d.firmwareRevision
-              ? `<span class="meta" title="Drive firmware revision, useful for checking against known-bad firmware builds (for example the Samsung 870 EVO 'SVT02B6Q' firmware bug)">FW <code>${esc(d.firmwareRevision)}</code></span>`
-              : "";
-            const mfrLine = (d.manufacturer && d.manufacturer !== "(Standard disk drives)")
-              ? `<span class="meta">Mfr: ${esc(d.manufacturer)}</span>`
-              : "";
-            const vpLine = vp
-              ? `<span class="meta" title="Vendor ID / Product ID parsed from the drive's PNP device path">VP: ${esc(vp)}</span>`
-              : "";
-            const subMeta = [fwLine, mfrLine, vpLine].filter(Boolean).join(" &middot; ");
-            return `<div class="row">
-              <div>
-                <div class="name">${esc(d.model || "Unknown model")}</div>
-                <div class="meta">${d.interfaceType ? esc(d.interfaceType) : NO_VALUE} &middot; ${d.sizeGB || 0} GB${d.serial ? ` &middot; S/N <code>${esc(d.serial)}</code>` : ""}</div>
-                ${subMeta ? `<div style="margin-top:2px;font-size:11px;">${subMeta}</div>` : ""}
-              </div>
-              <div class="meta" style="text-align:right;">
-                <span class="badge ${(d.status || "").toLowerCase() === "ok" ? "ok" : "muted"}">${esc(d.status || "?")}</span>
-              </div>
-            </div>`;
-          }).join("")}
-        </div>
+        ${driveTableHtml(stor.drives)}
       ` : ""}
     </div>
 
     ${sw && sw.installed ? `<div class="section">
       <h3>Software (${sw.count})</h3>
-      ${sw.installed.length ? `<details><summary>Show all ${sw.count} installed apps</summary>
-        <div class="list" style="margin-top:8px;">
-          ${sw.installed.map(p => `<div class="row"><div class="name">${esc(p.name)}</div><div class="meta">${esc(p.version || "")} &middot; ${esc(p.publisher || "")}</div></div>`).join("")}
-        </div>
-      </details>` : `<div class="sub-empty">No installed apps reported.</div>`}
+      ${sw.installed.length ? softwareTableHtml(sw) : `<div class="sub-empty">No installed apps reported.</div>`}
     </div>` : ""}
 
     ${wu ? `<div class="section">
@@ -14637,17 +14897,12 @@ function renderDrawer(pcId) {
 
     ${hf && hf.recent ? `<div class="section">
       <h3>Hotfixes (${hf.total})</h3>
-      <div class="list">
-        ${hf.recent.length ? "" : `<div class="sub-empty">No recent hotfixes reported.</div>`}
-        ${hf.recent.slice(0, 10).map(h => `<div class="row"><div class="name">${esc(h.id)}</div><div class="meta">${esc(h.installedOn || "")}</div></div>`).join("")}
-      </div>
+      ${hf.recent.length ? hotfixTableHtml(hf) : `<div class="sub-empty">No recent hotfixes reported.</div>`}
     </div>` : ""}
 
     ${usb && usb.devices && usb.devices.length ? `<div class="section">
       <h3>USB device history</h3>
-      <div class="list">
-        ${usb.devices.map(d => `<div class="row"><div class="name">${esc(d.friendlyName || d.product)}</div><div class="meta"><code>${esc(d.serial)}</code></div></div>`).join("")}
-      </div>
+      ${usbTableHtml(usb)}
     </div>` : ""}
 
     ${errs.length ? `<div class="section"><h3>Failed checks</h3>
@@ -14691,6 +14946,7 @@ function renderDrawer(pcId) {
     ? document.activeElement.getAttribute("data-ep-focus") : null;
   $("#dBody").innerHTML = _drawerHtml;
   $("#dBody").dataset.pcId = pcId;
+  _dtPaintAll();
   if (_epFocus) { const f = document.querySelector(`#dActivity [data-ep-focus="${CSS.escape(_epFocus)}"]`); if (f) f.focus({ preventScroll: true }); }
   for (const [id, v] of _drafts) {
     const el = document.getElementById(id);
@@ -15883,43 +16139,24 @@ function renderWindowsUpdates(wu) {
     }
     return `<div class="meta" style="color:#b45309;">The Windows Update check failed: ${esc(wu._error)}</div>${rebootLine}`;
   }
-  const sev = wu.severityBreakdown || {};
-  const crit = sev.Critical || 0;
-  const imp = sev.Important || 0;
-  const mod = sev.Moderate || 0;
-  const low = sev.Low || 0;
-  const unsp = sev.Unspecified || 0;
   const reboot = wu.rebootRequired === true;
 
-  const sevPills = [];
-  if (crit) sevPills.push(`<span class="badge bad">${crit} critical</span>`);
-  if (imp)  sevPills.push(`<span class="badge warn">${imp} important</span>`);
-  if (mod)  sevPills.push(`<span class="badge muted">${mod} moderate</span>`);
-  if (low)  sevPills.push(`<span class="badge muted">${low} low</span>`);
-  if (unsp) sevPills.push(`<span class="badge muted">${unsp} unspecified</span>`);
-  const sevLine = sevPills.length ? sevPills.join(" ") : `<span class="meta">no severity breakdown</span>`;
+  // Counts by real severity only. "Unspecified" is the agent's word for
+  // "Windows gave none", so it is said once, muted, not counted.
+  const counts = wuSeverityCounts(wu);
+  const sevLine = counts
+    ? counts.map(([s, n]) => `<span class="badge ${s === "Critical" ? "bad" : s === "Important" ? "warn" : "muted"}">${n} ${s.toLowerCase()}</span>`).join(" ")
+    : `<span class="meta">Severity not reported by Windows</span>`;
 
   const summary = wu.pendingCount === 0
     ? `<span class="badge ok">Fully patched</span> <span class="meta">no pending updates</span>`
-    : `<b>${wu.pendingCount}</b> update${wu.pendingCount === 1 ? "" : "s"} pending &middot; ${sevLine}`;
+    : `<span><b>${wu.pendingCount}</b> update${wu.pendingCount === 1 ? "" : "s"} pending</span> ${sevLine}`;
 
   const rebootRow = reboot
     ? `<div class="row"><div class="name">Reboot pending</div><div class="meta"><span class="badge warn">Yes</span> <span class="meta">restart required for a prior update to finish</span></div></div>`
     : "";
 
-  const top = (wu.updates || []).slice(0, 10);
-  const list = top.length ? `
-    <details style="margin-top:10px;">
-      <summary class="meta" style="cursor:pointer;">Show first ${top.length}${wu.pendingCount > top.length ? ` of ${wu.pendingCount}` : ""}</summary>
-      <div class="list" style="margin-top:8px;">
-        ${top.map(u => {
-          const sevClass = u.severity === "Critical" ? "bad" : u.severity === "Important" ? "warn" : "muted";
-          return `<div class="row"><div class="name">${esc(u.title)}</div><div class="meta"><span class="badge ${sevClass}">${esc(u.severity)}</span> &middot; ${u.category ? esc(u.category) : NO_VALUE}${u.sizeMB ? ` &middot; ${u.sizeMB} MB` : ""}</div></div>`;
-        }).join("")}
-      </div>
-    </details>` : "";
-
-  return `<div style="margin-bottom:6px;">${summary}</div>${rebootRow}${list}`;
+  return `<div class="dt-summary">${summary}</div>${rebootRow}${wuTableHtml(wu)}`;
 }
 
 function renderVeeam(veeam) {
@@ -16305,7 +16542,6 @@ function _renderWuCriticalPopover(hostname, agent) {
   const wu = agent.report && agent.report.windowsUpdates;
   const updates = (wu && wu.updates) || [];
   const critical = updates.filter(u => u && u.severity === 'Critical');
-  const fmtMB = (b) => (b == null) ? null : (b >= 1e9 ? `${(b / 1e9).toFixed(2)} GB` : `${Math.round(b / 1e6)} MB`);
 
   let body;
   if (!critical.length) {
@@ -16320,7 +16556,8 @@ function _renderWuCriticalPopover(hostname, agent) {
     body = `<div style="column-count:${colCount};column-gap:0;column-fill:balance;padding:0 0 4px;">
       ${critical.map(u => {
         const kb = (u.kb || (u.title || '').match(/KB\d+/i)?.[0] || '').toString();
-        const size = fmtMB(u.sizeBytes);
+        // The agent sends sizeMB (sample data also has sizeBytes).
+        const size = fmtSize(wuParse(u).mb);
         return `<div style="padding:8px 14px;border-top:1px solid var(--line);break-inside:avoid;">
           <div style="font-size:13px;font-weight:600;line-height:1.35;color:var(--ink);">${esc(u.title || 'Untitled update')}</div>
           <div class="meta" style="font-size:11.5px;margin-top:2px;">
