@@ -622,6 +622,19 @@ async function handleUninstall(request, env, ctx) {
     details: { reason: reason || null, when: nowIso },
   }));
 
+  // The uninstall request from an admin Decommission has done its job:
+  // clear it so a later reinstall with this pcId is not told to remove
+  // itself again. Best effort; the check-in also treats a pending flag
+  // on an 'agent-uninstall' record as already done.
+  try {
+    const configDoc = await firestoreGetDoc(env, accessToken, `agents/${pcId}/config/current`);
+    if (readConfig(configDoc).uninstall === true) {
+      await clearUninstallFlag(env, accessToken, pcId, nowIso);
+    }
+  } catch (e) {
+    console.error('uninstall flag clear on /uninstall failed (non-fatal):', e);
+  }
+
   // Optional email — same channel as IP-change / WSB failure alerts so
   // admins get a heads-up that an agent left the fleet on its own.
   // Gated by /settings/notifications.uninstall (defaults true).
@@ -721,6 +734,45 @@ async function handleAdminDecommission(request, env, ctx) {
   }));
 
   return jsonResponse({ ok: true }, 200);
+}
+
+// handleCheckin step: what to do with a decommissioned endpoint and the
+// one-shot config.uninstall flag. Pure, so it can be tested on its own.
+//
+// The flag is cleared only when the uninstall is confirmed: the Inno
+// uninstaller's POST /uninstall clears it and stamps decommissionedBy
+// 'agent-uninstall'. Until then every check-in from the endpoint gets
+// uninstall:true again (an agent that failed to remove itself, or a
+// diagnostic --checkin-once that ignores the flag, cannot swallow it),
+// and the endpoint stays decommissioned instead of being reactivated.
+// A pending flag on an 'agent-uninstall' record is left over from an
+// uninstall that already happened (records from before worker 0.5.1, or
+// a failed clear), so it is cleared and the check-in counts as a
+// reinstall.
+//
+// input:  { decommissioned, decommissionedBy, uninstallPending }
+// output: { uninstall, reactivate, clearStaleFlag }
+function decideUninstallAtCheckin(i) {
+  const decommissioned = i.decommissioned === true;
+  const pending = i.uninstallPending === true;
+  if (!decommissioned) {
+    // Never decommissioned (or reactivated earlier): flag passes through.
+    return { uninstall: pending, reactivate: false, clearStaleFlag: false };
+  }
+  if (!pending) return { uninstall: false, reactivate: true, clearStaleFlag: false };
+  if (i.decommissionedBy === 'agent-uninstall') {
+    return { uninstall: false, reactivate: true, clearStaleFlag: true };
+  }
+  return { uninstall: true, reactivate: false, clearStaleFlag: false };
+}
+
+// Clear config.uninstall once the uninstall it asked for has happened.
+// Throws on a failed write; callers decide whether that matters.
+async function clearUninstallFlag(env, accessToken, pcId, nowIso) {
+  await firestoreSetDoc(env, accessToken, `agents/${pcId}/config/current`, {
+    uninstall: false,
+    uninstallClearedAt: nowIso,
+  }, /* partial */ true);
 }
 
 // ═════════════════════════════════════════════════════════════════════
@@ -2436,16 +2488,15 @@ async function handleCheckin(request, env, ctx) {
 
   // ----- 3z. Reactivation: a check-in from a previously decommissioned host -----
   // Could happen for a few reasons:
-  //   - admin clicked Decommission, then changed mind before the agent
-  //     received uninstall=true
-  //   - host was offline at decommission time, came back online before
-  //     the uninstall flag could be applied
+  //   - the decommissioned agent checking in before it has uninstalled
+  //     (it gets uninstall=true again and is NOT reactivated)
   //   - somebody reinstalled with the same pcId (config.json preserved
   //     across re-install — see ExtractExistingPcId in the .iss)
-  // In every case the right move is to clear the decommissioned fields
-  // and log a reactivation event. The uninstall config flag stays where
-  // it is — the agent will see it on this same response and act if it's
-  // set; if it's not (e.g. admin cleared it), nothing happens.
+  //   - the agent was uninstalled at the endpoint and config.json
+  //     survived the uninstall
+  // Reactivation (clear the decommissioned fields, log agent_reactivated)
+  // happens only when no admin uninstall is still waiting to be
+  // confirmed; see decideUninstallAtCheckin, applied after section 4.
   const wasDecommissioned = existing?.fields?.decommissioned?.booleanValue === true;
 
   // ----- 3d. Pick a "primary" internal IP for the fleet table -----
@@ -2748,6 +2799,26 @@ async function handleCheckin(request, env, ctx) {
   const configDoc = await firestoreGetDoc(env, accessToken, `agents/${pcId}/config/current`);
   const config = readConfig(configDoc);
 
+  // ----- 4z. Decommission + one-shot uninstall -----
+  // A stale flag is cleared before the endpoint is reactivated; if that
+  // write fails, stay decommissioned and send no uninstall, so the next
+  // check-in retries instead of a reactivated endpoint being told to
+  // remove itself.
+  const uninstallDecision = decideUninstallAtCheckin({
+    decommissioned: wasDecommissioned,
+    decommissionedBy: existing?.fields?.decommissionedBy?.stringValue || null,
+    uninstallPending: config.uninstall === true,
+  });
+  let reactivate = uninstallDecision.reactivate;
+  if (uninstallDecision.clearStaleFlag) {
+    try {
+      await clearUninstallFlag(env, accessToken, pcId, nowIso);
+    } catch (e) {
+      console.error('stale uninstall flag clear failed; not reactivating this time (non-fatal):', e);
+      reactivate = false;
+    }
+  }
+
   // Lifecycle gate. "retired" = host is kept around for historical
   // data but no longer actively monitored. Per-feature behavior:
   //   - Most alerts (intake / IP change / disk-low / WSB failure /
@@ -3044,10 +3115,10 @@ async function handleCheckin(request, env, ctx) {
     // (<0.14.27) won't send this -- we still preserve any existing
     // value rather than nuking it.
     ...(payload.lastFailureKind ? { lastFailureKind: payload.lastFailureKind } : {}),
-    // Clear decommissioned flags on any successful check-in — a live
-    // agent reporting in is the definition of "not decommissioned." If
-    // the host was flagged, we log a reactivation activity entry below.
-    ...(wasDecommissioned ? {
+    // Clear decommissioned flags when the endpoint is reactivated (a
+    // check-in with no admin uninstall still pending, see section 4z)
+    // and log a reactivation activity entry below.
+    ...(reactivate ? {
       decommissioned: false,
       decommissionedAt: null,
       decommissionedBy: null,
@@ -3117,7 +3188,7 @@ async function handleCheckin(request, env, ctx) {
       details: { previousIp: previousExternalIp, newIp: newExternalIp },
     }));
   }
-  if (wasDecommissioned) {
+  if (reactivate) {
     // Pull the original decommission metadata off the previous doc so
     // the activity entry says "reactivated after admin decommission on
     // <date>" rather than just "reactivated."
@@ -3669,7 +3740,7 @@ async function handleCheckin(request, env, ctx) {
           ? { checkInIntervalSec: INTAKE_FOLLOWUP_INTERVAL_SEC }
           : {}),
     },
-    uninstall: config.uninstall,
+    uninstall: uninstallDecision.uninstall,
     ...(eventsAck ? { events: eventsAck } : {}),
   }, 200);
 }

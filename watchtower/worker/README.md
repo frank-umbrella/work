@@ -46,11 +46,13 @@ Worker URL: `https://watchtower-worker.umbrelladev.workers.dev`
 npm test
 ```
 
-Runs `test/agent-updated.test.mjs`, `test/enable-logmein.test.mjs`,
-`test/endpoint-events.test.mjs`, `test/ip-geo.test.mjs` and
-`test/notification-prefs.test.mjs` with plain node. No install needed.
+Runs `test/agent-updated.test.mjs`, `test/decommission.test.mjs`,
+`test/enable-logmein.test.mjs`, `test/endpoint-events.test.mjs`,
+`test/ip-geo.test.mjs` and `test/notification-prefs.test.mjs` with plain
+node. No install needed.
 Covers the agent version change logic, the `agent_updated` webhook
-bodies, Turn LogMeIn on (the request endpoint, exactly-once delivery at
+bodies, decommission and the uninstall request (delivered until the
+uninstall is confirmed, then cleared so a reinstall stays), Turn LogMeIn on (the request endpoint, exactly-once delivery at
 check-in, and storing the agent's result), the endpoint event log
 (auth, sanitizing, no duplicates on resend, the activity mirror, the two
 alert switches, retention), the ISP and location lookup, and the chat
@@ -58,6 +60,21 @@ switch per alert type (defaults, each type gated by its own switch). Nothing in 
 is an in-memory fake.
 
 ## Changes
+
+- **0.5.1**: a reinstalled endpoint no longer removes itself again.
+  Decommission sets `uninstall: true` in the endpoint's config, and
+  nothing ever cleared it, so an endpoint that came back with the same
+  pcId (Watchtower installed over an install whose `config.json` was
+  still there) was told to uninstall at its first check-in. Now the
+  uninstaller's `POST /uninstall` clears the flag and stamps
+  `uninstallClearedAt`. Until that call arrives, every check-in still
+  gets `uninstall: true`, so an endpoint that is offline for weeks, or
+  that failed to remove itself the first time, is still removed. While
+  the request is pending the endpoint stays decommissioned and no
+  `agent_reactivated` entry is written; before, each of those check-ins
+  marked it active again. A flag left on an endpoint already marked
+  `agent-uninstall` (from before this fix) is cleared at its next
+  check-in, which then counts as a reinstall.
 
 - **0.5.0** (dashboard 0.14.187): a chat switch per alert type. Each
   type that posts a chat message has a boolean in
