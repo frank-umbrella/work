@@ -68,6 +68,30 @@ is an in-memory fake.
 
 ## Changes
 
+- **0.7.0**: Dell hardware alerts (agent 0.14.59). Until now Watchtower
+  only heard about Dell storage; a failing DIMM, a dead power supply or
+  fan, or an overheating server went unnoticed until someone looked at
+  the box. The agent now sends the state of every part OMSA reports
+  (`report.omsa.hardware`) and the hardware entries OMSA and the iDRAC
+  Service Module write to the Windows System log (event kind
+  `hardware`). The worker writes one activity entry, type
+  `hw_<category>`, when a part gets worse, when a warning or critical log
+  entry arrives, and when a part returns to normal; a log entry and a
+  state change for the same part within about a day make one entry.
+  Messages are off until switched on per category and channel in
+  `settings/notifications.hardwareAlerts` (for example
+  `{ memory: { webhook: true, email: true } }`): one message per part and
+  status, then a weekly reminder while it stays bad, and one "back to
+  normal" line if an alert had gone out. The first report from a server
+  sets a baseline: parts already bad get one entry each (and one message
+  if switched on), never one per check-in, and log entries older than a
+  day are kept in the endpoint's event list without alerting, so the
+  rollout does not flood. Muting follows the OMSA storage alert:
+  `monitorOmsa: false`, the host snooze or `eventSnoozes.hardware`
+  silence it; retired hosts still report. Storage stays with the existing
+  OMSA storage alert; storage log entries only add `hw_storage` activity,
+  so a failing disk is never announced twice. Tests:
+  `test/hardware-alerts.test.mjs`.
 - **0.6.1**: fixes repeat alerts. The worker saves times as Firestore
   timestamps but read most of them back as plain text, so it never saw
   its own "last sent" time. Every check-in from a host with a Dell

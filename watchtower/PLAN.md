@@ -828,6 +828,65 @@ and also stopped the intake email (0.14.132 onward).
   The PowerShell was checked by hand for PowerShell 4.0 and parsed with
   the PowerShell parser; everything else runs on fixtures.
 
+## Dell hardware health (agent 0.14.59, worker 0.7.0)
+
+Why: Watchtower only watched Dell storage. Memory pre-failures, failed
+power supplies and fans, temperature warnings and chassis intrusion were
+visible only on the server itself. The owner wants all OMSA and iDRAC
+hardware alerts in activity, with messages switchable per type and
+channel. Read-only throughout: only `omreport`, never `omconfig`, no
+racadm, no log is ever cleared (a unit test fails on those words).
+
+- **Current state: `report.omsa.hardware`.** `probes/omsa.py` runs
+  `omreport chassis` (rollup) and then, for the categories the server
+  lists, `omreport chassis memory|pwrsupplies|fans|temps|volts|
+  processors|batteries|intrusion -fmt ssv`. Shape: `{ collectedAt, source:
+  "omsa", overall, categories: {cat: ok|warning|critical|unknown},
+  components: [{category, name, status, state, detail}], truncated?,
+  _error? }`. Storage components come from the controller and disk rows
+  already read. Every non-ok part is kept, at most 64 per category and
+  300 in all. The whole probe has a 50 s budget (under the collector's
+  60 s); subcommands that do not fit are skipped and named in `_error`.
+  The parsers are pure functions over the ssv text; the fixtures are
+  reconstructed layouts, not captured from a real server.
+- **Log entries: event kind `hardware`.** Same pipeline as the endpoint
+  event log, own bookmark key `System/hardware`. OMSA writes to the
+  System log as source `Server Administrator`; IDs 1050-1799 map by
+  sensor group (temperature 1050, fan 1100, voltage 1150, current 1200,
+  intrusion 1250, redundancy 1300, power supply 1350, memory 1400, fan
+  enclosure 1450, AC cord 1500, hardware log 1550, processor 1600,
+  battery 1700; offset 2 = back to normal, 3 = warning, 4-5 = critical),
+  2000-2999 is storage with severity from the event level. iDRAC Service
+  Module entries are matched by a list of likely provider names (not
+  confirmed) and classified by message ID prefix (MEM, PSU, FAN, TMP...)
+  or keywords. Only warning, critical and "back to normal" entries are
+  sent. `detail = { category, severity, source: omsa|idrac, eventId,
+  component, message (300), cleared }`. First read: newest 100 entries
+  from the last 7 days. Skipped without touching the log when neither
+  omreport.exe nor the iDRAC Service Module is installed.
+- **Worker.** One pass per request (check-in or `/events`) over state
+  changes and newly stored hardware events, state on the agent doc as
+  `hwAlertState`. Activity type `hw_<category>`, details `{ severity,
+  source, component, state, message, eventId, cleared, at }`. A log entry
+  and a state change for the same part within 26 hours make one entry.
+  Messages per category and channel in
+  `settings/notifications.hardwareAlerts`, all off by default; once per
+  part per status, weekly reminder while non-ok, one back-to-normal line
+  if an alert went out. Gates as the OMSA storage alert: `monitorOmsa`,
+  host snooze, `eventSnoozes.hardware`; retired hosts still report.
+- **Storage is not doubled.** Storage state stays with `omsa_warning`;
+  storage log entries add `hw_storage` activity only and never a
+  message (`hardwareAlerts.storage` is read but not used).
+- **Rollout.** The first report sets a baseline: parts already bad get
+  one entry each and one message if switched on. Log entries older than
+  24 hours are stored for the endpoint's list but make no activity or
+  message.
+- **Not verified:** no Dell server was available. The omreport ssv
+  layouts and the iDRAC Service Module provider names are from memory;
+  the OMSA event ID table is from Dell's Messages Reference Guide. Whether
+  Lifecycle log replication is on is an iDRAC setting the agent cannot
+  read from Windows, so `idrac.lcLogReplication` is not reported.
+
 ## Open questions (deferred)
 
 - ~~Should the agent also report Hyper-V VM list?~~ Done in agent 0.14.58.

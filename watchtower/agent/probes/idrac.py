@@ -10,6 +10,12 @@ or a racadm CLI call; both are heavier and deferred.
 
 v1 just answers: is iSM installed on this host, what's its version,
 is the service running.
+
+Agent 0.14.59 reads the Lifecycle log entries iSM replicates into the
+Windows event log (events.py, kind "hardware"). Whether replication is
+switched on is an iDRAC setting (iDRAC.ServiceModule.LCLReplication),
+readable only through racadm / WS-Man on the iDRAC, not from anything
+documented on the host, so this probe does not report it.
 """
 
 import subprocess

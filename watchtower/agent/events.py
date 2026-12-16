@@ -35,6 +35,18 @@ Sources (provider names and event IDs are fixed constants):
   System / Service Control Manager 7031 / 7034  lmi_down (LogMeIn only)
   System / Service Control Manager 7040         lmi_start_type (LogMeIn only)
 
+Dell hardware log (agent 0.14.59), kind "hardware", read from the System
+log under its own bookmark key "System/hardware":
+  Provider "Server Administrator" (Dell OMSA), event IDs 1050-1799 and
+  2000-2999 (Storage Management)
+  Providers the iDRAC Service Module may use for Lifecycle log
+  replication (ISM_PROVIDERS, not verified on a real server)
+  detail = { category, severity, source, eventId, component, message,
+             cleared }   see normalize_hardware()
+Skipped entirely, without opening the log, when neither omreport.exe nor
+the iDRAC Service Module registry key exists. The first read keeps only
+the newest HW_FIRST_RUN_MAX events from the 7-day lookback.
+
 Observed on a Windows 10 22H2 machine while building this: Service
 Control Manager no longer writes 7036 ("entered the running/stopped
 state") there at all, while 7040 / 7031 / 7034 are still written. The
@@ -62,11 +74,15 @@ KINDS = (
     "sleep", "wake", "net_up", "net_down",
     "lmi_up", "lmi_down", "lmi_start_type",
     "conn_lost", "conn_back",
+    "hardware",
 )
 
 CHANNEL_SYSTEM = "System"
 CHANNEL_NETPROFILE = "Microsoft-Windows-NetworkProfile/Operational"
 CHANNEL_TAGS = {CHANNEL_SYSTEM: "sys", CHANNEL_NETPROFILE: "net"}
+# Bookmark / sources key for the Dell hardware read. It queries the
+# System channel with its own filter, so it needs its own bookmark.
+KEY_HARDWARE = "System/hardware"
 
 # The LogMeIn host service. Key name is what SCM binary data and 7040's
 # param4 carry; the display name is a fallback for events with no binary.
@@ -95,10 +111,36 @@ _SYSTEM_FILTER = (
 )
 _NETPROFILE_FILTER = "(EventID=10000 or EventID=10001)"
 
-CHANNEL_FILTERS = (
-    (CHANNEL_SYSTEM, _SYSTEM_FILTER),
-    (CHANNEL_NETPROFILE, _NETPROFILE_FILTER),
+# Dell hardware. OMSA writes to the System log as source "Server
+# Administrator" (Dell's Messages Reference Guide). The iDRAC Service
+# Module's Lifecycle log replication provider name could not be confirmed
+# from Dell documentation; these are the names it is known or likely to
+# use. A name that never appears simply matches nothing.
+OMSA_PROVIDER = "Server Administrator"
+ISM_PROVIDERS = (
+    "Lifecycle Controller Log", "Lifecycle Controller", "iDRAC Service Module",
+    "Dell iDRAC Service Module", "iSM", "dcism",
 )
+_HW_FILTER = (
+    "(Provider[@Name='%s'] and ((EventID>=1050 and EventID<=1799) or "
+    "(EventID>=2000 and EventID<=2999))) or "
+    "(Provider[%s])" % (
+        OMSA_PROVIDER,
+        " or ".join("@Name='%s'" % p for p in ISM_PROVIDERS),
+    )
+)
+
+# (bookmark key, channel queried, XPath body)
+CHANNEL_FILTERS = (
+    (CHANNEL_SYSTEM, CHANNEL_SYSTEM, _SYSTEM_FILTER),
+    (CHANNEL_NETPROFILE, CHANNEL_NETPROFILE, _NETPROFILE_FILTER),
+    (KEY_HARDWARE, CHANNEL_SYSTEM, _HW_FILTER),
+)
+
+HW_FIRST_RUN_MAX = 100
+HW_MESSAGE_CAP = 300
+HW_CATEGORIES = ("memory", "power", "fan", "temperature", "voltage",
+                 "processor", "battery", "intrusion", "storage", "other")
 
 _NS = "{http://schemas.microsoft.com/win/2004/08/events/event}"
 
@@ -220,11 +262,16 @@ def parse_event_xml(xml_text, channel_hint=None):
     rid_el = sys_el.find(_NS + "EventRecordID")
     tc_el = sys_el.find(_NS + "TimeCreated")
     ch_el = sys_el.find(_NS + "Channel")
+    lv_el = sys_el.find(_NS + "Level")
     try:
         event_id = int((eid_el.text or "").strip()) if eid_el is not None else None
         record_id = int((rid_el.text or "").strip()) if rid_el is not None else None
     except ValueError:
         return None
+    try:
+        level = int((lv_el.text or "").strip()) if lv_el is not None else None
+    except ValueError:
+        level = None
     if event_id is None or record_id is None:
         return None
     data = {}
@@ -256,6 +303,7 @@ def parse_event_xml(xml_text, channel_hint=None):
         "eventId": event_id,
         "recordId": record_id,
         "time": tc_el.get("SystemTime") if tc_el is not None else None,
+        "level": level,
         "data": data,
         "dataList": data_list,
         "binary": binary,
@@ -349,11 +397,216 @@ def _event_id(raw, at):
     return "%s-%s-%s" % (tag, raw.get("recordId"), _compact(at))
 
 
+# ---------------------------------------------------------------------------
+# Dell hardware log (agent 0.14.59)
+# ---------------------------------------------------------------------------
+#
+# OMSA event IDs, from Dell's Server Administrator Messages Reference
+# Guide: sensor groups of 50 IDs, where (ID - group start) means
+#   0 sensor failed, 1 value unknown   -> Information (not sent)
+#   2 returned to normal               -> cleared
+#   3 warning                          -> warning
+#   4 failure, 5 non-recoverable       -> critical
+# Redundancy (1300-1306) differs: 1304 regained, 1305 degraded, 1306
+# lost (Dell: warning or error by unit count, so the Windows level decides).
+# Groups 1600 processor and 1700 battery follow the same pattern (seen in
+# real logs, e.g. 1604 "Processor sensor detected a failure value").
+# Anything else (2000-2999 Storage Management, other IDs, the iDRAC
+# Service Module) takes its severity from the Windows event level and its
+# category from the iDRAC message ID prefix or keywords in the message.
+_OMSA_GROUPS = {
+    1050: "temperature", 1100: "fan", 1150: "voltage", 1200: "power",
+    1250: "intrusion", 1300: "redundancy", 1350: "power", 1400: "memory",
+    1450: "fan", 1500: "power", 1550: "other", 1600: "processor",
+    1650: "other", 1700: "battery", 1750: "other",
+}
+
+# iDRAC / Lifecycle Controller message ID prefixes (e.g. MEM0001, PSU0003).
+_IDRAC_PREFIX = {
+    "MEM": "memory", "PSU": "power", "PWR": "power", "PSUR": "power", "RDU": "power",
+    "FAN": "fan", "TMP": "temperature", "TMPS": "temperature", "VLT": "voltage",
+    "CPU": "processor", "BAT": "battery", "PDR": "storage", "VDR": "storage",
+    "CTL": "storage", "ENC": "storage", "STOR": "storage", "NVM": "storage",
+}
+
+_KEYWORDS = (
+    ("memory", ("memory", "dimm")),
+    ("power", ("power supply", "psu", "ac power", "power cord", "redundancy unit: ps", "ps redundancy")),
+    ("fan", ("fan",)),
+    ("temperature", ("temperature", "thermal")),
+    ("voltage", ("voltage",)),
+    ("processor", ("processor", "cpu")),
+    ("battery", ("battery",)),
+    ("intrusion", ("intrusion", "chassis is open", "chassis cover")),
+    ("storage", ("physical disk", "virtual disk", "controller", "raid", "enclosure", "backplane", "drive")),
+)
+
+_CLEARED_WORDS = ("returned to normal", "regained", "restored", "is now normal", "has been cleared")
+
+_LABEL_RE = re.compile(
+    r"(?:Memory device location|Sensor location|Redundancy unit|Probe location)\s*:\s*(.+?)"
+    r"(?=\s+(?:Chassis location|Previous state|Possible memory|Memory device|Power Supply type|"
+    r"Power supply input|Configuration error|Processor sensor|Battery sensor|Sensor|Status)\b|[\r\n]|$)",
+    re.IGNORECASE)
+_STORAGE_RE = re.compile(
+    r"\b((?:Physical|Virtual) Disk\s+[\w:.]+|Controller\s+\d+|Battery\s+\d+|Enclosure\s+[\w:.]+)",
+    re.IGNORECASE)
+_PART_RE = re.compile(r"\b(DIMM[\s_.]?[A-Z]?\d+|PS\s?\d+|Fan\s?\d+[A-Z]?|CPU\s?\d+)\b", re.IGNORECASE)
+_MSGID_RE = re.compile(r"\b([A-Z]{3,4})(\d{4})\b")
+
+
+def _level_severity(level):
+    if level in (1, 2):
+        return "critical"
+    if level == 3:
+        return "warning"
+    return "info"
+
+
+def _keyword_category(text):
+    t = (text or "").lower()
+    for cat, words in _KEYWORDS:
+        if any(w in t for w in words):
+            return cat
+    return "other"
+
+
+def hardware_component(message, category=None):
+    """Best-effort part name from a hardware log message, or None."""
+    if not message:
+        return None
+    m = _LABEL_RE.search(message)
+    if m:
+        name = m.group(1).strip().rstrip(".,;")
+        name = re.sub(r"\s+Status$", "", name, flags=re.IGNORECASE)
+        return _cap(name, 120)
+    if category in (None, "storage", "other"):
+        m = _STORAGE_RE.search(message)
+        if m:
+            return _cap(m.group(1), 120)
+    m = _PART_RE.search(message)
+    if m:
+        return _cap(m.group(1), 120)
+    return None
+
+
+def classify_hardware(provider, event_id, level, message):
+    """-> (source, category, severity, cleared). severity is
+    info | warning | critical; cleared=True means "back to normal"."""
+    prov = (provider or "").strip().lower()
+    text = message or ""
+    low = text.lower()
+    if prov == OMSA_PROVIDER.lower():
+        source = "omsa"
+        if isinstance(event_id, int) and 1050 <= event_id <= 1799:
+            base = event_id - (event_id % 50)
+            group = _OMSA_GROUPS.get(base)
+            off = event_id - base
+            if group == "redundancy":
+                cat = _keyword_category(text)
+                if cat not in ("power", "fan"):
+                    cat = "power" if " ps" in " " + low else "other"
+                if off == 4:
+                    return source, cat, "info", True
+                if off == 5:
+                    return source, cat, "warning", False
+                if off == 6:
+                    sev = _level_severity(level)
+                    return source, cat, ("critical" if sev == "info" else sev), False
+                return source, cat, "info", False
+            if group:
+                if off == 2:
+                    return source, group, "info", True
+                if off == 3:
+                    return source, group, "warning", False
+                if off in (4, 5):
+                    return source, group, "critical", False
+                if off in (0, 1):
+                    return source, group, "info", False
+                return source, group, _level_severity(level), False
+        if isinstance(event_id, int) and 2000 <= event_id <= 2999:
+            cleared = any(w in low for w in _CLEARED_WORDS)
+            return source, "storage", ("info" if cleared else _level_severity(level)), cleared
+        cat = _keyword_category(text)
+    else:
+        source = "idrac"
+        cat = None
+        m = _MSGID_RE.search(text)
+        if m:
+            cat = _IDRAC_PREFIX.get(m.group(1))
+            if m.group(1) == "SEC" and ("intrusion" in low or "chassis" in low):
+                cat = "intrusion"
+        if not cat:
+            cat = _keyword_category(text)
+    cleared = any(w in low for w in _CLEARED_WORDS)
+    sev = _level_severity(level)
+    if cleared:
+        sev = "info"
+    return source, cat, sev, cleared
+
+
+def normalize_hardware(raw):
+    """Hardware log record -> event, or None when it is neither warning,
+    critical nor an identifiable "back to normal"."""
+    at = normalize_ts(raw.get("time"))
+    if not at:
+        return None
+    message = raw.get("message")
+    if not message:
+        message = " ".join(x.strip() for x in (raw.get("dataList") or []) if x and x.strip())
+    eid = raw.get("eventId")
+    source, cat, sev, cleared = classify_hardware(raw.get("provider"), eid, raw.get("level"), message)
+    if sev == "info" and not cleared:
+        return None
+    if cat not in HW_CATEGORIES:
+        cat = "other"
+    component = hardware_component(message, cat)
+    label = cat.capitalize()
+    if cleared:
+        cause = "%s back to normal" % label
+    else:
+        cause = "%s %s" % (label, sev)
+    if component:
+        cause += ": %s" % component
+    return {
+        "id": "hw-%s-%s" % (raw.get("recordId"), _compact(at)),
+        "at": at,
+        "kind": "hardware",
+        "cause": _cap(cause, STR_CAP),
+        "detail": {
+            "category": cat,
+            "severity": sev,
+            "source": source,
+            "eventId": eid if isinstance(eid, int) else None,
+            "component": component,
+            "message": _cap(message, HW_MESSAGE_CAP),
+            "cleared": bool(cleared),
+        },
+    }
+
+
+def _is_hw_provider(prov):
+    p = (prov or "").strip().lower()
+    return p == OMSA_PROVIDER.lower() or p in tuple(x.lower() for x in ISM_PROVIDERS)
+
+
 def normalize(raw):
     """raw dict from parse_event_xml -> event dict, or None if the record
     is not one we report (another service, unknown id, bad time)."""
     if not raw:
         return None
+    if _is_hw_provider(raw.get("provider")):
+        ev = normalize_hardware(raw)
+        if ev is not None:
+            # _clean_detail caps strings at 200; the message may be 300.
+            d = ev["detail"]
+            msg = d.get("message")
+            ev["detail"] = {k: v for k, v in _clean_detail(d).items()}
+            if msg:
+                ev["detail"]["message"] = msg
+            if d.get("eventId") is None:
+                ev["detail"].pop("eventId", None)
+        return ev
     at = normalize_ts(raw.get("time"))
     if not at:
         return None
@@ -568,8 +821,11 @@ def _newest_record_id(channel):
     return raw.get("recordId") if raw else None
 
 
-def _iter_channel(channel, xpath):
-    """Yields event XML strings, oldest first."""
+def _iter_channel(channel, xpath, with_message=False):
+    """Yields event XML strings, oldest first. with_message=True yields
+    (xml, formatted message or None) instead, for the hardware read:
+    classic sources such as OMSA keep the readable text in their message
+    file, not in the XML."""
     h = win32evtlog.EvtQuery(
         channel,
         win32evtlog.EvtQueryChannelPath | win32evtlog.EvtQueryForwardDirection,
@@ -580,19 +836,68 @@ def _iter_channel(channel, xpath):
         if not batch:
             return
         for ev in batch:
-            yield win32evtlog.EvtRender(ev, win32evtlog.EvtRenderEventXml)
+            xml_text = win32evtlog.EvtRender(ev, win32evtlog.EvtRenderEventXml)
+            if with_message:
+                yield xml_text, _format_message(ev, xml_text)
+            else:
+                yield xml_text
+
+
+_publisher_meta = {}
+
+
+def _format_message(ev, xml_text):
+    """Rendered message text of one event, or None. Never raises."""
+    try:
+        raw = parse_event_xml(xml_text)
+        prov = (raw or {}).get("provider")
+        if not prov:
+            return None
+        meta = _publisher_meta.get(prov)
+        if meta is None:
+            try:
+                meta = win32evtlog.EvtOpenPublisherMetadata(prov)
+            except Exception:
+                meta = False   # no message file: remember, use the data strings
+            _publisher_meta[prov] = meta
+        if meta is False:
+            return None
+        return win32evtlog.EvtFormatMessage(meta, ev, win32evtlog.EvtFormatMessageEvent)
+    except Exception:
+        return None
+
+
+def hardware_present():
+    """True when Dell OMSA (omreport.exe) or the iDRAC Service Module is
+    installed. Cheap: file and registry checks only. Never raises."""
+    try:
+        from probes import omsa as _omsa
+        if _omsa._find_omreport():
+            return True
+    except Exception:
+        pass
+    try:
+        from probes import idrac as _idrac
+        return bool(_idrac._detect_install())
+    except Exception:
+        return False
 
 
 def read_channel(channel, body, bookmark, now=None, source=None,
-                 max_events=MAX_BATCH, max_raw=MAX_RAW_PER_CHANNEL):
+                 max_events=MAX_BATCH, max_raw=MAX_RAW_PER_CHANNEL, key=None):
     """Read one channel past its bookmark.
     Returns (events, scanned_rid, exhausted) where each event carries
-    private _ch / _rid keys for bookmark bookkeeping. `source` is an
-    optional iterable of XML strings (tests); otherwise the live log.
-    Raises on API errors (the caller catches)."""
+    private _ch / _rid keys for bookmark bookkeeping (_ch is the bookmark
+    key, normally the channel name). `source` is an optional iterable of
+    XML strings or (xml, message) pairs (tests); otherwise the live log.
+    The hardware key's first read keeps only the newest HW_FIRST_RUN_MAX
+    events. Raises on API errors (the caller catches)."""
     now = now or datetime.datetime.utcnow()
+    key = key or channel
+    hw = key == KEY_HARDWARE
     since = None
     bm = dict(bookmark) if bookmark else None
+    first_hw = hw and (bm is None or bm.get("rid") is None)
     if bm is None or bm.get("rid") is None:
         # First read (7-day lookback), or a channel that had nothing last
         # time and only remembers when it looked.
@@ -605,27 +910,39 @@ def read_channel(channel, body, bookmark, now=None, source=None,
         if newest is not None and newest < int(bm["rid"]):
             since = bm.get("at") or iso_utc(now - datetime.timedelta(days=FIRST_RUN_LOOKBACK_DAYS))
             bm = None
-    xml_iter = source if source is not None else _iter_channel(channel, _xpath(body, bm, since))
+    xml_iter = source if source is not None else _iter_channel(
+        channel, _xpath(body, bm, since), with_message=hw)
     events = []
     scanned_rid = bookmark.get("rid") if (bookmark and bm is not None) else None
     raw_count = 0
     exhausted = True
-    for xml_text in xml_iter:
-        raw = parse_event_xml(xml_text, channel)
+    for item in xml_iter:
+        message = None
+        if isinstance(item, tuple):
+            item, message = item[0], (item[1] if len(item) > 1 else None)
+        raw = parse_event_xml(item, channel)
         if raw is None:
             continue
         if not raw.get("channel"):
             raw["channel"] = channel
+        if message:
+            raw["message"] = message
         if bm is not None and raw["recordId"] <= int(bm["rid"]):
             continue  # test sources are not pre-filtered
+        if hw and not _is_hw_provider(raw.get("provider")):
+            continue  # test sources are not pre-filtered
+        if not hw and _is_hw_provider(raw.get("provider")):
+            continue  # the hardware key owns these
         raw_count += 1
         scanned_rid = raw["recordId"]
         ev = normalize(raw)
         if ev is not None:
-            ev["_ch"] = channel
+            ev["_ch"] = key
             ev["_rid"] = raw["recordId"]
             events.append(ev)
-        if len(events) >= max_events or raw_count >= max_raw:
+            if first_hw and len(events) > HW_FIRST_RUN_MAX:
+                events.pop(0)   # backfill: keep only the newest
+        if raw_count >= max_raw or (not first_hw and len(events) >= max_events):
             exhausted = False
             break
     return events, scanned_rid, exhausted
@@ -633,7 +950,9 @@ def read_channel(channel, body, bookmark, now=None, source=None,
 
 def read_new_events(bookmarks, now=None, sources=None, max_batch=MAX_BATCH):
     """Read every channel past its bookmark.
-    bookmarks: {channel: {"rid": int, "at": iso}} (may be empty).
+    bookmarks: {key: {"rid": int, "at": iso}} (may be empty); key is the
+    channel name, or KEY_HARDWARE for the Dell hardware read.
+    sources (tests): {key: iterable}; a key left out is not read.
     Returns (events, new_bookmarks, more) where events are de-duplicated,
     oldest first, at most max_batch, and more=True means a later call
     will find more. Never raises."""
@@ -643,21 +962,24 @@ def read_new_events(bookmarks, now=None, sources=None, max_batch=MAX_BATCH):
         _log_once("no-evtlog", "events: win32evtlog not available; event log reading is off")
         return [], bookmarks, False
     per_channel = {}
-    for channel, body in CHANNEL_FILTERS:
-        src = sources.get(channel) if sources is not None else None
+    for key, channel, body in CHANNEL_FILTERS:
+        src = sources.get(key) if sources is not None else None
         if sources is not None and src is None:
             continue
+        if key == KEY_HARDWARE and sources is None and not hardware_present():
+            continue   # no OMSA and no iDRAC Service Module: nothing to read
         try:
             evs, scanned, exhausted = read_channel(
-                channel, body, bookmarks.get(channel), now=now, source=src, max_events=max_batch)
+                channel, body, bookmarks.get(key), now=now, source=src,
+                max_events=max_batch, key=key)
         except Exception as e:
             code = getattr(e, "winerror", None)
             if code is None and getattr(e, "args", None):
                 code = e.args[0]
-            _log_once("chan-%s-%s" % (channel, code),
-                      "events: cannot read %s (%s); skipping it" % (channel, e))
+            _log_once("chan-%s-%s" % (key, code),
+                      "events: cannot read %s (%s); skipping it" % (key, e))
             continue
-        per_channel[channel] = (evs, scanned, exhausted)
+        per_channel[key] = (evs, scanned, exhausted)
 
     merged = []
     for evs, _s, _x in per_channel.values():

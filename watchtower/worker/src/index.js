@@ -1103,6 +1103,9 @@ const ENDPOINT_EVENT_KINDS = new Set([
   'sleep', 'wake', 'net_up', 'net_down',
   'lmi_up', 'lmi_down', 'lmi_start_type',
   'conn_lost', 'conn_back',
+  // Agent 0.14.59: Dell OMSA / iDRAC hardware log entries. Not mirrored
+  // through ENDPOINT_EVENT_ACTIVITY; processHardwareAlerts() owns them.
+  'hardware',
 ]);
 const ENDPOINT_EVENTS_MAX_PER_REQUEST = 200;
 const ENDPOINT_EVENT_FUTURE_SKEW_MS = 5 * 60 * 1000;
@@ -1171,6 +1174,17 @@ function sanitizeEndpointEvent(raw, nowMs) {
         if (s !== null) detail[k] = s;
       }
     }
+  }
+  if (kind === 'hardware') {
+    // Fixed vocabulary; the log message may run to 300 characters.
+    if (!HW_CATEGORIES.includes(detail.category)) detail.category = 'other';
+    if (!HW_EVENT_SEVERITIES.has(detail.severity)) detail.severity = 'warning';
+    if (detail.source !== 'omsa' && detail.source !== 'idrac') delete detail.source;
+    detail.cleared = detail.cleared === true;
+    if (detail.cleared) detail.severity = 'info';
+    const msg = _eventStr(raw.detail?.message, 300);
+    if (msg !== null) detail.message = msg;
+    if (typeof detail.eventId !== 'number' || !Number.isInteger(detail.eventId)) delete detail.eventId;
   }
   return {
     ok: true,
@@ -1443,6 +1457,11 @@ async function processEndpointEvents(env, accessToken, ctx, opts) {
     if (statuses[i] === 'created') { created.push(ev); result.accepted.push(ev.id); }
     else if (statuses[i] === 'exists') { result.duplicates++; result.duplicateIds.push(ev.id); }
   });
+  // Newly stored hardware events go back to the caller, which runs
+  // processHardwareAlerts() once per request (a resend is never news).
+  if (Array.isArray(opts.hardwareSink)) {
+    for (const ev of created) if (ev.kind === 'hardware') opts.hardwareSink.push(ev);
+  }
   if (!created.length) return result;
 
   // Fleet activity mirror: allow-listed kinds only, one batched write.
@@ -1573,20 +1592,35 @@ async function handleEvents(request, env, ctx) {
   // clientIdOverride from the last check-in.
   const client = existing.fields?.client?.stringValue || auth.client || 'unknown';
 
+  let ac = null;
+  const alertContext = async () => {
+    if (ac) return ac;
+    const configDoc = await firestoreGetDoc(env, accessToken, `agents/${pcId}/config/current`);
+    const config = readConfig(configDoc);
+    const notifPrefs = await readNotificationPrefs(env, accessToken);
+    const settingsDoc = await firestoreGetDoc(env, accessToken, 'settings/webhook');
+    const webhookUrl = config.webhookUrl || settingsDoc?.fields?.url?.stringValue || null;
+    ac = { config, notifPrefs, webhookUrl, retired: config.lifecycle === 'retired' };
+    return ac;
+  };
+  const hardwareSink = [];
   const result = await processEndpointEvents(env, accessToken, ctx, {
     pcId,
     hostname,
     client,
     rawEvents: payload.events,
-    alertContext: async () => {
-      const configDoc = await firestoreGetDoc(env, accessToken, `agents/${pcId}/config/current`);
-      const config = readConfig(configDoc);
-      const notifPrefs = await readNotificationPrefs(env, accessToken);
-      const settingsDoc = await firestoreGetDoc(env, accessToken, 'settings/webhook');
-      const webhookUrl = config.webhookUrl || settingsDoc?.fields?.url?.stringValue || null;
-      return { config, notifPrefs, webhookUrl, retired: config.lifecycle === 'retired' };
-    },
+    alertContext,
+    hardwareSink,
   });
+  if (hardwareSink.length) {
+    const c = await alertContext().catch(() => null);
+    if (c) {
+      await processHardwareAlerts(env, accessToken, ctx, {
+        pcId, hostname, client, existing, hardware: null, events: hardwareSink,
+        config: c.config, notifPrefs: c.notifPrefs, webhookUrl: c.webhookUrl,
+      });
+    }
+  }
   return jsonResponse(result, result.ok ? 200 : 503);
 }
 
@@ -3857,6 +3891,7 @@ async function handleCheckin(request, env, ctx) {
   // Same code path as POST /events. The agent drops acknowledged ids
   // from its queue using the `events` block of this response.
   let eventsAck = null;
+  const hardwareSink = [];
   if (Array.isArray(payload.events) && payload.events.length) {
     eventsAck = await processEndpointEvents(env, accessToken, ctx, {
       pcId,
@@ -3869,8 +3904,26 @@ async function handleCheckin(request, env, ctx) {
         webhookUrl: effectiveWebhookUrl,
         retired: isRetired,
       }),
+      hardwareSink,
     });
   }
+
+  // ----- 8d. Dell hardware health (worker 0.7.0, agent 0.14.59) -----
+  // Component state from report.omsa.hardware plus the hardware log
+  // events stored just above, in one pass so a log event and a state
+  // change for the same part make one activity entry.
+  await processHardwareAlerts(env, accessToken, ctx, {
+    pcId,
+    hostname,
+    client: resolvedClient,
+    existing,
+    hardware: report?.omsa?.installed === true ? report.omsa.hardware : null,
+    events: hardwareSink,
+    config,
+    notifPrefs,
+    webhookUrl: effectiveWebhookUrl,
+    nowMs,
+  });
 
   // ----- 9. Return config + uninstall flag to the agent -----
   // Resolve webhookEnabled tristate to the effective boolean the agent
@@ -4250,6 +4303,7 @@ const EVENT_KIND_LABEL = {
   disk:          'C: drive low',
   backupDiskAge: 'WSB backup disk age',
   hyperv:        'Hyper-V checkpoint files',
+  hardware:      'Dell hardware',
 };
 
 // Wrap an email's body content with the standard branded chrome.
@@ -4613,6 +4667,10 @@ function capReportForStorage(report) {
     if (Array.isArray(h.scannedDirs)) h.scannedDirs = h.scannedDirs.slice(0, 50);
     out = { ...out, hyperv: h };
   }
+  const om = report.omsa;
+  if (om && typeof om === 'object' && om.hardware && typeof om.hardware === 'object') {
+    out = { ...out, omsa: { ...om, hardware: capHardwareForStorage(om.hardware) } };
+  }
   const w = report.wsb;
   if (w && typeof w === 'object' && Array.isArray(w.lastJobIssues)) {
     out = {
@@ -4924,6 +4982,459 @@ async function sendWsbWarningsEmail(env, p) {
     eventKind: 'wsb',
   });
   await postResendEmail(env, { subject, html });
+}
+
+// ═════════════════════════════════════════════════════════════════════
+// Dell hardware health (worker 0.7.0, agent 0.14.59)
+// ═════════════════════════════════════════════════════════════════════
+//
+// Two inputs:
+//   report.omsa.hardware   current component states from omreport chassis
+//   events of kind "hardware" (agents/{pcId}/events) from the OMSA /
+//                          iDRAC Service Module entries in the System log
+// One output path: fleet activity entries `hw_<category>` and optional
+// chat / email messages, switched per category and channel in
+// settings/notifications.hardwareAlerts (all OFF unless set to true).
+//
+// State lives on the agent doc as hwAlertState = { baselineAt, items[] },
+// one item per category + component:
+//   { key, category, component, status, since, entryAt, entryStatus,
+//     notifiedAt, notifiedStatus, fromState }
+// status is the last state from the report (null for parts known only
+// from log events); entry* is the last activity entry written (used to
+// write one entry when a log event and a state change describe the same
+// part); notified* drives "once per status, then weekly while non-ok".
+//
+// Storage: state changes stay solely with the older OMSA storage alert
+// (omsa_warning). Storage log events get hw_storage activity entries
+// only, never a message, so a failing disk is never announced twice.
+//
+// Read-only: Watchtower reports hardware problems; it never changes
+// anything on the server.
+
+const HW_CATEGORIES = ['memory', 'power', 'fan', 'temperature', 'voltage', 'processor', 'battery', 'intrusion', 'storage', 'other'];
+const HW_COMPONENT_STATUSES = new Set(['ok', 'warning', 'critical', 'unknown']);
+const HW_EVENT_SEVERITIES = new Set(['info', 'warning', 'critical']);
+const HW_STORED_COMPONENTS_CAP = 300;
+const HW_STORED_PER_CATEGORY = 64;
+const HW_EVENT_ACTIVITY_MAX_AGE_MS = 24 * 60 * 60 * 1000;   // older log events: endpoint list only
+const HW_DEDUPE_WINDOW_MS = 26 * 60 * 60 * 1000;            // one daily check-in plus slack
+const HW_EVENT_ONLY_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+const HW_STATE_ITEMS_CAP = 300;
+const HW_ENTRIES_PER_REQUEST = 50;
+const HW_MESSAGE_LINES = 20;
+const HW_CATEGORY_LABEL = {
+  memory: 'Memory', power: 'Power supply', fan: 'Fan', temperature: 'Temperature',
+  voltage: 'Voltage', processor: 'Processor', battery: 'Battery',
+  intrusion: 'Chassis intrusion', storage: 'Storage', other: 'Hardware',
+};
+
+function _hwRank(s) {
+  return s === 'critical' ? 3 : s === 'warning' ? 2 : 0;
+}
+
+function hwNormComponent(s) {
+  return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '')
+    .replace(/^systemboard/, '').replace(/^dimm/, '').slice(0, 80);
+}
+
+function hwKey(category, component) {
+  return `${category}|${hwNormComponent(component)}`;
+}
+
+// Copy of report.omsa.hardware fit for Firestore: known categories and
+// statuses only, strings capped, every non-ok component kept first, at
+// most 64 per category and 300 in all (the agent caps the same way).
+function capHardwareForStorage(hw) {
+  if (!hw || typeof hw !== 'object' || Array.isArray(hw)) return hw;
+  const out = { ...hw };
+  const cats = {};
+  if (hw.categories && typeof hw.categories === 'object') {
+    for (const [k, v] of Object.entries(hw.categories)) {
+      if (HW_CATEGORIES.includes(k) && HW_COMPONENT_STATUSES.has(v)) cats[k] = v;
+    }
+  }
+  out.categories = cats;
+  if (!HW_COMPONENT_STATUSES.has(out.overall)) out.overall = 'unknown';
+  const comps = (Array.isArray(hw.components) ? hw.components : [])
+    .filter((c) => c && typeof c === 'object' && HW_CATEGORIES.includes(c.category))
+    .map((c, i) => ({
+      i,
+      c: {
+        category: c.category,
+        name: _capStr(c.name, 120) || c.category,
+        status: HW_COMPONENT_STATUSES.has(c.status) ? c.status : 'unknown',
+        state: _capStr(c.state, 200),
+        detail: _capStr(c.detail, 200),
+      },
+    }));
+  const ordered = comps.slice().sort((a, b) => (_hwRank(b.c.status) - _hwRank(a.c.status)) || (a.i - b.i));
+  const per = {};
+  const kept = [];
+  for (const x of ordered) {
+    if (kept.length >= HW_STORED_COMPONENTS_CAP) break;
+    if ((per[x.c.category] || 0) >= HW_STORED_PER_CATEGORY) continue;
+    per[x.c.category] = (per[x.c.category] || 0) + 1;
+    kept.push(x);
+  }
+  kept.sort((a, b) => a.i - b.i);
+  out.components = kept.map((x) => x.c);
+  if (kept.length < comps.length || hw.truncated === true) out.truncated = true;
+  if (out._error !== undefined) out._error = _capStr(out._error, 300);
+  return out;
+}
+
+function hardwareUsable(hw) {
+  if (!hw || typeof hw !== 'object' || !Array.isArray(hw.components)) return false;
+  if (hw._error && hw.components.length === 0) return false;
+  return true;
+}
+
+// agents/{pcId}.hwAlertState (Firestore REST field) -> plain state.
+// Times go through fsTimeString and come back as toISOString() so a
+// re-read compares equal to what was written.
+function hwStateFromDoc(field) {
+  const m = field?.mapValue?.fields;
+  if (!m) return null;
+  const t = (f) => {
+    const ms = Date.parse(fsTimeString(f) || '');
+    return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+  };
+  const s = (f) => (f && typeof f.stringValue === 'string' ? f.stringValue : null);
+  const items = (m.items?.arrayValue?.values || []).map((v) => {
+    const f = v?.mapValue?.fields || {};
+    return {
+      key: s(f.key), category: s(f.category), component: s(f.component), status: s(f.status),
+      since: t(f.since), entryAt: t(f.entryAt), entryStatus: s(f.entryStatus),
+      notifiedAt: t(f.notifiedAt), notifiedStatus: s(f.notifiedStatus),
+      fromState: f.fromState?.booleanValue === true,
+    };
+  }).filter((i) => i.key && HW_CATEGORIES.includes(i.category));
+  return { baselineAt: t(m.baselineAt), items };
+}
+
+// settings/notifications.hardwareAlerts -> { cat: { webhook, email } },
+// every category present, only an explicit true turns a channel on.
+function hardwareAlertPrefsFromDoc(doc) {
+  const m = doc?.fields?.hardwareAlerts?.mapValue?.fields || {};
+  const out = {};
+  for (const cat of HW_CATEGORIES) {
+    const f = m[cat]?.mapValue?.fields || {};
+    out[cat] = { webhook: f.webhook?.booleanValue === true, email: f.email?.booleanValue === true };
+  }
+  return out;
+}
+
+// Pure decision for one request.
+//   input: { prevState, hardware (report.omsa.hardware or null),
+//            events: sanitized hardware events created by this request,
+//            prefs: { hardwareAlerts }, channels: { webhook, email }
+//            (can this endpoint post chat / send email at all), nowMs }
+//   out:   { usable, baseline, entries, notify, nextState, changed }
+// entries: activity details + { key, category } (<= 50)
+// notify:  [{ category, component, status, state, message, cleared,
+//             reminder, webhook, email }]
+function decideHardwareAlerts(input) {
+  const i = input || {};
+  const nowMs = Number.isFinite(i.nowMs) ? i.nowMs : Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const prev = i.prevState && Array.isArray(i.prevState.items) ? i.prevState : { baselineAt: null, items: [] };
+  const items = new Map();
+  for (const it of prev.items) items.set(it.key, { ...it });
+  const usable = hardwareUsable(i.hardware);
+  const baseline = usable && !prev.baselineAt;
+  const baselineAt = prev.baselineAt || (usable ? nowIso : null);
+  const ha = (i.prefs && i.prefs.hardwareAlerts) || {};
+  const ch = i.channels || {};
+  const route = (cat) => {
+    if (cat === 'storage') return { webhook: false, email: false };
+    const s = ha[cat] || {};
+    return { webhook: s.webhook === true && ch.webhook === true, email: s.email === true && ch.email === true };
+  };
+  const recent = (iso) => Boolean(iso) && nowMs - Date.parse(iso) <= HW_DEDUPE_WINDOW_MS;
+  const entries = [];
+  const notify = [];
+  const source = (i.hardware && i.hardware.source) || 'omsa';
+
+  const pushNotify = (it, n) => {
+    const r = route(it.category);
+    if (!r.webhook && !r.email) return false;
+    notify.push({ category: it.category, component: it.component, ...n, webhook: r.webhook, email: r.email });
+    return true;
+  };
+
+  // ----- 1. State changes from report.omsa.hardware -----
+  if (usable) {
+    const seen = new Set();
+    const reportedCats = new Set();
+    for (const c of i.hardware.components) {
+      if (!c || typeof c !== 'object' || c.category === 'storage' || !HW_CATEGORIES.includes(c.category)) continue;
+      reportedCats.add(c.category);
+      const key = hwKey(c.category, c.name);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const cur = HW_COMPONENT_STATUSES.has(c.status) ? c.status : 'unknown';
+      const old = items.get(key);
+      const it = old ? { ...old } : {
+        key, category: c.category, component: null, status: null, since: nowIso,
+        entryAt: null, entryStatus: null, notifiedAt: null, notifiedStatus: null, fromState: true,
+      };
+      it.component = _capStr(c.name, 120) || it.component;
+      it.fromState = true;
+      if (cur === 'unknown') { items.set(key, it); continue; }   // a probe blip changes nothing
+      const prevStatus = old && old.status ? old.status : 'ok';
+      if (cur !== it.status) { it.status = cur; it.since = nowIso; }
+      if (_hwRank(cur) > _hwRank(prevStatus)) {
+        if (!(recent(it.entryAt) && _hwRank(it.entryStatus) >= _hwRank(cur))) {
+          entries.push({
+            key, category: c.category, severity: cur, source, component: it.component,
+            state: _capStr(c.state, 200), message: _capStr(c.detail, 300), eventId: null, cleared: false, at: null,
+          });
+          it.entryAt = nowIso;
+          it.entryStatus = cur;
+        }
+      } else if (cur === 'ok' && _hwRank(prevStatus) > 0) {
+        if (!(recent(it.entryAt) && it.entryStatus === 'ok')) {
+          entries.push({
+            key, category: c.category, severity: 'info', source, component: it.component,
+            state: _capStr(c.state, 200), message: null, eventId: null, cleared: true, at: null,
+          });
+          it.entryAt = nowIso;
+          it.entryStatus = 'ok';
+        }
+      }
+      if (cur === 'warning' || cur === 'critical') {
+        const fresh = _hwRank(cur) > _hwRank(it.notifiedStatus);
+        const reminder = !fresh && shouldSendRecurringAlert(it.notifiedAt, nowMs);
+        if ((fresh || reminder) && pushNotify(it, {
+          status: cur, state: _capStr(c.state, 200), message: _capStr(c.detail, 300), cleared: false, reminder,
+        })) {
+          it.notifiedAt = nowIso;
+          if (fresh) it.notifiedStatus = cur;
+        }
+      } else if (cur === 'ok' && _hwRank(it.notifiedStatus) > 0) {
+        pushNotify(it, { status: 'ok', state: _capStr(c.state, 200), message: null, cleared: true, reminder: false });
+        it.notifiedAt = null;
+        it.notifiedStatus = null;
+      }
+      items.set(key, it);
+    }
+    // A part no longer listed in a category the report did cover is gone
+    // (pulled DIMM, removed PSU): forget it without an entry.
+    for (const [key, it] of items) {
+      if (it.fromState && reportedCats.has(it.category) && !seen.has(key)) items.delete(key);
+    }
+  }
+
+  // ----- 2. Hardware log events -----
+  const evs = (Array.isArray(i.events) ? i.events : [])
+    .filter((e) => e && e.kind === 'hardware')
+    .slice().sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  for (const ev of evs) {
+    const d = ev.detail || {};
+    const t = Date.parse(ev.at);
+    if (!Number.isFinite(t) || nowMs - t > HW_EVENT_ACTIVITY_MAX_AGE_MS) continue;   // backfill: stored only
+    const cat = HW_CATEGORIES.includes(d.category) ? d.category : 'other';
+    const cleared = d.cleared === true;
+    const sev = cleared ? 'ok' : d.severity;
+    if (!cleared && sev !== 'warning' && sev !== 'critical') continue;
+    const comp = _capStr(d.component, 120);
+    const compKey = comp ? hwKey(cat, comp) : null;
+    const covers = (status, isCleared) => (cleared ? isCleared : !isCleared && _hwRank(status) >= _hwRank(sev));
+    // Same part, same request: one entry, enriched with the log text.
+    const same = entries.find((e) => e.category === cat && (!compKey || e.key === compKey)
+      && e.eventId === null && covers(e.severity, e.cleared));
+    if (same) {
+      same.message = _capStr(d.message, 300) || same.message;
+      same.eventId = d.eventId ?? null;
+      same.at = ev.at;
+      if (d.source) same.source = d.source;
+      continue;
+    }
+    // Same part, earlier request within the window: already reported.
+    const candidates = compKey ? [items.get(compKey)].filter(Boolean)
+      : Array.from(items.values()).filter((x) => x.category === cat);
+    if (candidates.some((x) => recent(x.entryAt) && covers(x.entryStatus, x.entryStatus === 'ok'))) continue;
+    const key = compKey || `${cat}|`;
+    const it = items.get(key) ? { ...items.get(key) } : {
+      key, category: cat, component: comp, status: null, since: nowIso,
+      entryAt: null, entryStatus: null, notifiedAt: null, notifiedStatus: null, fromState: false,
+    };
+    entries.push({
+      key, category: cat, severity: cleared ? 'info' : sev, source: d.source || null, component: comp,
+      state: null, message: _capStr(d.message, 300), eventId: d.eventId ?? null, cleared, at: ev.at,
+    });
+    it.entryAt = nowIso;
+    it.entryStatus = sev;
+    if (!cleared) {
+      // Once per part per status; a repeat a week later is news again.
+      if ((_hwRank(sev) > _hwRank(it.notifiedStatus) || shouldSendRecurringAlert(it.notifiedAt, nowMs))
+        && pushNotify(it, { component: comp || it.component, status: sev, state: null, message: _capStr(d.message, 300), cleared: false, reminder: false })) {
+        it.notifiedAt = nowIso;
+        it.notifiedStatus = _hwRank(sev) > _hwRank(it.notifiedStatus) ? sev : it.notifiedStatus;
+      }
+    } else if (_hwRank(it.notifiedStatus) > 0) {
+      pushNotify(it, { component: comp || it.component, status: 'ok', state: null, message: _capStr(d.message, 300), cleared: true, reminder: false });
+      it.notifiedAt = null;
+      it.notifiedStatus = null;
+    }
+    items.set(key, it);
+  }
+
+  // ----- 3. Next state -----
+  let list = Array.from(items.values()).filter((it) => {
+    if (it.fromState) return true;
+    const last = Math.max(Date.parse(it.entryAt || '') || 0, Date.parse(it.notifiedAt || '') || 0);
+    return nowMs - last <= HW_EVENT_ONLY_KEEP_MS;
+  });
+  if (list.length > HW_STATE_ITEMS_CAP) {
+    list = list.sort((a, b) => (_hwRank(b.status) - _hwRank(a.status))
+      || String(b.entryAt || '').localeCompare(String(a.entryAt || ''))).slice(0, HW_STATE_ITEMS_CAP);
+  }
+  list.sort((a, b) => a.key.localeCompare(b.key));
+  const nextState = {
+    baselineAt,
+    items: list.map((it) => ({
+      key: it.key, category: it.category, component: it.component ?? null, status: it.status ?? null,
+      since: it.since ?? null, entryAt: it.entryAt ?? null, entryStatus: it.entryStatus ?? null,
+      notifiedAt: it.notifiedAt ?? null, notifiedStatus: it.notifiedStatus ?? null,
+      fromState: it.fromState === true,
+    })),
+  };
+  const prevNorm = JSON.stringify({ baselineAt: prev.baselineAt || null, items: (prev.items || []).slice().sort((a, b) => a.key.localeCompare(b.key)) });
+  return {
+    usable,
+    baseline,
+    entries: entries.slice(0, HW_ENTRIES_PER_REQUEST),
+    notify,
+    nextState,
+    changed: JSON.stringify(nextState) !== prevNorm,
+  };
+}
+
+// One line per part, e.g. "DIMM B3: pre-failure (Memory)".
+function hardwareAlertLine(n) {
+  const label = HW_CATEGORY_LABEL[n.category] || 'Hardware';
+  const part = n.component || label;
+  let what;
+  if (n.cleared) what = 'back to normal';
+  else if (n.state && !/^ok$/i.test(n.state)) what = String(n.state).toLowerCase();
+  else what = n.status;
+  let line = `${part}: ${what} (${label}${n.reminder ? ', weekly reminder' : ''})`;
+  if (n.message) line += `. Log: ${String(n.message).slice(0, 200)}`;
+  return line;
+}
+
+function hardwareAlertPayload({ pcId, hostname, client, list, nowIso }) {
+  const shown = list.slice(0, HW_MESSAGE_LINES);
+  const sev = list.reduce((w, n) => (n.cleared ? w : Math.max(w, _hwRank(n.status))), 0);
+  return {
+    event: 'hardware_alert',
+    pcId,
+    hostname,
+    client,
+    severity: sev === 3 ? 'critical' : sev === 2 ? 'warning' : 'ok',
+    allCleared: list.every((n) => n.cleared),
+    reminder: list.every((n) => n.reminder),
+    lines: shown.map(hardwareAlertLine),
+    moreCount: list.length - shown.length,
+    items: shown.map((n) => ({
+      category: n.category, component: n.component || null, status: n.status,
+      state: n.state || null, message: n.message || null, cleared: n.cleared === true, reminder: n.reminder === true,
+    })),
+    when: nowIso,
+  };
+}
+
+function hardwareAlertFacts(p) {
+  const facts = [];
+  if (p.lines && p.lines.length) {
+    facts.push({ label: 'Parts', value: p.lines.join('\n') + (p.moreCount > 0 ? `\nand ${p.moreCount} more` : ''), icon: 'DESCRIPTION' });
+  }
+  return facts;
+}
+
+async function sendHardwareAlertEmail(env, p) {
+  const head = p.allCleared ? 'Dell hardware back to normal' : 'Dell hardware alert';
+  const subject = `[Watchtower] ${p.hostname} · ${head}${p.lines[0] ? ` · ${p.lines[0].split('. Log:')[0]}` : ''}`;
+  const rows = p.lines.map((l) => `<div style="font-size:13px;color:#1a1f2b;background:#fafbfc;border:1px solid #e3e6ec;border-radius:8px;padding:8px 12px;margin-bottom:8px;line-height:1.5;word-break:break-word;">${escapeHtml(l)}</div>`).join('');
+  const bodyHtml = `
+    <p style="font-size:15px;color:#1a1f2b;line-height:1.55;margin:0 0 16px;">
+      ${p.allCleared ? 'These parts reported back to normal.' : 'Dell OpenManage or the iDRAC reported a hardware problem on this server. Watchtower only reports this; it has not changed anything.'}
+    </p>
+    ${rows}
+    ${p.moreCount > 0 ? `<p style="font-size:13px;color:#475063;margin:0;">and ${p.moreCount} more</p>` : ''}
+  `;
+  const html = renderEmailShell({
+    client: p.client, hostname: p.hostname, pcId: p.pcId,
+    headline: head,
+    severity: p.allCleared ? 'info' : p.severity === 'critical' ? 'critical' : 'warn',
+    bandText: `Dell hardware${p.reminder ? ' · weekly reminder' : ''}`,
+    bodyHtml,
+    eventKind: 'hardware',
+  });
+  await postResendEmail(env, { subject, html });
+}
+
+// Store state, write activity, send messages. Never throws.
+//   opts: { pcId, hostname, client, existing (agent doc), hardware,
+//           events (created this request), config, notifPrefs,
+//           webhookUrl, nowMs }
+async function processHardwareAlerts(env, accessToken, ctx, opts) {
+  try {
+    const { pcId, hostname, client, config } = opts;
+    const evs = (opts.events || []).filter((e) => e && e.kind === 'hardware');
+    if (!hardwareUsable(opts.hardware) && !evs.length) return null;
+    const nowMs = Number.isFinite(opts.nowMs) ? opts.nowMs : Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const cfg = config || {};
+    const d = decideHardwareAlerts({
+      prevState: hwStateFromDoc(opts.existing?.fields?.hwAlertState),
+      hardware: opts.hardware,
+      events: evs,
+      prefs: opts.notifPrefs || {},
+      channels: {
+        webhook: cfg.webhookEnabled !== false && Boolean(opts.webhookUrl),
+        email: cfg.emailEnabled !== false && Boolean(env.RESEND_API_KEY),
+      },
+      nowMs,
+    });
+    if (d.changed) {
+      await firestoreSetDoc(env, accessToken, `agents/${pcId}`, { hwAlertState: d.nextState }, /* partial */ true);
+    }
+    // Same gates as the OMSA storage alert: enabled, monitorOmsa, host
+    // snooze, per-event snooze 'hardware'. Like it, a retired host still
+    // reports hardware. The state above advances either way.
+    const gatesOpen = cfg.enabled !== false && cfg.monitorOmsa !== false
+      && !isAlertsSnoozed(cfg) && !isEventSnoozed(cfg, 'hardware');
+    if (!gatesOpen) return d;
+    for (const e of d.entries) {
+      ctx.waitUntil(logActivity(env, accessToken, {
+        type: `hw_${e.category}`,
+        actor: { type: 'agent', id: pcId },
+        target: { type: 'host', id: pcId, label: hostname },
+        client,
+        details: {
+          severity: e.severity, source: e.source, component: e.component, state: e.state,
+          message: e.message, eventId: e.eventId, cleared: e.cleared, at: e.at,
+        },
+      }));
+    }
+    const chat = d.notify.filter((n) => n.webhook);
+    const mail = d.notify.filter((n) => n.email);
+    if (chat.length) {
+      ctx.waitUntil(postWebhook(opts.webhookUrl, hardwareAlertPayload({ pcId, hostname, client, list: chat, nowIso }))
+        .catch((e) => console.error('Hardware webhook failed:', e)));
+    }
+    if (mail.length) {
+      ctx.waitUntil(sendHardwareAlertEmail(env, hardwareAlertPayload({ pcId, hostname, client, list: mail, nowIso }))
+        .catch((e) => console.error('Hardware email failed:', e)));
+    }
+    return d;
+  } catch (e) {
+    console.error('Hardware alerts failed (non-fatal):', e);
+    return null;
+  }
 }
 
 async function logActivity(env, accessToken, event) {
@@ -5493,6 +6004,12 @@ function eventMeta(p) {
         context: `${running ? `${p.running.length} VM${p.running.length === 1 ? '' : 's'} running from a checkpoint, ` : ''}${n} file${n === 1 ? '' : 's'}, ${fmtBytes(p.totalBytes)}${p.reminder ? ' (reminder)' : ''}`,
       };
     }
+    case 'hardware_alert':
+      return {
+        headline: p.allCleared ? 'Dell hardware back to normal' : 'Dell hardware alert',
+        severity: p.allCleared ? 'info' : p.severity === 'critical' ? 'critical' : 'warn',
+        context: p.lines && p.lines.length ? `${String(p.lines[0]).split('. Log:')[0]}${p.lines.length + (p.moreCount || 0) > 1 ? ` and ${p.lines.length - 1 + (p.moreCount || 0)} more` : ''}` : null,
+      };
     case 'wsb_backup_warnings':
       return { headline: 'Windows Server Backup completed with warnings', severity: 'warn', context: p.components && p.components.length ? `${p.components.length} component${p.components.length === 1 ? '' : 's'} affected` : null };
     case 'logmein_down':
@@ -5651,6 +6168,9 @@ function _slackFacts(p) {
     case 'wsb_backup_warnings':
       for (const f of wsbWarningsFacts(p)) add(f.label, String(f.value).slice(0, 1900));
       break;
+    case 'hardware_alert':
+      for (const f of hardwareAlertFacts(p)) add(f.label, String(f.value).slice(0, 1900));
+      break;
   }
   if (p.when) add('When', fmtWhen(p.when));
   // Slack caps `fields` at 10; truncate if we got carried away.
@@ -5726,6 +6246,9 @@ function buildTeamsMessageCard(p, summary, meta) {
       break;
     case 'wsb_backup_warnings':
       for (const f of wsbWarningsFacts(p)) facts.push({ name: f.label, value: escapeHtml(f.value).replace(/\n/g, '<br>') });
+      break;
+    case 'hardware_alert':
+      for (const f of hardwareAlertFacts(p)) facts.push({ name: f.label, value: escapeHtml(f.value).replace(/\n/g, '<br>') });
       break;
   }
 
@@ -5817,6 +6340,9 @@ function buildDiscordEmbed(p, summary, meta) {
       break;
     case 'wsb_backup_warnings':
       for (const f of wsbWarningsFacts(p)) fields.push({ name: f.label, value: String(f.value).slice(0, 1024), inline: false });
+      break;
+    case 'hardware_alert':
+      for (const f of hardwareAlertFacts(p)) fields.push({ name: f.label, value: String(f.value).slice(0, 1024), inline: false });
       break;
   }
   if (p.when) fields.push({ name: 'When', value: fmtWhen(p.when), inline: true });
@@ -5968,6 +6494,9 @@ function buildGoogleChatCard(p, summary, meta) {
     case 'wsb_backup_warnings':
       for (const f of wsbWarningsFacts(p)) widgets.push(_gchatFact(f.label, escapeHtml(f.value), f.icon));
       break;
+    case 'hardware_alert':
+      for (const f of hardwareAlertFacts(p)) widgets.push(_gchatFact(f.label, escapeHtml(f.value), f.icon));
+      break;
   }
 
   if (p.when) widgets.push(_gchatFact('When', fmtWhen(p.when), 'CLOCK'));
@@ -6062,6 +6591,8 @@ function humanSummary(p) {
       return `${prefix} · ${p.running && p.running.length ? `VM running from a checkpoint file on ${host}` : `Hyper-V checkpoint files found on ${host}`} (${p.fileCount || 0} file${p.fileCount === 1 ? '' : 's'})`;
     case 'wsb_backup_warnings':
       return `${prefix} · Windows Server Backup completed with warnings on ${host}`;
+    case 'hardware_alert':
+      return `${prefix} · ${p.allCleared ? 'Dell hardware back to normal' : 'Dell hardware alert'} on ${host}: ${p.lines && p.lines[0] ? String(p.lines[0]).split('. Log:')[0] : 'see dashboard'}${(p.lines ? p.lines.length - 1 : 0) + (p.moreCount || 0) > 0 ? ` (+${(p.lines.length - 1) + (p.moreCount || 0)} more)` : ''}`;
     case 'logmein_down':
       return `${prefix} · LogMeIn went offline on endpoint ${host}`;
     case 'endpoint_unexpected_shutdown':
@@ -6175,6 +6706,9 @@ function notificationPrefsFromDoc(doc) {
   // Endpoint event email (worker 0.4.0) and the 0.6.0 WSB-warnings and
   // Hyper-V checkpoint emails: default OFF, only an explicit true.
   for (const k of EMAIL_OPT_IN_KEYS) out[k] = false;
+  // Worker 0.7.0: Dell hardware alerts, a map per category and channel,
+  // { memory: { webhook, email }, power: {...}, ... }. All OFF by default.
+  out.hardwareAlerts = hardwareAlertPrefsFromDoc(doc);
   const f = doc && doc.fields;
   if (!f) return out;
   for (const k of NOTIF_KEYS) {
