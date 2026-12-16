@@ -940,7 +940,9 @@ function buildFixtures(now) {
     wu: wuPending({ Important: 2, Moderate: 1 }),
   });
   endpoint({
-    host: "NWD-XRAY-01", client: "nwd", tag: "SAMPLE3", int: "10.20.0.30", ext: "203.0.113.10", isp: 0,
+    // Not a Dell: the imaging vendor's own PC, so the Dental software report
+    // shows its serial number with "Not a Dell" for warranty.
+    host: "NWD-XRAY-01", client: "nwd", hw: "generic", tag: "SAMPLE3", int: "10.20.0.30", ext: "203.0.113.10", isp: 0,
     checkinAgo: 41 * H, defender: "realtime-off", os: "w10",
     outages: [outage(2 * D, 3 * H, "internet_down")],
     // The imaging workstation: DEXIS and DTX Studio next to Dentrix.
@@ -1743,7 +1745,11 @@ function createFetch({ store, fs, workerUrl, user }) {
         if (tag === "SAMPLE1" || tag === "SAMPLE4") return json({ status: "active", daysRemaining: 412, endDate: day(412), level: "Sample ProSupport, next business day", productLine: "Sample product line", machineDescription: "Sample Dell machine", shipDate: day(-683), entitlementCount: 2 });
         if (tag === "SAMPLE6") return json({ status: "active", daysRemaining: 21, endDate: day(21), level: "Sample Basic hardware", shipDate: day(-1074), entitlementCount: 1 });
         if (tag === "SAMPLE7" || tag === "SAMPLE9") return json({ status: "expired", daysRemaining: -230, endDate: day(-230), level: "Sample Basic hardware", shipDate: day(-1325), entitlementCount: 1 });
-        if (tag === "SAMPLE12") return json({ error: "Dell API unavailable" }, 503);
+        // Dental software report: SAMPLE4 healthy, SAMPLE6 ending within 90
+        // days, SAMPLE7 and SAMPLE9 expired, SAMPLE10 not found, SAMPLE12 a
+        // failed lookup. A 503 here would read as "lookup not set up" for
+        // the whole fleet, so the failure is a plain 502.
+        if (tag === "SAMPLE12") return json({ error: "Dell did not answer" }, 502);
         return json({ error: "not found" }, 404);
       }
       case "/test-webhook":

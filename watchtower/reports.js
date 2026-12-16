@@ -37,13 +37,16 @@
 
 let A = null;
 // dsrv / dprod / dcat / dq: the Dental software report's servers only
-// switch (on by default), product id, category and search text.
-const S = { id: "", client: "", retired: false, range: "7d", type: "", from: "", to: "", dsrv: true, dprod: "", dcat: "", dq: "" };
+// switch (on by default), product id, category and search text; dwarr
+// its warranty filter ("" any, "exp" expired, "soon" ends within 90 days).
+const S = { id: "", client: "", retired: false, range: "7d", type: "", from: "", to: "", dsrv: true, dprod: "", dcat: "", dq: "", dwarr: "" };
 let _dqTimer = null;
 let _out = null;            // the report on screen (exports read it)
 let _observed = [];
 const _cfg = new Map();     // endpoint id -> { autoUpdate, forceUpdate } | { error: true }
 const _warr = new Map();    // service tag -> warranty answer from the worker
+let _warrOff = false;       // the worker said the Dell lookup is not set up
+const _warrAuto = new Set(); // tags the dental report already asked for on its own
 let _job = null;            // { kind, done, total, cancelled }
 let _announce = "";
 const DAY = 86400000;
@@ -289,6 +292,70 @@ function readWarrantyCache(tag) {
   try { const v = sessionStorage.getItem(warrantyKey(tag)); if (v) _warr.set(tag, JSON.parse(v)); } catch {}
 }
 
+// Warranty columns of the Dental software report. The answers come from
+// the same _warr map, session cache and loadWarranty() pool as the
+// Hardware inventory report; the dental report starts the pool on its
+// own for the service tags in view (see autoWarranty), once per tag.
+const WARR_SOON = 90;
+function hwOf(a) {
+  const s = (a.report && a.report.system) || {};
+  const vm = !!s.isVirtual;
+  const dell = !vm && A.isDellHost(s.manufacturer);
+  const tag = vm ? "" : String(s.serviceTag || "").trim();
+  if (tag && dell) readWarrantyCache(tag);
+  return { tag, vm, dell };
+}
+// kind: expired | soon | ok (a date), wait | error | off | notfound |
+// nodate (a Dell answer without a date), vm | other | notag.
+function warrState(hw, now) {
+  if (hw.vm) return { kind: "vm", text: "Virtual machine" };
+  if (!hw.dell) return { kind: "other", text: "Not a Dell" };
+  if (!hw.tag) return { kind: "notag", text: "No service tag reported" };
+  const w = _warr.get(hw.tag);
+  if (!w) {
+    if (_warrOff) return { kind: "off", text: "Lookup not set up" };
+    return { kind: "wait", text: _job && _job.kind === "warranty" ? "Loading" : "Not loaded" };
+  }
+  if (w.unavailable) return { kind: "off", text: "Lookup not set up" };
+  if (w.error) return { kind: "error", text: "Could not load" };
+  if (w.notFound) return { kind: "notfound", text: "Not found at Dell" };
+  const end = w.endDate ? String(w.endDate).slice(0, 10) : "";
+  const endMs = end ? Date.parse(`${end}T00:00:00`) : NaN;
+  if (!Number.isFinite(endMs)) return { kind: "nodate", text: "End date not reported" };
+  const today = new Date(now); today.setHours(0, 0, 0, 0);
+  const days = Math.round((endMs - today.getTime()) / DAY);
+  if (days < 0) return { kind: "expired", text: `Expired ${end}`, days };
+  const left = days === 0 ? "ends today" : `${plural(days, "day")} left`;
+  return { kind: days <= WARR_SOON ? "soon" : "ok", text: `${end}, ${left}`, days };
+}
+const WARR_RANK = { expired: 0, soon: 1, ok: 2, error: 3, wait: 4, off: 5, notfound: 6, nodate: 7, notag: 8, other: 9, vm: 10 };
+function warrFields(a, now) {
+  const hw = hwOf(a);
+  const w = warrState(hw, now);
+  const dated = w.kind === "expired" || w.kind === "soon" || w.kind === "ok";
+  return { tag: hw.tag, vm: hw.vm, dell: hw.dell, wKind: w.kind, wText: w.text,
+    // Dated rows sort by days left (expired first); the rest after them.
+    wSort: dated ? w.days : 100000 + WARR_RANK[w.kind],
+    // Exports: the date line, or the plain reason when there can be no
+    // date; blank while unknown or still loading.
+    wExport: dated || w.kind === "vm" || w.kind === "other" ? w.text : "" };
+}
+const C_TAG = { key: "tag", label: "Service tag",
+  tip: "The Dell service tag. Other makes show the serial number the BIOS reports. Virtual machines have none.",
+  html: r => r.tag ? esc(r.tag) : A.NO_VALUE, text: r => r.tag || "" };
+const C_WARR = { key: "warr", label: "Warranty ends", sortKey: "wSort",
+  tip: "From Dell's own warranty lookup by service tag, for Dell hardware only. Expired and ending within 90 days are flagged.",
+  html: r => r.wKind === "expired" ? pill("bad", r.wText)
+    : r.wKind === "soon" ? pill("warn", r.wText)
+    : r.wKind === "ok" ? `<span class="rp-date">${esc(r.wText)}</span>`
+    : r.wKind === "error" || r.wKind === "notfound" || r.wKind === "nodate" ? esc(r.wText)
+    : `<span class="rp-dim">${esc(r.wText)}</span>`,
+  text: r => r.wExport };
+function warrMatch(r, f) {
+  return !f || (f === "exp" ? r.wKind === "expired" : f === "soon" ? r.wKind === "soon" : true);
+}
+const WARR_FILTERS = [["", "Any"], ["exp", "Expired"], ["soon", "Ends within 90 days"]];
+
 const CLIENT_SECTIONS = [
   // A client's one-page overview is built from these, in order. Each
   // takes the built client context and returns a section (or null).
@@ -359,12 +426,15 @@ function dentalRole(a) {
   const k = of("rl", a)[0];
   return k === "srv" ? "Server" : k === "ws" ? "Workstation" : "Not reported";
 }
-function dentalRowsFor(agents) {
+function dentalRowsFor(agents, now = Date.now()) {
   const rows = [];
   for (const a of agents) {
     const isNew = A.dentalAgentNew(a);
-    for (const d of A.dentalOf(a)) {
-      rows.push({ ...base(a), _ck: A.clientKey(a), role: dentalRole(a), roleRank: dentalRole(a) === "Server" ? 0 : 1,
+    const list = A.dentalOf(a);
+    // One warranty answer per endpoint, shared by all its product rows.
+    const wf = list.length ? warrFields(a, now) : null;
+    for (const d of list) {
+      rows.push({ ...base(a), ...wf, _ck: A.clientKey(a), role: dentalRole(a), roleRank: dentalRole(a) === "Server" ? 0 : 1,
         pid: d.id, product: d.product, vendor: d.vendor, category: d.category, catRank: A.DENTAL_CATEGORIES.indexOf(d.category),
         version: d.version || "", vkey: A.dentalVersionKey(d.version), installMs: d.installMs, modMs: d.modMs,
         needAgent: d.modMs == null && !isNew, found: A.DENTAL_SOURCE_WORDS[d.source] || "Installed program",
@@ -397,13 +467,14 @@ function dentalSearchHit(r, q) {
 }
 function buildDental(ctx) {
   const sc = ctx.scope;
-  const all = dentalRowsFor(ctx.agents);
-  // Product and category narrow everything; servers only and the search
-  // narrow the endpoint list only, so the by-client summary still
-  // compares servers with workstations.
+  const all = dentalRowsFor(ctx.agents, ctx.now);
+  // Product and category narrow everything; servers only, the search and
+  // the warranty filter narrow the endpoint lists only, so the by-client
+  // summary still compares servers with workstations.
   const narrowed = all.filter(r => (!sc.dprod || r.pid === sc.dprod) && (!sc.dcat || r.category === sc.dcat));
   const q = String(sc.dq || "").trim().toLowerCase();
-  const listRows = narrowed.filter(r => (!sc.dsrv || r.role === "Server") && dentalSearchHit(r, q))
+  const inView = narrowed.filter(r => (!sc.dsrv || r.role === "Server") && dentalSearchHit(r, q));
+  const listRows = inView.filter(r => warrMatch(r, sc.dwarr))
     .sort((x, y) => x.client.localeCompare(y.client) || x.roleRank - y.roleRank || x.host.localeCompare(y.host) || x.catRank - y.catRank || x.product.localeCompare(y.product));
 
   // By client: one row per client and product.
@@ -431,10 +502,35 @@ function buildDental(ctx) {
   // Servers where nothing was found. Clients that run dental software on
   // another machine come first: that is where a gap is most likely real.
   const clientsWithDental = new Set(all.map(r => r._ck));
-  const gaps = ctx.agents.filter(a => of("rl", a)[0] === "srv" && !A.dentalOf(a).length).map(a => {
+  const gapsAll = ctx.agents.filter(a => of("rl", a)[0] === "srv" && !A.dentalOf(a).length).map(a => {
     const has = clientsWithDental.has(A.clientKey(a));
-    return { ...base(a), os: osName(a), agent: a.agentVersion || "", elsewhere: has ? "Yes" : "No", elseRank: has ? 0 : 1 };
+    return { ...base(a), ...warrFields(a, ctx.now), os: osName(a), agent: a.agentVersion || "", elsewhere: has ? "Yes" : "No", elseRank: has ? 0 : 1 };
   }).sort((x, y) => x.elseRank - y.elseRank || x.client.localeCompare(y.client) || x.host.localeCompare(y.host));
+  const gaps = gapsAll.filter(r => warrMatch(r, sc.dwarr));
+
+  // Warranty: one lookup per distinct Dell service tag among the rows in
+  // view (before the warranty filter, so the filter has answers to use).
+  const warrTags = Array.from(new Set([...inView, ...gapsAll].filter(r => r.dell && r.tag).map(r => r.tag)));
+  const warrJob = _job && _job.kind === "warranty" ? _job : null;
+  const warrAny = warrTags.some(t => _warr.has(t) && !_warr.get(t).unavailable);
+  const warrTools = !warrTags.length ? "" : warrJob
+    ? `<span class="rp-job" role="status">Loading warranty dates: ${warrJob.done} of ${warrJob.total}</span><button type="button" class="btn btn-sm" data-rp-act="cancel">Cancel</button>`
+    : `<button type="button" class="btn btn-sm" data-rp-act="load-warranty" data-tip="Asks Dell for the warranty of each Dell endpoint with a service tag in these lists, 3 at a time.">${warrAny ? "Reload warranty dates" : "Load warranty dates"}</button>`;
+  // Not set up and still loading are said once, under the button; failed
+  // lookups are counted in the list where they show.
+  const warrNoteFor = (rows, withTools) => {
+    if (withTools && _warrOff) return "Dell warranty lookup is not set up, so warranty dates are not shown.";
+    if (withTools && warrJob) return "Warranty dates are still loading. An export made now leaves the dates not loaded yet blank.";
+    const failed = new Set(rows.filter(r => r.wKind === "error").map(r => r.tag)).size;
+    return failed ? `Could not load the warranty of ${plural(failed, "Dell endpoint")}. Select Reload warranty dates to try again.` : "";
+  };
+  const warrWaiting = sc.dwarr && warrTags.some(t => !_warr.has(t)) && !_warrOff;
+  const warrEmpty = _warrOff ? "Dell warranty lookup is not set up, so the warranty filter has nothing to match. Set Warranty to Any."
+    : warrWaiting ? "Warranty dates are still loading. Rows appear here as each answer comes back."
+    : sc.dwarr === "exp" ? "No Dell endpoint in view has an expired warranty."
+    : "No Dell endpoint in view has a warranty ending within 90 days.";
+  // The tools go on the first list that has a Dell endpoint to look up.
+  const toolsOn = inView.some(r => r.dell && r.tag) ? "list" : "gaps";
 
   const products = new Set(narrowed.map(r => r.pid)).size;
   const endpoints = new Set(narrowed.map(r => r._id)).size;
@@ -445,13 +541,16 @@ function buildDental(ctx) {
     ? `${plural(products, filtered ? "matching product" : "dental product")} on ${plural(endpoints, "endpoint")} at ${plural(clients, "client")}. `
       + (mismatchKeys.size ? `${plural(mismatchKeys.size, "product")} ${mismatchKeys.size === 1 ? "runs" : "run"} different versions inside one client.` : "No version differences inside a client.")
     : (filtered ? "No endpoint in this scope runs the selected product or category." : "No dental software found on any endpoint in this scope."))
-    + ` ${gaps.length ? `${plural(gaps.length, "server")} with no dental software found.` : "Every server has dental software."}`;
+    + ` ${gapsAll.length ? `${plural(gapsAll.length, "server")} with no dental software found.` : "Every server has dental software."}`;
 
   const workstationsHidden = sc.dsrv && narrowed.some(r => r.role !== "Server");
-  const emptyText = q || filtered ? "Nothing matches these filters. Clear the search or pick All products and All categories."
+  const emptyText = sc.dwarr && inView.length ? warrEmpty
+    : q || filtered ? "Nothing matches these filters. Clear the search or pick All products and All categories."
     : workstationsHidden ? "No server in this scope has dental software. Turn off Servers only to list workstations."
     : "No dental software found in this scope.";
   const notes = [A.DENTAL_MAC_NOTE];
+  const listWarrNote = warrNoteFor(inView, toolsOn === "list");
+  if (listWarrNote) notes.unshift(listWarrNote);
   if (oldAgents) notes.unshift(`${plural(oldAgents, "endpoint")} ${oldAgents === 1 ? "runs" : "run"} an agent older than ${A.DENTAL_AGENT}, so ${oldAgents === 1 ? "its" : "their"} last updated dates are missing.`);
 
   const ids = Array.from(new Set(listRows.map(r => r.pid)));
@@ -469,14 +568,17 @@ function buildDental(ctx) {
           { key: "versions", label: "Versions in use", tip: "Each version and the endpoints running it." }],
         empty: { text: filtered ? "No client runs the selected product or category." : "No dental software found at any client in this scope." } },
       { id: "gaps", title: "Servers with no dental software found", rows: gaps,
-        note: "Watchtower finds programs that Windows lists or that sit in their usual folder. A server here may still run dental software installed somewhere unusual.",
+        tools: toolsOn === "gaps" ? warrTools : "",
+        note: [warrNoteFor(gapsAll, toolsOn === "gaps"), "Watchtower finds programs that Windows lists or that sit in their usual folder. A server here may still run dental software installed somewhere unusual."].filter(Boolean).join(" "),
         columns: [C_HOST, C_CLIENT, { key: "os", label: "Operating system" }, { key: "agent", label: "Agent version" },
           { key: "elsewhere", label: "Dental software at this client", sortKey: "elseRank",
-            tip: "Yes: another endpoint at the same client runs dental software, so this server may be missing it." }, C_LAST],
-        empty: { good: true, text: "Every server in this scope has dental software." }, equiv: { ds: ["none"], rl: ["srv"] } },
+            tip: "Yes: another endpoint at the same client runs dental software, so this server may be missing it." }, C_TAG, C_WARR, C_LAST],
+        empty: sc.dwarr && gapsAll.length ? { text: warrEmpty } : { good: true, text: "Every server in this scope has dental software." },
+        equiv: { ds: ["none"], rl: ["srv"] } },
       { id: "list", title: sc.dsrv ? "Dental software on servers" : "Dental software on every endpoint", unit: "program", rows: listRows,
+        tools: toolsOn === "list" ? warrTools : "",
         note: notes.join(" "),
-        columns: [C_HOST, C_CLIENT, { key: "role", label: "Server or workstation", sortKey: "roleRank" },
+        columns: [C_HOST, C_CLIENT, { key: "role", label: "Server or workstation", sortKey: "roleRank" }, C_TAG, C_WARR,
           { key: "product", label: "Product" }, { key: "vendor", label: "Vendor" }, { key: "category", label: "Category", sortKey: "catRank" },
           { key: "version", label: "Version", sortKey: "vkey",
             html: r => `${r.version ? esc(r.version) : A.NO_VALUE}${r.differs ? ` ${pill("warn", "Differs at this client")}` : ""}`,
@@ -491,8 +593,21 @@ function buildDental(ctx) {
         empty: { text: emptyText } },
     ],
     equiv,
-    equivNote: "The Endpoints view lists each endpoint once, with every product it runs.",
+    equivNote: "The Endpoints view lists each endpoint once, with every product it runs."
+      + (sc.dwarr ? " It has no warranty filter, so it can list more." : ""),
+    warrTags,
   };
+}
+// The dental report asks Dell on its own for the tags in view, each tag
+// once per session; Load or Reload warranty dates asks again. Nothing
+// starts while another loader runs or after the worker said the lookup
+// is not set up.
+function autoWarranty(out) {
+  if (!out || out.report.id !== "dental" || _job || _warrOff) return;
+  const tags = (out.warrTags || []).filter(t => !_warr.has(t) && !_warrAuto.has(t));
+  if (!tags.length) return;
+  for (const t of tags) _warrAuto.add(t);
+  setTimeout(() => { if (!_job) loadWarranty(tags); }, 0);
 }
 function dentalProductChoices(agents) {
   const m = new Map();
@@ -925,6 +1040,7 @@ function scopeText(out) {
     parts.push(out.scope.dsrv ? "Endpoint list: servers only" : "Endpoint list: servers and workstations");
     if (out.scope.dprod) parts.push(`Product: ${(A.DENTAL_BY_ID.get(out.scope.dprod) || {}).product || out.scope.dprod}`);
     if (out.scope.dcat) parts.push(`Category: ${out.scope.dcat}`);
+    if (out.scope.dwarr) parts.push(`Warranty: ${(WARR_FILTERS.find(([v]) => v === out.scope.dwarr) || [, ""])[1]}`);
     if (String(out.scope.dq || "").trim()) parts.push(`Search: ${String(out.scope.dq).trim()}`);
   }
   return parts.join(". ") + ".";
@@ -1130,14 +1246,23 @@ async function loadCfg() {
   const errs = behind.filter(r => (_cfg.get(r._id) || {}).error).length;
   if (errs) A.toast(`Could not read the update settings of ${plural(errs, "endpoint")}. Check your connection, then select Reload update settings.`, true);
 }
-async function loadWarranty() {
-  const sec = _out.sections[0];
-  const tags = Array.from(new Set(sec.rows.filter(r => r.tag && r.dell && !r.vm).map(r => r.tag)));
+// tags: the Dental software report passes its own list; otherwise the
+// Hardware inventory report's endpoint list.
+async function loadWarranty(tags) {
+  if (!tags) {
+    if (_out.warrTags) tags = _out.warrTags;
+    else {
+      const sec = _out.sections[0];
+      tags = Array.from(new Set(sec.rows.filter(r => r.tag && r.dell && !r.vm).map(r => r.tag)));
+    }
+  }
+  if (!tags.length) return;
+  _warrOff = false;
   let notConfigured = false;
   await runPool("warranty", tags, 3, async (tag) => {
     try {
       const data = await A.fetchWarranty(tag);
-      if (data.notConfigured) { notConfigured = true; _warr.set(tag, { unavailable: true }); const e = new Error("not configured"); e.stop = true; throw e; }
+      if (data.notConfigured) { notConfigured = true; _warrOff = true; _warr.set(tag, { unavailable: true }); const e = new Error("not configured"); e.stop = true; throw e; }
       _warr.set(tag, data);
       if (!data.notFound) { try { sessionStorage.setItem(warrantyKey(tag), JSON.stringify(data)); } catch {} }
     } catch (e) { if (e.stop) throw e; _warr.set(tag, { error: true }); }
@@ -1198,6 +1323,7 @@ function scopeHtml(rep) {
     html += `<label class="rp-check" data-tip="Lists servers only. The Products by client table always counts servers and workstations."><input type="checkbox" id="rpDsrv"${S.dsrv ? " checked" : ""}> Servers only</label>
       <label class="rp-field"><span>Product</span><select id="rpDprod"><option value="">All products</option>${prods.map(([k, n]) => `<option value="${esc(k)}"${k === S.dprod ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
       <label class="rp-field"><span>Category</span><select id="rpDcat"><option value="">All categories</option>${A.DENTAL_CATEGORIES.map(c => `<option value="${esc(c)}"${c === S.dcat ? " selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
+      <label class="rp-field" data-tip="Dell hardware only, from Dell's warranty lookup. While dates are loading, endpoints without an answer yet are left out."><span>Warranty</span><select id="rpDwarr">${WARR_FILTERS.map(([v, l]) => `<option value="${v}"${S.dwarr === v ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
       <label class="rp-field rp-search"><span>Search</span><input type="search" id="rpDq" value="${esc(S.dq)}" placeholder="Endpoint, product or version" autocomplete="off"></label>`;
   }
   return html;
@@ -1347,6 +1473,7 @@ export function render(opts = {}) {
   const sig = `${hashFor()}|${say}`;
   if (live && opts.announce && sig !== _announce) { _announce = sig; live.textContent = say; }
   if (opts.focus) { const h = document.getElementById("rpTitle"); if (h) h.focus({ preventScroll: false }); }
+  autoWarranty(out);
 }
 
 function select(id, focus) {
@@ -1379,6 +1506,7 @@ export function init(api) {
     else if (t.id === "rpDsrv") setScope({ dsrv: t.checked });
     else if (t.id === "rpDprod") setScope({ dprod: t.value });
     else if (t.id === "rpDcat") setScope({ dcat: t.value });
+    else if (t.id === "rpDwarr") setScope({ dwarr: WARR_FILTERS.some(([v]) => v === t.value) ? t.value : "" });
   });
   // Dental software search: filter as the user types, a moment after the
   // last key, without announcing every keystroke.
