@@ -532,6 +532,8 @@ service cloud.firestore {
     // ---- CRM (devriz /crm/, CRM 0.2.0). Source: devriz crm/crm.rules. ----
     // signed in on the company domain, on the roster, not paused, and either an
     // admin, or their own CRM switch is on, or (no own switch) the Onboarding
+    // signed in on the company domain, on the roster, not paused, and either an
+    // admin, or their own CRM switch is on, or (no own switch) the Onboarding
     // default for crm is on. A missing default reads as off.
     function crmOpen() {
       let r = loadoutRole();
@@ -591,6 +593,179 @@ service cloud.firestore {
     // Reveal-cap counters (crm-worker 0.2.0): worker only.
     match /crm_rate/{uid} {
       allow read, write: if false;
+    }
+
+    // ---- Stage 4a (CRM 0.6.0): saved clients, rows, names and history. NOT DEPLOYED. ----
+    //
+    // A client's information is saved as rows. Each row belongs to one section
+    // of the client page and carries one access group. Password values never
+    // come here: v holds only the plain columns (passwords stay behind
+    // crm-worker). Every row write is one batch of three documents:
+    //   crm_rows/{rowId}      the row, with rev naming its newest history entry
+    //   crm_names/{rowId}     the row's first column only, so a locked row
+    //                         still shows by name to everyone with the CRM
+    //   crm_history/{rev}     the version written, create-only
+    // The rules below check each one against the others with getAfter /
+    // existsAfter, so none of the three can be written without the rest.
+
+    // The columns each section may save, by key. Password columns are not
+    // listed, so a password value cannot be saved here. Every section's first
+    // column is 'name' (the profile has none; its name is empty). Each list is
+    // padded to eight entries (repeating 'name') so crmVals can check eight
+    // places without counting; rules have a budget of 1000 expressions per
+    // request, and checking every key of every section ran over it.
+    function crmCols() {
+      return {
+        'profile': ['address', 'phone', 'contract', 'isp', 'emailhost', 'server', 'workgroup', 'backup'],
+        'computers': ['name', 'lmi', 'location', 'user', 'ip', 'name', 'name', 'name'],
+        'admin-accounts': ['name', 'type', 'user', 'twofa', 'method', 'name', 'name', 'name'],
+        'staff-accounts': ['name', 'type', 'user', 'twofa', 'method', 'name', 'name', 'name'],
+        'network': ['name', 'ip', 'user', 'notes', 'name', 'name', 'name', 'name'],
+        'devices': ['name', 'conn', 'ip', 'location', 'func', 'name', 'name', 'name'],
+        'contacts': ['name', 'last', 'mobile', 'office', 'email', 'title', 'name', 'name'],
+        'domains': ['name', 'registrar', 'user', 'expires', 'name', 'name', 'name', 'name']
+      };
+    }
+    function crmStr(v, k) {
+      return v.get(k, '') is string && v.get(k, '').size() <= 500;
+    }
+    // the section's keys only (v may hold no others): each a string of at most 500 characters
+    function crmVals(v, c) {
+      return v.keys().hasOnly(c)
+        && crmStr(v, c[0]) && crmStr(v, c[1]) && crmStr(v, c[2]) && crmStr(v, c[3])
+        && crmStr(v, c[4]) && crmStr(v, c[5]) && crmStr(v, c[6]) && crmStr(v, c[7]);
+    }
+    function crmId(s) {
+      return s is string && s.matches('^[A-Za-z0-9_-]{1,40}$');
+    }
+    // the groups the signed-in person holds (crm_members). Missing entry: refused.
+    function crmMine() {
+      return get(/databases/$(database)/documents/crm_members/$(request.auth.uid)).data.get('groups', []);
+    }
+    function crmHolds(g) {
+      return crmAdmin() || (crmOpen() && g in crmMine());
+    }
+    function crmRowShape(d) {
+      let keys = ['client', 'section', 'group', 'order', 'v', 'rev', 'updatedAt', 'updatedBy'];
+      let cols = crmCols();
+      return d.keys().hasOnly(keys) && d.keys().hasAll(keys)
+        && crmId(d.client)
+        && d.section is string && d.section in cols
+        && d.group is string && d.group.matches('^[a-z0-9-]{1,30}$')
+        && d.order is int && d.order >= 0 && d.order <= 1000000
+        && d.v is map && crmVals(d.v, cols[d.section])
+        && crmId(d.rev);
+    }
+    // the history entry hid is new in this batch and points back at this row
+    function crmRevNew(rowId, hid) {
+      let h = /databases/$(database)/documents/crm_history/$(hid);
+      return !exists(h) && existsAfter(h) && getAfter(h).data.row == rowId;
+    }
+
+    // Clients: everyone with the CRM reads the list; admins add, rename and
+    // archive. No delete: archive instead.
+    match /crm_clients/{cid} {
+      allow read: if crmOpen();
+      allow create, update: if crmAdmin() && crmStamped()
+        && crmId(cid)
+        && request.resource.data.keys().hasOnly(['name', 'archived', 'loadoutClientId', 'updatedAt', 'updatedBy'])
+        && request.resource.data.keys().hasAll(['name', 'archived', 'loadoutClientId', 'updatedAt', 'updatedBy'])
+        && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 80
+        && request.resource.data.archived is bool
+        && request.resource.data.loadoutClientId is string && request.resource.data.loadoutClientId.matches('^[a-z0-9-]{0,60}$');
+      allow delete: if false;
+    }
+
+    // Rows. Read: admins, or someone holding the row's group (a query must
+    // filter on group == one of the person's groups). Write: someone holding
+    // the row's group adds a row in that group or changes its values; moving a
+    // row to another group and deleting a row are admin only.
+    match /crm_rows/{rowId} {
+      allow read: if crmAdmin() || (crmOpen() && resource.data.group in crmMine());
+      // a client's profile is the one row named profile-<client id>; no other
+      // row may take a profile- id, so nobody can sit on a client's profile
+      allow create: if crmId(rowId) && crmStamped()
+        && (request.resource.data.section == 'profile'
+          ? rowId == 'profile-' + request.resource.data.client
+          : !rowId.matches('^profile-.*'))
+        && crmRowShape(request.resource.data)
+        && crmHolds(request.resource.data.group)
+        // stage 4b: a deleted row keeps its stored password so an admin's
+        // restore brings it back. Only an admin may create a row under an id
+        // that still has one, or the old password would follow the new row.
+        // (crm-worker also refuses this case; 'pw' is every section's password
+        // column, keep in step with PW_SECTIONS in crm/worker/src/index.js.)
+        && (crmAdmin() || !exists(/databases/$(database)/documents/crm_secrets/$(request.resource.data.client + '__' + rowId + '__pw')))
+        && exists(/databases/$(database)/documents/crm_clients/$(request.resource.data.client))
+        && crmRevNew(rowId, request.resource.data.rev)
+        && existsAfter(/databases/$(database)/documents/crm_names/$(rowId));
+      allow update: if crmStamped()
+        && crmRowShape(request.resource.data)
+        && request.resource.data.client == resource.data.client
+        && request.resource.data.section == resource.data.section
+        && crmHolds(resource.data.group)
+        && (request.resource.data.group == resource.data.group || crmAdmin())
+        && request.resource.data.rev != resource.data.rev
+        && crmRevNew(rowId, request.resource.data.rev)
+        && existsAfter(/databases/$(database)/documents/crm_names/$(rowId));
+      // the delete's history entry is named after the row's last rev, so it is
+      // known in advance and can be required here
+      allow delete: if crmAdmin()
+        && crmRevNew(rowId, resource.data.rev + '-del')
+        && !existsAfter(/databases/$(database)/documents/crm_names/$(rowId));
+    }
+
+    // Name-only list: the first column of every row, for everyone with the
+    // CRM. Written only in the same batch as its row, and always equal to it.
+    function crmNameOk(rowId, n) {
+      let p = /databases/$(database)/documents/crm_rows/$(rowId);
+      let r = getAfter(p).data;
+      let keys = ['client', 'section', 'group', 'name', 'order'];
+      return n.keys().hasOnly(keys) && n.keys().hasAll(keys)
+        && existsAfter(p)
+        && n.client == r.client && n.section == r.section && n.group == r.group && n.order == r.order
+        && n.name == r.v.get('name', '')
+        && (!exists(p) || get(p).data.rev != r.rev);
+    }
+    match /crm_names/{rowId} {
+      allow read: if crmOpen();
+      allow create, update: if crmOpen() && crmNameOk(rowId, request.resource.data);
+      allow delete: if crmOpen()
+        && exists(/databases/$(database)/documents/crm_rows/$(rowId))
+        && !existsAfter(/databases/$(database)/documents/crm_rows/$(rowId));
+    }
+
+    // History: one entry per row write, created in the same batch, never
+    // changed or deleted. before / after are { v, group } of the row, or null.
+    // Admins read it (per-row history and Restore).
+    function crmHistOk(hid, h) {
+      let p = /databases/$(database)/documents/crm_rows/$(h.row);
+      let was = exists(p) ? get(p).data : null;
+      let now = existsAfter(p) ? getAfter(p).data : null;
+      return crmId(h.row)
+        && (h.action == 'delete'
+          ? was != null && now == null && hid == was.rev + '-del'
+            && h.client == was.client && h.section == was.section && h.group == was.group
+            && h.before == { 'v': was.v, 'group': was.group } && h.after == null
+          : h.action in ['add', 'change', 'restore']
+            && now != null && now.rev == hid
+            && h.client == now.client && h.section == now.section && h.group == now.group
+            && h.after == { 'v': now.v, 'group': now.group }
+            && (was != null
+              ? h.action != 'add' && h.before == { 'v': was.v, 'group': was.group }
+              : h.action != 'change' && h.before == null));
+    }
+    match /crm_history/{hid} {
+      allow read: if crmAdmin();
+      allow create: if crmOpen()
+        && hid.matches('^[A-Za-z0-9_-]{1,44}$')
+        && request.resource.data.keys().hasOnly(['row', 'client', 'section', 'group', 'action', 'before', 'after', 'at', 'by'])
+        && request.resource.data.keys().hasAll(['row', 'client', 'section', 'group', 'action', 'before', 'after', 'at', 'by'])
+        && request.resource.data.by == request.auth.token.email.lower()
+        && request.resource.data.at == request.time
+        && (request.resource.data.action != 'restore' || crmAdmin())
+        && crmHistOk(hid, request.resource.data);
+      allow update, delete: if false;
     }
 
     // Audit trail: append-only, and each entry names its own author.
