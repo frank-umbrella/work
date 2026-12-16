@@ -193,6 +193,9 @@ need faster, add a separate `/check-config` call on a 1h timer.
 | LogMeIn service | `Get-Service LogMeIn` |
 | LogMeIn description | registry `HKLM\SOFTWARE\LogMeIn\V5\Description` (verify on live install) |
 | SentinelOne | registry walk for `Sentinel Agent` + version from install dir |
+| Hyper-V VMs + .avhdx (hosts only) | `Get-VMHost`, `Get-VM`, `Get-VMHardDiskDrive`, `Get-VMSnapshot` (Get-* only) + bounded file listing |
+| WSB last-job issues | `C:\Windows\Logs\WindowsServerBackup\Backup_Error-*.log` (read-only) |
+| Guest VM id / name | registry `HKLM\SOFTWARE\Microsoft\Virtual Machine\Guest\Parameters` (`VirtualMachineId`, `VirtualMachineName`) |
 
 Each probe is its own module under `agent/probes/` and returns `None` if
 the product isn't installed. Probes that throw never crash the check-in —
@@ -710,9 +713,93 @@ changelog.js), so index.html only carries the markup, CSS, the
   (`buildPrintHtml`, `.rp-table`) still use `overflow-wrap: anywhere` and
   break dates, hostnames and headers mid-token: follow-up.
 
+## Hyper-V checkpoint files and WSB warnings (agent 0.14.58, worker 0.6.0)
+
+Owner's ask: on Hyper-V hosts, list every .avhdx file with its path and
+alert when they pile up or when Windows Server Backup "completed with
+warnings". A client VM ran from an .avhdx unnoticed (185 files) and lost
+data back to June, so a VM running from a checkpoint file is the top
+thing to surface.
+
+- **Hard rule: read-only toward virtual machines.** `probes/hyperv.py`
+  uses only Get-* cmdlets (`Get-VMHost`, `Get-VM`, `Get-VMHardDiskDrive`,
+  `Get-VMSnapshot`) plus Python file listing and stat. Never Set-,
+  Remove-, Merge-, Checkpoint-, Stop-, Start- or any other changing
+  cmdlet; `tests/test_hyperv.py` fails if one appears in `PS_SNIPPET`.
+  Watchtower reports stuck checkpoints; a person merges them.
+- **Probe (`report.hyperv`).** Runs only when `vmms` is registered;
+  everywhere else `{ isHost: false }` without starting PowerShell.
+  Fields: `isHost, collectedAt, defaultVhdPath, defaultVmPath, vms[],
+  avhdx[], avhdxCount, avhdxTotalBytes, scannedDirs, truncated`. Per VM:
+  `id` (lower-case GUID), `name, state, generation, configVersion,
+  uptimeSec` (Hyper-V's, 0 when off), `checkpointsEnabled,
+  checkpointType` (null on 2012 R2), `automaticCheckpoints` (null before
+  2019), `autoStartAction, autoStartDelaySec, autoStopAction,
+  replicationMode, runningOnAvhdx, avhdxCount, avhdxTotalBytes,
+  oldestAvhdxAt, disks[]` (`controllerType, controllerNumber,
+  controllerLocation, path, fileName, isAvhdx, sizeBytes, exists`),
+  `checkpoints[]` (`name, type, createdAt, parentName`). Per file:
+  `path, fileName, dir, sizeBytes, createdAt, modifiedAt, ageHours, vmId,
+  vmName, attached, verdict`. A VM that failed to read carries `_error`.
+- **Scan.** Folder of each attached disk, each VM's checkpoint,
+  configuration and VM folder, and the host's default VHD folder; up to
+  4 levels deep, one level for a drive or share root, 5000 folders, 15 s.
+  List capped at 500, attached first then oldest; `avhdxCount` /
+  `avhdxTotalBytes` stay the true totals (counted up to 20000).
+- **Verdicts** (pure `classify_avhdx`, first match): `replica` (Replica
+  VM or Replica checkpoints), `backup_leftover` (Recovery checkpoint or
+  AutoRecovery in the name), `user_checkpoint` (Standard / Production
+  checkpoints listed), `orphaned` (no VM owns it, or the VM lists no
+  checkpoints at all: an attached .avhdx with none is the broken chain),
+  else `unknown`. Ownership: attached, else same base disk name
+  (`<disk>_<GUID>.avhdx`), same folder preferred.
+- **Guest side.** `report.system.physicalHost` gains `vmId` (lower-case,
+  no braces) and `vmName` from the guest's KVP registry key, so the
+  dashboard can match a guest endpoint to `hyperv.vms[].id` on its host
+  and compare Hyper-V uptime with the guest's own boot time.
+- **WSB.** `report.wsb.lastJobIssues[]` (max 50: `component, error,
+  errorMessage, detailedError, detailedMessage, logFile, at`, plus
+  `writer` and `applicationResult` when the log has them) parsed from the
+  last job's `Backup_Error-*.log` (UTF-16; modified at or after the job
+  start), and `lastJobWarnings` (job succeeded but had skipped or
+  inconsistent components). `describe_wsb_code` / `describeWsbCode` turn
+  80780175, 800423F0-F4, 80042336, 80042409 and 80004005 into plain
+  English.
+- **Alert "Hyper-V checkpoint files found".** Flags files 24 h or older:
+  attached ones whatever the verdict (except replica), `orphaned`,
+  `backup_leftover`, `unknown`, and `user_checkpoint` after 7 days. A VM
+  running from a checkpoint leads the message (path, file count, oldest
+  date, total size); then per VM at most 10 paths and "and N more",
+  with counts and folders; text capped at 8000 characters for Google
+  Chat. Fires when a new flagged path appears, then a weekly reminder;
+  state `hypervAvhdxPaths` + `hypervAvhdxLastNotifiedAt` on the agent
+  doc. Activity `hyperv_avhdx_found` / `hyperv_avhdx_cleared`. Switches
+  `webhookHypervAvhdx` (default on), `emailHypervAvhdx` (default off).
+  Per endpoint: `monitorHyperv: false`, host snooze, `eventSnoozes.hyperv`,
+  retired.
+- **Alert "WSB completed with warnings".** Once per job
+  (`wsbWarningsJobAt`), only when the job's result is Success, so a
+  failed job keeps its single failure alert. Lists component names and
+  decoded reasons, plus one line with the flagged .avhdx paths when the
+  host has any. Activity `wsb_warnings`. Switches `webhookWsbWarnings`
+  (on), `emailWsbWarnings` (off). Same endpoint gates as the WSB alert.
+- **Storage caps (worker).** `capReportForStorage`: 200 files (attached,
+  then oldest), 100 VMs, 64 disks and 50 checkpoints per VM, 50 WSB
+  issues, strings 500 characters.
+- **Known bug found, not fixed here.** The OMSA, C: drive low, WSB
+  failure and backup-disk-aged throttles (`*FirstWarnAt`,
+  `*LastNotifiedAt`), `wsbPrevTime`, `intakeFirstSeenAt`,
+  `offlinePeriods` and `wsbPendingFailures` read `.stringValue`, but
+  those ISO values are stored as `timestampValue`. With the in-memory
+  Firestore the OMSA, disk-low and WSB-failure alerts fire on every
+  check-in. The new alerts use `fsTimeString`.
+- **Not verified:** no real Hyper-V host or real WSB log was available.
+  The PowerShell was checked by hand for PowerShell 4.0 and parsed with
+  the PowerShell parser; everything else runs on fixtures.
+
 ## Open questions (deferred)
 
-- Should the agent also report Hyper-V VM list? (Belarc does — easy add)
+- ~~Should the agent also report Hyper-V VM list?~~ Done in agent 0.14.58.
 - Network LAN map (ARP table) — useful but feels intrusive on client LAN
 - Should the dashboard show a side-by-side diff between check-ins so we
   can see software-installed/removed deltas?

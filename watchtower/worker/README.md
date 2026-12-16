@@ -48,19 +48,44 @@ npm test
 
 Runs `test/agent-updated.test.mjs`, `test/decommission.test.mjs`,
 `test/enable-logmein.test.mjs`, `test/endpoint-events.test.mjs`,
-`test/ip-geo.test.mjs` and `test/notification-prefs.test.mjs` with plain
-node. No install needed.
+`test/ip-geo.test.mjs`, `test/notification-prefs.test.mjs` and
+`test/hyperv-wsb-alerts.test.mjs` with plain node. No install needed.
 Covers the agent version change logic, the `agent_updated` webhook
 bodies, decommission and the uninstall request (delivered until the
 uninstall is confirmed, then cleared so a reinstall stays), Turn LogMeIn on (the request endpoint, exactly-once delivery at
 check-in, and storing the agent's result), the endpoint event log
 (auth, sanitizing, no duplicates on resend, the activity mirror, the two
 alert switches, retention), the ISP and location lookup, and the chat
-switch per alert type (defaults, each type gated by its own switch). Nothing in them calls the network; Firestore
+switch per alert type (defaults, each type gated by its own switch), and
+the Hyper-V checkpoint-file and WSB "completed with warnings" alerts
+(fire, no repeat on the next check-in, re-fire on a new file, weekly
+reminder, cleared entry, switches, mute and snooze, one alert per job). Nothing in them calls the network; Firestore
 is an in-memory fake.
 
 ## Changes
 
+- **0.6.0**: two new alerts for Hyper-V hosts (agent 0.14.58).
+  "Hyper-V checkpoint files found" fires when a host has .avhdx files
+  that are a day old or more and look stuck (orphaned, left by a backup,
+  cause unknown, or a user checkpoint older than 7 days). A VM that is
+  running from a checkpoint file leads the message, because that is how
+  a client lost months of data unnoticed. It alerts again only when a new
+  file shows up, plus a weekly reminder while any remain, and logs
+  `hyperv_avhdx_found` / `hyperv_avhdx_cleared`. "Windows Server Backup
+  completed with warnings" fires once per backup job that succeeded but
+  skipped or could not snapshot some components, with the reasons in
+  plain English; a failed job still gets only the failure alert.
+  Switches in `settings/notifications`: `webhookHypervAvhdx` and
+  `webhookWsbWarnings` (on unless set to false), `emailHypervAvhdx` and
+  `emailWsbWarnings` (off unless set to true). Per endpoint,
+  `monitorHyperv: false` and an `eventSnoozes.hyperv` snooze silence the
+  Hyper-V alert. Both throttles read their stored time with
+  `fsTimeString`, so they hold. Per-event snooze times stored as
+  Firestore timestamps are now read too (before, only strings counted).
+  The stored report is capped: 200 checkpoint files (attached ones and
+  the oldest first; the true totals stay in `avhdxCount` /
+  `avhdxTotalBytes`), 100 VMs, 50 WSB issues. Watchtower only reports
+  checkpoint files; it never merges, deletes or changes a VM.
 - **0.5.1**: a reinstalled endpoint no longer removes itself again.
   Decommission sets `uninstall: true` in the endpoint's config, and
   nothing ever cleared it, so an endpoint that came back with the same

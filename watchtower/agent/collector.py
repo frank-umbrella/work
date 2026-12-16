@@ -43,6 +43,7 @@ PROBES = [
     ("defender",     "defender"),
     ("veeam",        "veeam"),
     ("wsb",          "wsb"),
+    ("hyperv",       "hyperv"),   # agent 0.14.58: VMs + .avhdx files on Hyper-V hosts
     ("carbonite",    "carbonite"),
     ("ibackup",      "ibackup"),
     ("logmein",      "logmein"),
