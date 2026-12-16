@@ -686,6 +686,29 @@ changelog.js), so index.html only carries the markup, CSS, the
   https, with no user:password and no token/key/sig style query values.
 - **Not done.** Warranty only from the session's Hardware report cache
   (no Dell call). IPv6 is not pattern-stripped (no section prints it).
+- **Table layout (v0.14.190).** Columns carry `fit` (never wraps: status,
+  dates, versions, hostnames, IPs, counts), `lines` (values joined with
+  "\n", one per line: IPs, backup targets, last result and its time,
+  disks), `list` (values joined with "\n", shown inline with a separator,
+  each kept whole up to 40 characters: admins, endpoint names), `under`
+  (+ `subLabel`) for the column that may move below another as a muted
+  line, and `brk` on hostname columns. Free-text cells go through
+  `packKeep()`, which keeps date-times, hostnames, IPs, number + unit and
+  short first/last words whole. `packFit(m, geo)` lays each table out off
+  screen and picks the first step that fits: `t1` side padding 6 to 4px,
+  `t2` cell font 0.9em, `stack` (under columns), then last resorts `wrap`
+  (long hostnames over 20 characters break at hyphens), `any` (free text
+  breaks anywhere), `all`. Preview and print use the print geometry
+  (`packPrintGeo`: page width less 12 mm a side, 10pt); the PDF has its
+  own (`packPdfGeo`: frame 760px Letter / 737px A4 at 12px, about 8.9pt
+  on the page, 8.0pt after `t2`). The preview stacks tables into cards
+  below 900px (scoped to `.dp-stage`, so the PDF iframe never stacks).
+  `docPackSelfCheck` strips tags before counting.
+- **Known limits.** html2pdf rasterises the page, so the header row does
+  not repeat on PDF page 2+ (browser Print repeats it) and there is no
+  per-section landscape. The Reports tab's PDF and print
+  (`buildPrintHtml`, `.rp-table`) still use `overflow-wrap: anywhere` and
+  break dates, hostnames and headers mid-token: follow-up.
 
 ## Open questions (deferred)
 

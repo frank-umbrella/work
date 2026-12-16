@@ -9,6 +9,12 @@
 // fixes). Patch-level no-op bumps don't need entries -- only stuff a
 // human reader would want to know about.
 export const CHANGELOG = [
+  { version: "0.14.190", date: "2026-12-16", changes: [
+    "The tables in the documentation pack split words to fill equal columns: \"Healthy\" broke after the \"h\", dates lost their time to the next line and hostnames broke at a hyphen, so almost every row was two lines tall. Each column now gets the width its content needs. Status, dates, versions, hostnames and IP addresses stay on one line; only free text such as the operating system, notes or a problem's detail wraps, and only between words.",
+    "Several values in one cell are listed one per line (internal and public IP, backup targets, disks) instead of running on as a sentence. The time of the last backup sits under its result.",
+    "When a table is still too wide for the page, the pack tightens the spacing, then uses a slightly smaller font, then moves a less important value under the endpoint name (role, backup tool, iDRAC, service tag) or the backup disk age under Health. The Agent version heading is now just Agent.",
+    "The PDF text is a little larger (about 9pt) and the PDF lays out its tables for its own page width, Letter or A4.",
+  ] },
   { version: "0.14.189", date: "2026-12-15", changes: [
     "Handing a client over to a colleague, or keeping a record of what a client has, meant copying details out of several tabs. Each client now has a documentation pack: one document with its endpoints, Hyper-V hosts and their virtual machines, backups, security and remote access, hardware, network, open problems and notes. Find Documentation pack on the client's row in the Clients tab, or on the Client summary report.",
     "Preview shows the pack on screen; Print and Save as PDF put the client name and page numbers on every page. Each section says when its data was last reported, and an empty section says why.",
