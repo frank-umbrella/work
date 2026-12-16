@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- The version in this title is also set from APP_VERSION at boot; bump both. -->
-<title>Watchtower v0.14.193 &middot; Umbrella Automation</title>
+<title>Watchtower v0.14.194 &middot; Umbrella Automation</title>
 <meta name="description" content="Internal monitoring dashboard for Umbrella Automation client endpoints.">
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -1387,6 +1387,8 @@
     font-weight: 700;
     color: var(--ink);
   }
+  .event-card-facts { margin: 8px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.5; color: var(--text-muted, inherit); }
+  .event-card-facts code { overflow-wrap: anywhere; word-break: break-all; }
   .event-card-meta {
     font-size: 11.5px;
     color: var(--ink-faint);
@@ -3574,7 +3576,7 @@ const firebaseConfig = {
 // Release chore: also bump the version chip in docs.html (hard-coded
 // there) and the <title> literal at the top of this file, and add the
 // release's entry at the top of changelog.js.
-const APP_VERSION = "0.14.193";
+const APP_VERSION = "0.14.194";
 const ALLOWED_DOMAIN = "umbrellaautomation.com";
 const WORKER_URL = "https://watchtower-worker.umbrelladev.workers.dev";
 
@@ -15529,6 +15531,14 @@ function computeEndpointEventCards(agent, notes, cfg) {
         : `${hvm.flaggedCount} checkpoint file${hvm.flaggedCount === 1 ? "" : "s"} found`,
       snooze: findActiveSnooze("hyperv"),
       notes: filterNotes("hyperv"),
+      // What the alert rests on, so the card is not a bare claim.
+      evidenceHtml: !hvActive ? "" : `<ul class="event-card-facts">${
+        hvm.runningCritical.map(x => `<li><b>${esc(x.vm.name || "A VM")}</b> has ${x.attachedDisks.length
+          ? x.attachedDisks.map(d => `<code>${esc(d.path || d.fileName || "")}</code>`).join(", ") + " attached as its disk"
+          : "a checkpoint file attached as its disk"}.</li>`).join("")}${
+        hvm.flaggedCount ? `<li>${hvm.flaggedCount} checkpoint file${hvm.flaggedCount === 1 ? "" : "s"} a day or older and not explained.</li>` : ""}
+        <li>${esc(hvAsOfText(hvm))}</li>
+        <li>Paths, sizes and dates are under Hyper-V on the Overview tab.</li></ul>`,
     });
   }
 
@@ -15615,10 +15625,11 @@ function renderEndpointEventsTab(pcId, agent, notes, cfg) {
           ${stateBadge}
           <span class="event-card-meta">${esc(c.currentStateLabel)} &middot; ${esc(ageStr)}</span>
         </div>
+        ${c.evidenceHtml || ""}
         <div class="event-card-thread">${noteRows}</div>
         ${snoozeClearBtn}
         <div class="event-add-form">
-          <textarea id="evtNoteBody_${esc(c.kind)}" placeholder="What's the context? (Spoke to client, replacement ordered, scheduled for next maintenance window, etc.)" rows="2" maxlength="2000"></textarea>
+          <textarea id="evtNoteBody_${esc(c.kind)}" aria-label="Comment on this alert" placeholder="Optional comment for other admins (spoke to client, fix scheduled, and so on). Saving it changes nothing on the endpoint." rows="2" maxlength="2000"></textarea>
           <div class="event-add-form-row">
             <label>Snooze ${esc(c.label)} alerts:
               <select id="evtNoteDays_${esc(c.kind)}">
@@ -16945,6 +16956,12 @@ const HV_CKPT_WORDS = { Disabled: "Off", Production: "Production", ProductionOnl
 const HV_START_WORDS = { Nothing: "Do nothing", StartIfRunning: "Start if it was running", Start: "Always start" };
 const HV_STOP_WORDS = { TurnOff: "Turn off", Save: "Save the VM state", ShutDown: "Shut down Windows" };
 const HV_REPL_WORDS = { Primary: "Replication primary", Replica: "Replica copy", ExtendedReplica: "Extended replica copy", TestReplica: "Test replica" };
+// When the host last read this, and that a fix made since then shows only
+// at its next check-in (v0.14.194).
+function hvAsOfText(m) {
+  if (!m || m.collectedMs == null) return "The host did not say when it read this. If it was fixed since, it clears at the host's next check-in.";
+  return `Read on the host ${tsToStr(new Date(m.collectedMs).toISOString())} (${hvDur(Math.max(0, Date.now() - m.collectedMs)) || "moments"} ago). If it was fixed since then, this clears at the host's next check-in.`;
+}
 function _hvDate(ms) {
   if (ms === null || ms === undefined) return NO_VALUE;
   return `<span class="dt">${esc(tsToStr(ms).slice(0, 16))}</span>`;
@@ -17000,6 +17017,7 @@ function hvGuestBlockHtml(a) {
         ${paths.map(p => `<li>Attached file: ${_hvPathLine(p, v.name)}</li>`).join("")}
         <li>${row.count} checkpoint file${row.count === 1 ? "" : "s"}${row.oldestMs !== null ? `, the oldest made ${_hvDate(row.oldestMs)} (${esc(hvDur(Date.now() - row.oldestMs))} ago)` : ""}${fmtBytesHuman(row.totalBytes) ? `, ${esc(fmtBytesHuman(row.totalBytes))} in total` : ""}.</li>
         ${fresh ? `<li>The attached file is under 24 hours old and may belong to a backup that is still running.</li>` : ""}
+        <li>Hyper-V on ${esc(hostName)} lists that file as this VM's attached disk. ${esc(hvAsOfText(m))}</li>
       </ul>
     </div>`;
   } else if (row.flagged > 0) {
@@ -17072,6 +17090,7 @@ function hypervSectionHtml(a) {
         ? `<li>Hyper-V lists ${listed} checkpoint${listed === 1 ? "" : "s"} for this VM.</li>`
         : `<li>Hyper-V lists no checkpoint for this VM, so the file chain is orphaned.</li>`,
       fresh ? `<li>The attached file is under 24 hours old and may belong to a backup that is still running.</li>` : "",
+      `<li>Hyper-V lists that file as the VM's attached disk. ${esc(hvAsOfText(m))}</li>`,
     ].join("");
     return `<div class="hv-run${fresh ? " is-new" : ""}" role="${fresh ? "status" : "alert"}">
       <div class="hv-run-title">${icon(fresh ? "triangle-alert" : "circle-x", { size: 16 })}<span>${esc(name)} is running from a checkpoint file</span></div>
@@ -17136,7 +17155,13 @@ function hypervSectionHtml(a) {
       const sub = [v.generation ? `Generation ${esc(v.generation)}` : "", v.configVersion ? `config ${esc(v.configVersion)}` : "", HV_REPL_WORDS[v.replicationMode] ? esc(HV_REPL_WORDS[v.replicationMode]) : ""].filter(Boolean).join(" &middot; ");
       // vms[]._error: part of this VM could not be read; shown quietly.
       const vErr = v._error ? `<span class="dt-sub" data-tip="${esc(String(v._error))}" tabindex="0">Some settings could not be read</span>` : "";
-      return `${esc(v.name || "") || NO_VALUE} ${_hvStateBadge(v.state)}${sub ? `<span class="dt-sub">${sub}</span>` : ""}${vErr}`;
+      // Windows computer name inside the VM, from the VM's own Watchtower
+      // agent when it has one (v0.14.194). Hyper-V only knows the VM name.
+      const g = hvGuestFor(a, v);
+      const pcName = g
+        ? `<span class="dt-sub">Computer name: <a href="#" data-jump-pc="${esc(g.id)}" data-tip="The Windows name inside this VM, from its own Watchtower agent. Opens that endpoint.">${esc(g.hostname || g.id)}</a></span>`
+        : `<span class="dt-sub" tabindex="0" data-tip="Hyper-V only knows the VM's name. The Windows computer name shows here once the VM has its own Watchtower agent.">Computer name: not known</span>`;
+      return `${esc(v.name || "") || NO_VALUE} ${_hvStateBadge(v.state)}${pcName}${sub ? `<span class="dt-sub">${sub}</span>` : ""}${vErr}`;
     } },
     { key: "ckpt", label: "Checkpoints", width: "100px", sort: x => _hvCkptText(x.vm), colTip: "The VM's checkpoint setting: Production uses VSS inside the VM, Standard saves memory too. Automatic means Hyper-V makes one at every start.", html: x => _hvCkptText(x.vm) ? esc(_hvCkptText(x.vm)) : (x.vm.checkpointsEnabled == null && x.vm.checkpointType == null ? `<span class="dt-dim">Not reported by this Windows version</span>` : NO_VALUE) },
     { key: "files", label: "Checkpoint files", width: "128px", cls: "num", sort: x => x.count, html: x => x.runningOnAvhdx

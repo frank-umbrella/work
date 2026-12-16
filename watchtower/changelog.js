@@ -9,6 +9,11 @@
 // fixes). Patch-level no-op bumps don't need entries -- only stuff a
 // human reader would want to know about.
 export const CHANGELOG = [
+  { version: "0.14.194", date: "2026-12-16", changes: [
+    "The \"VM running from a checkpoint file\" alert now shows what it rests on: which VM, the exact file Hyper-V lists as its attached disk, and when the host last read it. The warning used to be a bare claim with only a comment box under it, so it was hard to tell a real problem from one that was already fixed.",
+    "Each warning says that a fix made since the last reading shows up at the host's next check-in, and the comment box now says it is optional and changes nothing on the endpoint.",
+    "The Hyper-V virtual machines list shows the Windows computer name inside each VM, linked to its own endpoint, when that VM has a Watchtower agent.",
+  ] },
   { version: "0.14.193", date: "2026-12-16", changes: [
     "Knowing which dental programs a practice runs, and in which version, meant remoting into each server. Reports has a new Dental software report: Dentrix, Eaglesoft, Open Dental, the Carestream (CS) programs, DEXIS and DTX Studio, Sidexis and Schick, Romexis, Dolphin and more than 70 others, with the version, the install date and the date it was last updated, servers first.",
     "Above the list, Products by client shows what each client runs and on how many machines, and flags a product that runs different versions inside one client, such as a server on one Dentrix version and the front desk on another. A second table lists the servers where no dental software was found. The endpoint panel has a Dental software section, the Endpoints filter has a Dental software group, and the exports carry the list.",
