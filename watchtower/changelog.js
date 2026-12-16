@@ -9,6 +9,9 @@
 // fixes). Patch-level no-op bumps don't need entries -- only stuff a
 // human reader would want to know about.
 export const CHANGELOG = [
+  { version: "0.14.195", date: "2026-12-16", changes: [
+    "Fixed: with the Endpoints list filtered down to a few rows, such as one client, the page scrolled far past the footer into empty space. Hidden labels in the filter panel were being placed below the page and stretching it.",
+  ] },
   { version: "0.14.194", date: "2026-12-16", changes: [
     "The \"VM running from a checkpoint file\" alert now shows what it rests on: which VM, the exact file Hyper-V lists as its attached disk, and when the host last read it. The warning used to be a bare claim with only a comment box under it, so it was hard to tell a real problem from one that was already fixed.",
     "Each warning says that a fix made since the last reading shows up at the host's next check-in, and the comment box now says it is optional and changes nothing on the endpoint.",
