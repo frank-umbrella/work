@@ -102,6 +102,31 @@ service cloud.firestore {
       return isMSPAdmin() && (backupsOwner() || backupsGateOk());
     }
 
+    // -------- Canned Replies and SOPs (devriz /work/bench/canned/, /work/bench/sop/) --------
+    // 2026-12-18 (Canned Replies 0.3.0, SOPs 0.4.0, Access Portal 0.8.0): their
+    // text left the public repo for /bench_docs below, one document per page,
+    // each carrying app ('canned' or 'sop'). Who can read a page is set on the
+    // Access Portal under that key, the same test as backupsGateOk() above: an
+    // admin always; a paused account, a sign-in from before an admin's Sign out
+    // everywhere ('none' from loadoutRole()) or the wall board account never;
+    // anyone else by their own switch (apps.<app> on their roster entry) or,
+    // with no switch of their own, the default in loadout_settings/gate. A
+    // missing key or no gate doc means OFF. Read only on the Access Portal
+    // (ro_<app>) is not looked at, so it counts as open. No owner exception:
+    // the owner is an admin. A person with no roster entry counts as tech.
+    // Lookups: the person's entry and the gate doc, two per request.
+    function benchGateOk(app) {
+      let r = loadoutRole();
+      let me = /databases/$(database)/documents/loadout_users/$(request.auth.uid);
+      let g = /databases/$(database)/documents/loadout_settings/gate;
+      let own = exists(me) ? get(me).data.get('apps', {}) : {};
+      return r == 'admin'
+        || (r != 'none' && r != 'board' && own.get(app, exists(g) ? get(g).data.get(app, false) : false) == true);
+    }
+    function benchAppOpen(app) {
+      return isMSPAdmin() && benchGateOk(app);
+    }
+
     // -------- /users/{uid} --------
     // Per-user preferences stored by the dashboard (e.g. saved Endpoints
     // column layout). Each MSP admin reads and writes ONLY their own doc;
@@ -399,7 +424,10 @@ service cloud.firestore {
     }
     // gate doc shape: any key whose value is a boolean (one per app), plus the
     // three stamp fields. Rules cannot loop, so keys are checked by position,
-    // up to 15 keys (12 apps and the stamps).
+    // up to 19 keys (15 until 2026-12-18). Each app takes two keys, <key> and
+    // ro_<key> (Access Portal 0.7.0), so 7 apps (inventory, maps, crm,
+    // backups, watchtower, canned, sop) and the stamps make 17, with room for
+    // one more app.
     function loadoutGateKeyOk(d, k) {
       return k == 'updatedAt' ? d[k] is timestamp
         : (k in ['updatedBy', 'updatedByName'] ? d[k] is string
@@ -408,7 +436,7 @@ service cloud.firestore {
     function loadoutGateShape() {
       let d = request.resource.data;
       let k = d.keys();
-      return k.size() <= 15
+      return k.size() <= 19
         && (k.size() < 1 || loadoutGateKeyOk(d, k[0])) && (k.size() < 2 || loadoutGateKeyOk(d, k[1]))
         && (k.size() < 3 || loadoutGateKeyOk(d, k[2])) && (k.size() < 4 || loadoutGateKeyOk(d, k[3]))
         && (k.size() < 5 || loadoutGateKeyOk(d, k[4])) && (k.size() < 6 || loadoutGateKeyOk(d, k[5]))
@@ -416,7 +444,9 @@ service cloud.firestore {
         && (k.size() < 9 || loadoutGateKeyOk(d, k[8])) && (k.size() < 10 || loadoutGateKeyOk(d, k[9]))
         && (k.size() < 11 || loadoutGateKeyOk(d, k[10])) && (k.size() < 12 || loadoutGateKeyOk(d, k[11]))
         && (k.size() < 13 || loadoutGateKeyOk(d, k[12])) && (k.size() < 14 || loadoutGateKeyOk(d, k[13]))
-        && (k.size() < 15 || loadoutGateKeyOk(d, k[14]));
+        && (k.size() < 15 || loadoutGateKeyOk(d, k[14])) && (k.size() < 16 || loadoutGateKeyOk(d, k[15]))
+        && (k.size() < 17 || loadoutGateKeyOk(d, k[16])) && (k.size() < 18 || loadoutGateKeyOk(d, k[17]))
+        && (k.size() < 19 || loadoutGateKeyOk(d, k[18]));
     }
     function loadoutAdmin()  { return isMSPAdmin() && loadoutRole() == 'admin'; }
     // 0.19.0: admin or manager, for order approval and settings
@@ -1037,6 +1067,22 @@ service cloud.firestore {
       allow read: if loadoutAdmin();
       allow create: if loadoutMapsWriter() && loadoutMapActivityShape();
       allow update, delete: if false;
+    }
+
+    // ---- Canned Replies and SOPs text (devriz /work/bench/canned/ and /sop/) ----
+    // One document per page: { app, slug, title, version, html, updatedAt }.
+    // Read one at a time (no listing) through that app's switch,
+    // benchAppOpen() above. A page that has not been published yet has no
+    // resource, so its app is taken from the id prefix ('canned-...',
+    // 'sop-...') and the person gets "not found" instead of a refusal.
+    // Nobody writes from a browser: the publish script in the private
+    // bench-docs folder uses the Admin SDK, which bypasses these rules.
+    match /bench_docs/{docId} {
+      allow get: if resource != null
+        ? benchAppOpen(resource.data.app)
+        : benchAppOpen(docId.split('-')[0]);
+      allow list: if false;
+      allow write: if false;
     }
 
     // Everything else under loadout_* (stock, locations, clients, jobs,
