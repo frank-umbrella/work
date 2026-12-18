@@ -8,7 +8,7 @@ with the new account details when the work is done.
 
 Single page, no build step: `index.html` holds the markup, the styles and the
 script. Firebase is loaded as ES modules from Google's CDN. The page is
-`noindex` and is linked from the staff hub (`../bench.html`), not the client
+`noindex` and is linked from the staff hub (`https://devriz.umbrellaautomation.com/work/bench/`), not the client
 page.
 
 ## Roles
@@ -83,6 +83,12 @@ Serve the `work` folder with any static server, for example
 signed-in account on the live Firebase project.
 
 ## Changelog
+
+### v0.8.2 - 2026-12-18
+
+The "Work hub" link now goes straight to the staff bench at its new address,
+devriz.umbrellaautomation.com/work/bench/. Before, it passed through the old
+address and landed on the client page.
 
 ### v0.8.1 - 2026-11-03
 

@@ -49,6 +49,12 @@ See [PLAN.md](PLAN.md) for the full design.
 
 ## Changelog
 
+### 0.5.1 (2026-12-18)
+
+The "Work hub" link now goes straight to the staff bench at its new address,
+devriz.umbrellaautomation.com/work/bench/. Before, it passed through the old
+address and landed on the client page.
+
 ### 0.5.0 (2026-11-06)
 Install on your phone, plus an accessibility pass. Not a milestone; M4 and
 later each move up one minor version.
