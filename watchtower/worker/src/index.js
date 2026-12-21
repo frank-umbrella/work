@@ -3771,7 +3771,15 @@ async function handleCheckin(request, env, ctx) {
       actor: { type: 'agent', id: pcId },
       target: { type: 'host', id: pcId, label: hostname },
       client: resolvedClient,
-      details: { previousCount: hypervPrevPaths.length },
+      // reason (worker 0.7.1): 'not_running' = the files are still on
+      // the host but no VM using them is running; 'files_gone' = the
+      // files from the last alert are no longer listed.
+      details: {
+        previousCount: hypervPrevPaths.length,
+        reason: hypervDecision.clearedReason,
+        stillListed: hypervDecision.stillListed,
+        listedCount: hypervDecision.listedCount,
+      },
     }));
   }
   if (hypervDecision.notify && hypervGatesOpen) {
@@ -3814,7 +3822,7 @@ async function handleCheckin(request, env, ctx) {
     let avhdxLine = null;
     if (hvFlagged.length) {
       const paths = hvFlagged.map((f) => f.path);
-      avhdxLine = `This host also has ${paths.length} Hyper-V checkpoint file${paths.length === 1 ? '' : 's'} older than a day: ${paths.slice(0, 10).join('; ')}${paths.length > 10 ? `; and ${paths.length - 10} more` : ''}`;
+      avhdxLine = `This host also has ${paths.length} Hyper-V checkpoint file${paths.length === 1 ? '' : 's'} older than a day on running virtual machines: ${paths.slice(0, 10).join('; ')}${paths.length > 10 ? `; and ${paths.length - 10} more` : ''}`;
     }
     const components = wsbWarningComponents(issues);
     ctx.waitUntil(logActivity(env, accessToken, {
@@ -4689,17 +4697,47 @@ function capReportForStorage(report) {
   return out;
 }
 
-// Which .avhdx files deserve an alert. All must be 24 hours old or more
-// (files appear normally while a backup runs). Then:
+// Worker 0.7.1: AVHDX files alert only while the virtual machine that
+// uses them is running. The agent sends each VM's Hyper-V state as text
+// (Get-VM .State: Running, Off, Saved, Paused, Starting, Stopping, ...,
+// some with a "Critical" suffix) and each file's vmId / vmName. Running,
+// Starting, Resuming and Reset count as running. Off, Saved, Paused,
+// Stopping, Saving and every other or missing state do not, and neither
+// does a file matched to no VM. Same rule as avhdxAlertable in the
+// dashboard (index.html).
+const HYPERV_RUNNING_STATES = new Set(['running', 'starting', 'resuming', 'reset']);
+
+function avhdxAlertable(vm) {
+  if (!vm || typeof vm !== 'object') return false;
+  const s = String(vm.state == null ? '' : vm.state).trim().toLowerCase().replace(/critical$/, '');
+  return HYPERV_RUNNING_STATES.has(s);
+}
+
+// The VM a file belongs to: by vmId, else by vmName. null for none.
+function hypervVmOfFile(hyperv, f) {
+  const vms = Array.isArray(hyperv && hyperv.vms) ? hyperv.vms : [];
+  const id = String((f && f.vmId) || '').trim().toLowerCase();
+  const name = String((f && f.vmName) || '').trim().toLowerCase();
+  if (!id && !name) return null;
+  return vms.find((v) => v && id && String(v.id || '').trim().toLowerCase() === id)
+    || vms.find((v) => v && name && String(v.name || '').trim().toLowerCase() === name)
+    || null;
+}
+
+// Which .avhdx files deserve an alert. The file's VM must be running
+// (avhdxAlertable), and the file 24 hours old or more (files appear
+// normally while a backup runs). Then:
 //   attached to a VM (the VM runs from it)   any verdict except replica
 //   orphaned / backup_leftover / unknown     yes
 //   user_checkpoint                          only after 7 days
 //   replica                                  never
-// Files with no known age are skipped.
-function flaggedAvhdx(hyperv) {
+// Files with no known age are skipped. opts.ignoreVmState drops the
+// running check; it only tells "cleared" apart from "VM stopped".
+function flaggedAvhdx(hyperv, opts = {}) {
   if (!hyperv || !Array.isArray(hyperv.avhdx)) return [];
   return hyperv.avhdx.filter((f) => {
     if (!f || typeof f.path !== 'string' || !f.path) return false;
+    if (!opts.ignoreVmState && !avhdxAlertable(hypervVmOfFile(hyperv, f))) return false;
     const age = typeof f.ageHours === 'number' ? f.ageHours : null;
     if (age === null || age < HYPERV_AVHDX_MIN_AGE_HOURS) return false;
     if (f.verdict === 'replica') return false;
@@ -4734,6 +4772,11 @@ function _trackedPathKey(p) {
 // Fires when a flagged path appears that was not flagged before, then at
 // most every 7 days while any flagged file remains. Paths that go away
 // do not fire; the list becoming empty logs hyperv_avhdx_cleared.
+// clearedReason says why, so the entry never reads as a merge:
+//   'not_running'  files from the last alert are still on the host, but
+//                  no VM using them is running now
+//   'files_gone'   none of the files from the last alert are listed now
+// A VM that starts again later fires as new (its paths left the list).
 function decideHypervAvhdxAlert(input) {
   const { hyperv, prevLastNotifiedAt, nowMs } = input;
   const prevPaths = Array.isArray(input.prevPaths) ? input.prevPaths : [];
@@ -4750,9 +4793,15 @@ function decideHypervAvhdxAlert(input) {
   const prevSet = new Set(prevPaths.map(_trackedPathKey));
   const newPaths = curTracked.filter((p) => !prevSet.has(p));
   if (!cur.length) {
+    const listed = new Set((hyperv.isHost === true && Array.isArray(hyperv.avhdx) ? hyperv.avhdx : [])
+      .filter((f) => f && f.path).map((f) => _trackedPathKey(f.path)));
+    const stillListed = Array.from(prevSet).filter((p) => listed.has(p)).length;
     return {
       usable: true, flagged: [], newPaths: [], notify: false, reminder: false,
       logFound: false, logCleared: prevPaths.length > 0,
+      clearedReason: prevPaths.length > 0 ? (stillListed > 0 ? 'not_running' : 'files_gone') : null,
+      stillListed,
+      listedCount: listed.size,
       nextPaths: [], nextLastNotifiedAt: null,
     };
   }
@@ -4948,7 +4997,7 @@ async function sendHypervAvhdxEmail(env, p) {
     </div>`).join('');
   const bodyHtml = `
     <p style="font-size:15px;color:#1a1f2b;line-height:1.55;margin:0 0 16px;">
-      Checkpoint (.avhdx) files older than a day were found on this Hyper-V host. They can stop backups from completing cleanly, and a VM that runs from a checkpoint file for a long time leaves its main disk out of date. Watchtower only reports this; it has not changed anything. Review in Hyper-V Manager before merging or deleting anything.
+      Checkpoint (.avhdx) files older than a day were found for virtual machines that are running on this Hyper-V host (files on virtual machines that are not running are left out). They can stop backups from completing cleanly, and a VM that runs from a checkpoint file for a long time leaves its main disk out of date. Watchtower only reports this; it has not changed anything. Review in Hyper-V Manager before merging or deleting anything.
     </p>
     ${runningHtml}
     ${groupsHtml}

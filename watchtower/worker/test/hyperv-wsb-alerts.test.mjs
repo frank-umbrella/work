@@ -193,7 +193,7 @@ const warnChats = () => chats.filter((c) => c.event === 'wsb_backup_warnings');
 // ----- Hyper-V: pure flagging rules -----
 await test('flagging rules: 24 h minimum, user checkpoints after 7 days, attached always, replica never', () => {
   const f = (o) => file('x.avhdx', o);
-  const flagged = (list) => sandbox.flaggedAvhdx({ avhdx: list }).map((x) => x.fileName);
+  const flagged = (list) => sandbox.flaggedAvhdx({ avhdx: list, vms: [VM_SQL] }).map((x) => x.fileName);
   assert.deepEqual(flagged([f({ ageHours: 23.9 })]), [], 'under 24 h');
   assert.deepEqual(flagged([f({ ageHours: 24 })]), ['x.avhdx']);
   assert.deepEqual(flagged([f({ ageHours: 30, verdict: 'backup_leftover' })]), ['x.avhdx']);
@@ -344,9 +344,9 @@ await test('many files: 10 paths per VM, "and N more", counts and folder, chat b
   assert.ok(c.raw.length < 16000, `chat body ${c.raw.length} bytes`);
   assert.match(c.raw, /SQL01: 185 files/);
   assert.match(c.raw, /and 175 more/);
-  assert.match(c.raw, /and 20 more/);
+  assert.doesNotMatch(c.raw, /GHOST/, 'files matched to no VM do not alert');
   assert.match(c.raw, /in D:\\\\Hyper-V\\\\Virtual Hard Disks/);
-  assert.match(c.raw, /215 files/);
+  assert.match(c.raw, /185 files/);
   const stored = plain(AGENT).report.hyperv;
   assert.equal(stored.avhdx.length, 200, 'stored list capped');
   assert.equal(stored.truncated, true);
@@ -374,6 +374,99 @@ await test('non-host endpoints: isHost false writes empty state and never alerts
   await checkin(rep({ hyperv: { isHost: false } }));
   assert.equal(hvChats().length, 0);
   assert.deepEqual(Array.from(plain(AGENT).hypervAvhdxPaths), []);
+});
+
+// ----- Hyper-V: alert only while the VM is running (worker 0.7.1) -----
+const VM_OFF = { ...VM_SQL, id: 'vm-2', name: 'ARCHIVE01', state: 'Off', uptimeSec: 0, runningOnAvhdx: false, avhdxCount: 2 };
+const OFF_A = file(`ARCHIVE01_D_${G(11)}.avhdx`, { vmId: 'vm-2', vmName: 'ARCHIVE01', verdict: 'backup_leftover' });
+const OFF_B = file(`ARCHIVE01_D_${G(12)}.avhdx`, { vmId: 'vm-2', vmName: 'ARCHIVE01', verdict: 'orphaned' });
+const withState = (vm, state) => ({ ...vm, state });
+
+await test('state rule: running, starting, resuming, reset count; off, saved, paused, stopping, missing do not', () => {
+  const yes = ['Running', 'running', 'Starting', 'Resuming', 'Reset', 'RunningCritical'];
+  const no = ['Off', 'Saved', 'Paused', 'Stopping', 'Saving', 'Pausing', 'FastSaved', 'OffCritical', 'Other', '', null, undefined];
+  for (const s of yes) assert.equal(sandbox.avhdxAlertable({ state: s }), true, String(s));
+  for (const s of no) assert.equal(sandbox.avhdxAlertable({ state: s }), false, String(s));
+  assert.equal(sandbox.avhdxAlertable(null), false, 'no VM');
+});
+
+await test('running VM with AVHDX files alerts', async () => {
+  seed();
+  await checkin(rep({ hyperv: hv([RUNNING, ORPHAN]) }));
+  assert.equal(hvChats().length, 1);
+  assert.equal(activities('hyperv_avhdx_found').length, 1);
+});
+
+await test('off VM with AVHDX files does not alert', async () => {
+  seed();
+  await checkin(rep({ hyperv: hv([OFF_A, OFF_B], [VM_OFF]) }));
+  assert.equal(hvChats().length, 0);
+  assert.equal(activities('hyperv_avhdx_found').length, 0);
+  assert.deepEqual(Array.from(plain(AGENT).hypervAvhdxPaths), []);
+  assert.equal(plain(AGENT).report.hyperv.avhdx.length, 2, 'files are still stored for the panel');
+});
+
+await test('missing state, or no VM at all, does not alert', async () => {
+  seed();
+  await checkin(rep({ hyperv: hv([OFF_A], [withState(VM_OFF, null)]) }));
+  await checkin(rep({ hyperv: hv([file('LOOSE.avhdx', { vmId: null, vmName: null })], [VM_OFF]) }));
+  assert.equal(hvChats().length, 0);
+});
+
+await test('mixed host: alerts only for the running VM and names only it', async () => {
+  seed();
+  await checkin(rep({ hyperv: hv([RUNNING, ORPHAN, OFF_A, OFF_B], [VM_SQL, VM_OFF]) }));
+  assert.equal(hvChats().length, 1);
+  const raw = hvChats()[0].raw;
+  assert.match(raw, /SQL01/);
+  assert.doesNotMatch(raw, /ARCHIVE01/);
+  assert.match(raw, /2 files/);
+  assert.equal(plain(AGENT).hypervAvhdxPaths.length, 2, 'only the running VM is tracked');
+});
+
+await test('off, then started: alerts at the next report', async () => {
+  seed();
+  await checkin(rep({ hyperv: hv([OFF_A, OFF_B], [VM_OFF]) }));
+  assert.equal(hvChats().length, 0);
+  await checkin(rep({ hyperv: hv([OFF_A, OFF_B], [withState(VM_OFF, 'Running')]) }));
+  assert.equal(hvChats().length, 1, 'first alert after the VM starts');
+  assert.match(hvChats()[0].raw, /ARCHIVE01/);
+  assert.equal(activities('hyperv_avhdx_found').length, 1);
+});
+
+await test('running, then shut down: stops alerting and the entry says the files are still there', async () => {
+  seed();
+  await checkin(rep({ hyperv: hv([OFF_A, OFF_B], [withState(VM_OFF, 'Running')]) }));
+  assert.equal(hvChats().length, 1);
+  await checkin(rep({ hyperv: hv([OFF_A, OFF_B], [VM_OFF]) }));
+  assert.equal(hvChats().length, 1, 'no message when the VM stops');
+  const cleared = activities('hyperv_avhdx_cleared');
+  assert.equal(cleared.length, 1);
+  assert.equal(cleared[0].details.reason, 'not_running');
+  assert.equal(cleared[0].details.stillListed, 2);
+  // Started again: alerts again, not held back by the old state.
+  await checkin(rep({ hyperv: hv([OFF_A, OFF_B], [withState(VM_OFF, 'Running')]) }));
+  assert.equal(hvChats().length, 2);
+});
+
+await test('files merged away: the cleared entry says the files are gone', async () => {
+  seed();
+  await checkin(rep({ hyperv: hv([RUNNING]) }));
+  await checkin(rep({ hyperv: hv([]) }));
+  const cleared = activities('hyperv_avhdx_cleared');
+  assert.equal(cleared.length, 1);
+  assert.equal(cleared[0].details.reason, 'files_gone');
+  assert.equal(cleared[0].details.listedCount, 0);
+});
+
+await test('one of two running VMs shuts down: silent, and the other stays tracked', async () => {
+  seed();
+  await checkin(rep({ hyperv: hv([RUNNING, OFF_A], [VM_SQL, withState(VM_OFF, 'Running')]) }));
+  assert.equal(hvChats().length, 1);
+  await checkin(rep({ hyperv: hv([RUNNING, OFF_A], [VM_SQL, VM_OFF]) }));
+  assert.equal(hvChats().length, 1);
+  assert.equal(activities('hyperv_avhdx_cleared').length, 0);
+  assert.equal(plain(AGENT).hypervAvhdxPaths.length, 1);
 });
 
 // ----- WSB completed with warnings -----
@@ -428,7 +521,7 @@ await test('warnings alert mentions flagged checkpoint files on the same host', 
   seed();
   await checkin(rep({ wsb: wsb(JOB1), hyperv: hv([RUNNING]) }));
   assert.equal(warnChats().length, 1);
-  assert.match(warnChats()[0].raw, /This host also has 1 Hyper-V checkpoint file older than a day: D:\\\\Hyper-V\\\\Virtual Hard Disks\\\\SQL01_C_00000001/);
+  assert.match(warnChats()[0].raw, /This host also has 1 Hyper-V checkpoint file older than a day on running virtual machines: D:\\\\Hyper-V\\\\Virtual Hard Disks\\\\SQL01_C_00000001/);
   resetStore();
   seed();
   await checkin(rep({ wsb: wsb(JOB1) }));
@@ -473,6 +566,13 @@ await test('code helper mirrors the agent table', () => {
   assert.match(sandbox.describeWsbCode('800423F0'), /Inconsistent/);
   assert.match(sandbox.describeWsbCode('80004005'), /Unspecified/);
   assert.equal(sandbox.describeWsbCode('12345678'), null);
+});
+
+await test('WSB warnings line leaves out files on a VM that is off', async () => {
+  seed();
+  await checkin(rep({ wsb: wsb(JOB1), hyperv: hv([OFF_A], [VM_OFF]) }));
+  assert.equal(warnChats().length, 1);
+  assert.doesNotMatch(warnChats()[0].raw, /checkpoint file/);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

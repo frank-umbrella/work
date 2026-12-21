@@ -9,6 +9,12 @@
 // fixes). Patch-level no-op bumps don't need entries -- only stuff a
 // human reader would want to know about.
 export const CHANGELOG = [
+  { version: "0.14.196", date: "2026-12-21", changes: [
+    "AVHDX alerts now only fire for virtual machines that are running. A virtual machine that is switched off with leftover AVHDX files is still listed in the endpoint panel, but it no longer counts as a warning.",
+    "That covers every place the alert shows: the endpoint's status, Needs attention, the alert chip, the TV wall, Reports and the documentation pack's Open problems, and the chat message and email (worker 0.7.1). AVHDX files that belong to no virtual machine no longer alert either.",
+    "In the Hyper-V section each group of files shows its virtual machine's state, such as Virtual machine is off, State not reported or Not attached to a virtual machine, with a note that those files do not raise an alert. A virtual machine that is started again alerts at the host's next check-in.",
+    "When a virtual machine with alerted files stops, Activity says the alert ended because the virtual machine is no longer running and that the files are still on the host, so it does not read as if they were merged.",
+  ] },
   { version: "0.14.195", date: "2026-12-16", changes: [
     "Fixed: with the Endpoints list filtered down to a few rows, such as one client, the page scrolled far past the footer into empty space. Hidden labels in the filter panel were being placed below the page and stretching it.",
   ] },

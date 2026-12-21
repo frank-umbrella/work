@@ -777,6 +777,17 @@ thing to surface.
   `webhookHypervAvhdx` (default on), `emailHypervAvhdx` (default off).
   Per endpoint: `monitorHyperv: false`, host snooze, `eventSnoozes.hyperv`,
   retired.
+- **Running VMs only (dashboard 0.14.196, worker 0.7.1).** Owner's ask:
+  "We should only be alerted of virtual machines online running avhdx
+  files, not if they are offline." One predicate per side,
+  `avhdxAlertable(vm)` in index.html and worker/src/index.js: the file's
+  VM (by vmId, else vmName) must have state Running, Starting, Resuming
+  or Reset (a Critical suffix is ignored). Off, Saved, Paused, Stopping,
+  other and missing states, and files matched to no VM, do not alert but
+  stay listed in the panel with a muted label. Paused does not count:
+  the guest is not executing and the existing code already shows Paused
+  as not running. The agent already sends `vms[].state`; no agent change.
+  The cleared activity carries `reason: not_running | files_gone`.
 - **Alert "WSB completed with warnings".** Once per job
   (`wsbWarningsJobAt`), only when the job's result is Success, so a
   failed job keeps its single failure alert. Lists component names and

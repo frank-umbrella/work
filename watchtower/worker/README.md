@@ -68,6 +68,22 @@ is an in-memory fake.
 
 ## Changes
 
+- **0.7.1**: AVHDX alerts only for virtual machines that are running.
+  The owner asked to hear about leftover checkpoint files only when the
+  virtual machine using them is online; a switched-off VM with old
+  AVHDX files is not urgent. `avhdxAlertable(vm)` reads the Hyper-V
+  state the agent already sends (`report.hyperv.vms[].state`): Running,
+  Starting, Resuming and Reset (with or without the Critical suffix)
+  count; Off, Saved, Paused, Stopping and any other or missing state do
+  not, and neither does a file matched to no VM. Such files are still
+  stored for the dashboard, they just leave the alert (chat, email,
+  activity, the WSB warnings line). A VM that starts later alerts at the
+  next check-in. When the last alerted VM stops, the
+  `hyperv_avhdx_cleared` entry carries `details.reason: 'not_running'`
+  (files still on the host) or `'files_gone'`, so it never reads as if
+  the files were merged; no chat message or email is sent for either.
+  On the first check-in after deploy, a host whose only alerted files
+  sit on a stopped VM or on no VM logs one such cleared entry.
 - **0.7.0**: Dell hardware alerts (agent 0.14.59). Until now Watchtower
   only heard about Dell storage; a failing DIMM, a dead power supply or
   fan, or an overheating server went unnoticed until someone looked at

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- The version in this title is also set from APP_VERSION at boot; bump both. -->
-<title>Watchtower v0.14.195 &middot; Umbrella Automation</title>
+<title>Watchtower v0.14.196 &middot; Umbrella Automation</title>
 <meta name="description" content="Internal monitoring dashboard for Umbrella Automation client endpoints.">
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -3576,7 +3576,7 @@ const firebaseConfig = {
 // Release chore: also bump the version chip in docs.html (hard-coded
 // there) and the <title> literal at the top of this file, and add the
 // release's entry at the top of changelog.js.
-const APP_VERSION = "0.14.195";
+const APP_VERSION = "0.14.196";
 const ALLOWED_DOMAIN = "umbrellaautomation.com";
 const WORKER_URL = "https://watchtower-worker.umbrelladev.workers.dev";
 
@@ -4840,7 +4840,7 @@ function computeEndpointHealth(agent) {
       issues.push({ kind: 'bad', icon: STATUS_ICON.bad, label: hvm.runningCritical.length === 1 ? `${names[0]} running from a checkpoint file` : `${hvm.runningCritical.length} VMs running from checkpoint files`, detail: `${names.join(', ')}: the attached disk is an .avhdx checkpoint file, not the base disk. Open the Hyper-V section in the drawer. Watchtower only reports this; it never merges or deletes anything.` });
     }
     if (hvm.flaggedCount) {
-      issues.push({ kind: 'warn', icon: STATUS_ICON.warn, label: `${hvm.flaggedCount} checkpoint file${hvm.flaggedCount === 1 ? '' : 's'} found`, detail: 'AVHDX files a day or older that are orphaned, left over from a backup or not explained. They can make Windows Server Backup skip the VM.' });
+      issues.push({ kind: 'warn', icon: STATUS_ICON.warn, label: `${hvm.flaggedCount} checkpoint file${hvm.flaggedCount === 1 ? '' : 's'} found`, detail: 'AVHDX files a day or older on a running virtual machine that are orphaned, left over from a backup or not explained. They can make Windows Server Backup skip the VM. Files on virtual machines that are not running are listed in the Hyper-V section but do not count here.' });
     }
   }
   // The VM's own endpoint carries what its host reports about it.
@@ -5244,6 +5244,26 @@ function hypervMissing(a) {
   return !!(s.isHypervisor || findGuestVms(a).length);
 }
 function _hvLower(v) { return String(v == null ? "" : v).trim().toLowerCase(); }
+// v0.14.196: AVHDX files raise an alert only while the VM using them is
+// running. Hyper-V's own state words (Get-VM .State, some with a
+// "Critical" suffix): Running, Starting, Resuming and Reset count as
+// running. Off, Saved, Paused, Stopping and any other or missing state do
+// not, and a file matched to no VM never does. The files stay listed in
+// the panel. Same rule as avhdxAlertable in the worker.
+const HV_RUNNING_STATES = new Set(["running", "starting", "resuming", "reset"]);
+function avhdxAlertable(vm) {
+  if (!vm || typeof vm !== "object") return false;
+  return HV_RUNNING_STATES.has(_hvLower(vm.state).replace(/critical$/, ""));
+}
+// Muted words for files that do not alert because of their VM.
+function hvQuietLabel(vm) {
+  if (!vm) return "Not attached to a virtual machine";
+  const s = String(vm.state == null ? "" : vm.state).trim();
+  if (!s) return "State not reported";
+  const k = _hvLower(s).replace(/critical$/, "");
+  const words = { off: "off", saved: "saved", paused: "paused", stopping: "stopping", saving: "saving", pausing: "pausing", hibernated: "hibernated", fastsaved: "saved" };
+  return words[k] ? `Virtual machine is ${words[k]}` : `Virtual machine is not running (${s})`;
+}
 function _hvIsAvhdx(d) { return !!(d && (d.isAvhdx === true || /\.avhdx$/i.test(String(d.path || d.fileName || "")))); }
 // Everything the drawer, filters, stats and exports need, worked out
 // once per report. Cached on the report object, which is replaced on
@@ -5274,12 +5294,24 @@ function hvModel(a) {
     const vm = (id && vmsRaw.find(v => _hvLower(v.id) === id)) || (name && vmsRaw.find(v => _hvLower(v.name) === name)) || null;
     return vm;
   };
-  for (const f of files) f.vm = vmKeyOf(f);
+  // f.flagged needs the VM running (v0.14.196); f.quiet marks a file
+  // that would be flagged if its VM were running.
+  for (const f of files) {
+    f.vm = vmKeyOf(f);
+    f.vmRunning = avhdxAlertable(f.vm);
+    f.quiet = f.flagged && !f.vmRunning;
+    f.flagged = f.flagged && f.vmRunning;
+  }
   const vms = vmsRaw.map(v => {
     const disks = (Array.isArray(v.disks) ? v.disks : []).filter(d => d && typeof d === "object");
     const mine = files.filter(f => f.vm === v);
     const attachedDisks = disks.filter(_hvIsAvhdx);
-    const runningOnAvhdx = typeof v.runningOnAvhdx === "boolean" ? v.runningOnAvhdx : attachedDisks.length > 0;
+    // attachedAvhdx: Hyper-V lists an .avhdx as an attached disk.
+    // runningOnAvhdx: that, and the VM is running (v0.14.196), so every
+    // "running from a checkpoint file" line, count and alert reads true.
+    const attachedAvhdx = typeof v.runningOnAvhdx === "boolean" ? v.runningOnAvhdx : attachedDisks.length > 0;
+    const vmRunning = avhdxAlertable(v);
+    const runningOnAvhdx = attachedAvhdx && vmRunning;
     const count = typeof v.avhdxCount === "number" ? v.avhdxCount : mine.length;
     const totalBytes = typeof v.avhdxTotalBytes === "number" ? v.avhdxTotalBytes : mine.reduce((s, f) => s + (Number(f.sizeBytes) || 0), 0);
     let oldestMs = toMs(v.oldestAvhdxAt);
@@ -5295,7 +5327,7 @@ function hvModel(a) {
     const isReplica = (attachedFile && attachedFile.verdict === "replica") || /replica/i.test(String(v.replicationMode || "")) && v.replicationMode !== "Primary";
     const critical = runningOnAvhdx && !isReplica && (attachedAgeMs === null || attachedAgeMs >= HV_STALE_MS);
     const flagged = mine.filter(f => f.flagged).length;
-    return { vm: v, disks, files: mine, attachedDisks, attachedFile, attachedAgeMs, runningOnAvhdx, critical, count, totalBytes, oldestMs, flagged };
+    return { vm: v, disks, files: mine, attachedDisks, attachedFile, attachedAgeMs, attachedAvhdx, vmRunning, runningOnAvhdx, critical, count, totalBytes, oldestMs, flagged };
   });
   for (const f of files) {
     const mv = f.vm ? vms.find(x => x.vm === f.vm) : null;
@@ -5306,6 +5338,8 @@ function hvModel(a) {
   const m = {
     h, vms, files, totalCount, totalBytes, collectedMs,
     flaggedCount: files.filter(f => f.flagged).length,
+    // Files listed but left out of alerts because their VM is not running.
+    quietCount: files.filter(f => !f.vmRunning).length,
     running: vms.filter(x => x.runningOnAvhdx),
     runningCritical: vms.filter(x => x.critical),
   };
@@ -5313,7 +5347,7 @@ function hvModel(a) {
   return m;
 }
 // "Checkpoint files found": any .avhdx 24 h or older that is orphaned,
-// left over from a backup or not explained.
+// left over from a backup or not explained, on a VM that is running.
 // A guest endpoint (one running inside a VM) matches too when its host
 // reports that VM with flagged files, so the VM's own row shows up in
 // the filter beside the host's.
@@ -8191,7 +8225,7 @@ const NOTIF_TYPES = [
     email: { key: "backupDiskAged", dflt: true }, chat: { key: "webhookBackupDiskAged", dflt: true } },
   // v0.14.191: Hyper-V checkpoint files and backup warnings. Chat on by
   // default, email off, matching the worker's defaults for these keys.
-  { id: "hvAvhdx", name: "Checkpoint (AVHDX) files found on a Hyper-V host", desc: "A VM running from a checkpoint file, or .avhdx files a day or older that nothing explains. Needs agent " + HYPERV_MIN_AGENT + " or newer.",
+  { id: "hvAvhdx", name: "Checkpoint (AVHDX) files found on a Hyper-V host", desc: "A running VM working from a checkpoint file, or .avhdx files a day or older that nothing explains on a running VM. Files on VMs that are off do not alert. Needs agent " + HYPERV_MIN_AGENT + " or newer.",
     email: { key: "emailHypervAvhdx", dflt: false }, chat: { key: "webhookHypervAvhdx", dflt: true } },
   { id: "wsbWarn", name: "Backup finished with warnings or skipped items", desc: "Windows Server Backup succeeded but skipped a VM or volume, or logged a warning. Needs agent " + HYPERV_MIN_AGENT + " or newer.",
     email: { key: "emailWsbWarnings", dflt: false }, chat: { key: "webhookWsbWarnings", dflt: true } },
@@ -10665,7 +10699,12 @@ const ACTIVITY_MIRROR_KINDS = {
 function hvActivityText(e) {
   const d = (e && e.details) || {};
   const title = e.type === "hyperv_avhdx_cleared" ? "Checkpoint files cleared" : "Checkpoint files found";
-  if (e.type === "hyperv_avhdx_cleared") return { title, detail: "" };
+  // details.reason (worker 0.7.1) keeps "cleared" from reading as a merge.
+  if (e.type === "hyperv_avhdx_cleared") {
+    if (d.reason === "not_running") return { title: "Checkpoint file alert ended", detail: "The virtual machine using these AVHDX files is no longer running, or they belong to none. The files are still on the host and listed in the Hyper-V section." };
+    if (d.reason === "files_gone") return { title, detail: Number(d.listedCount) === 0 ? "No AVHDX files found." : "The AVHDX files from the last alert are no longer on the host." };
+    return { title, detail: "" };
+  }
   const n = Number(d.count ?? d.avhdxCount);
   const names = Array.isArray(d.vmNames) ? d.vmNames.filter(Boolean) : (d.vmName ? [d.vmName] : []);
   const parts = [];
@@ -15965,7 +16004,7 @@ function renderDrawer(pcId) {
       <div class="toggle-row" style="margin-top:10px;">
         <div>
           <div class="label">Hyper-V checkpoint monitoring</div>
-          <div class="desc">Alerts when a VM on this host runs from a checkpoint (.avhdx) file or old checkpoint files pile up. Turn off to stop those alerts for this host only; the Hyper-V section still shows what the agent finds. To pause them for a while instead, snooze Hyper-V checkpoint files on the Events tab.</div>
+          <div class="desc">Alerts when a running VM on this host runs from a checkpoint (.avhdx) file or old checkpoint files pile up for it. VMs that are not running do not alert. Turn off to stop those alerts for this host only; the Hyper-V section still shows what the agent finds. To pause them for a while instead, snooze Hyper-V checkpoint files on the Events tab.</div>
         </div>
         <label class="switch"><input type="checkbox" data-cfg="monitorHyperv" aria-label="Hyper-V checkpoint monitoring" ${cfg.monitorHyperv !== false && a.monitorHyperv !== false ? "checked" : ""}><span class="slider"></span></label>
       </div>` : ""}
@@ -17020,6 +17059,8 @@ function hvGuestBlockHtml(a) {
         <li>Hyper-V on ${esc(hostName)} lists that file as this VM's attached disk. ${esc(hvAsOfText(m))}</li>
       </ul>
     </div>`;
+  } else if (!row.vmRunning && (row.attachedAvhdx || row.files.length)) {
+    alertHtml = `<p class="dt-note">${esc(hvQuietLabel(v))}. Hyper-V on ${esc(hostName)} lists ${row.attachedAvhdx ? "a checkpoint file as this VM's disk" : `${row.files.length} checkpoint file${row.files.length === 1 ? "" : "s"} for this VM`}. AVHDX files on virtual machines that are not running do not raise an alert.</p>`;
   } else if (row.flagged > 0) {
     alertHtml = `<p class="ep-act-note">${icon("triangle-alert", { size: 14 })} The host has ${row.flagged} checkpoint file${row.flagged === 1 ? "" : "s"} for this VM that ${row.flagged === 1 ? "is" : "are"} a day or older and not explained. The VM is not running from ${row.flagged === 1 ? "it" : "them"}.</p>`;
   }
@@ -17111,12 +17152,12 @@ function hypervSectionHtml(a) {
   const groups = [];
   for (const row of m.vms) if (row.files.length) groups.push({ key: row.vm.id || row.vm.name, name: row.vm.name || "Unnamed VM", files: row.files, row });
   const loose = files.filter(f => !f.vm);
-  if (loose.length) groups.push({ key: "none", name: "Not matched to a VM", files: loose, row: null });
+  if (loose.length) groups.push({ key: "none", name: "Unmatched files", files: loose, row: null });
   groups.sort((x, y) => ((y.row && y.row.runningOnAvhdx ? 1 : 0) - (x.row && x.row.runningOnAvhdx ? 1 : 0)) || (y.files.length - x.files.length) || x.name.localeCompare(y.name));
   // The folder shows once in a group's heading when every file in the
   // group shares it, and on the row only when it differs.
   const fileCols = (commonDir) => [
-    { key: "file", label: "File", card: "wide", sort: f => f.fileName || f.path, html: f => `${esc(f.fileName || String(f.path || "").split("\\").pop() || "") || NO_VALUE}${f.attached ? ` <span class="badge bad" data-tip="The VM is running from this file right now.">Attached</span>` : ""}${(f.dir || f.path) && _hvLower(f.dir) !== _hvLower(commonDir) ? _hvPathLine(f.dir || f.path, f.fileName) : ""}` },
+    { key: "file", label: "File", card: "wide", sort: f => f.fileName || f.path, html: f => `${esc(f.fileName || String(f.path || "").split("\\").pop() || "") || NO_VALUE}${f.attached ? (f.vmRunning ? ` <span class="badge bad" data-tip="The VM is running from this file right now.">Attached</span>` : ` <span class="badge muted" data-tip="Hyper-V lists this file as the VM's disk. The VM is not running, so it does not raise an alert.">Attached</span>`) : ""}${(f.dir || f.path) && _hvLower(f.dir) !== _hvLower(commonDir) ? _hvPathLine(f.dir || f.path, f.fileName) : ""}` },
     { key: "size", label: "Size", width: "76px", cls: "num", sort: f => Number(f.sizeBytes) || null, html: f => fmtBytesHuman(f.sizeBytes) ? esc(fmtBytesHuman(f.sizeBytes)) : NO_VALUE },
     { key: "made", label: "Made", width: "124px", sort: f => f.createdMs, colTip: "When the file was created, with its age.", html: f => `${_hvDate(f.createdMs)}${f.ageMs !== null ? `<span class="dt-sub">${esc(hvDur(f.ageMs))} old</span>` : ""}${f.fresh ? `<span class="hv-fresh">Under 24 hours old: may belong to a backup still running.</span>` : ""}` },
     { key: "verdict", label: "What it is", width: "140px", sort: f => HV_VERDICTS[f.verdict].word, html: f => { const v = HV_VERDICTS[f.verdict]; return `<span class="badge ${v.kind} hv-verdict" tabindex="0" data-tip="${esc(v.tip)}">${esc(v.word)}</span>`; } },
@@ -17129,7 +17170,7 @@ function hypervSectionHtml(a) {
     const d0 = g.files[0].dir || "";
     const commonDir = d0 && g.files.every(f => _hvLower(f.dir) === _hvLower(d0)) ? d0 : "";
     return `<div class="hv-group">
-      <div class="hv-group-head"><b>${esc(g.name)}</b><span class="meta">${n} file${n === 1 ? "" : "s"}${shownNote}${fmtBytesHuman(g.row ? g.row.totalBytes || bytes : bytes) ? ` &middot; ${esc(fmtBytesHuman(g.row ? g.row.totalBytes || bytes : bytes))}` : ""}</span></div>
+      <div class="hv-group-head"><b>${esc(g.name)}</b>${g.row && g.row.vmRunning ? ` ${_hvStateBadge(g.row.vm.state)}` : ` <span class="badge muted">${esc(hvQuietLabel(g.row ? g.row.vm : null))}</span>`}<span class="meta">${n} file${n === 1 ? "" : "s"}${shownNote}${fmtBytesHuman(g.row ? g.row.totalBytes || bytes : bytes) ? ` &middot; ${esc(fmtBytesHuman(g.row ? g.row.totalBytes || bytes : bytes))}` : ""}</span></div>
       ${commonDir ? `<div class="hv-group-dir"><span class="meta">In</span>${_hvPathLine(commonDir, "this folder")}</div>` : ""}
       ${detailTableHtml(`dt-hv-f${i}`, { label: `Checkpoint files for ${g.name}`, rows: fileOrder(g.files), preview: 10, noun: ["file", "files"], cols: fileCols(commonDir) })}
     </div>`;
@@ -17139,7 +17180,7 @@ function hypervSectionHtml(a) {
   const truncNote = (h.truncated === true || m.totalCount > listedCount)
     ? `<p class="dt-note">Showing ${listedCount} of ${m.totalCount} files: the agent sends the attached files first, then the oldest, up to ${listedCount}. The counts and sizes above cover all ${m.totalCount}.</p>` : "";
   const summary = m.totalCount
-    ? `<div class="dt-summary"><span><b>${m.totalCount}</b> file${m.totalCount === 1 ? "" : "s"}${fmtBytesHuman(m.totalBytes) ? `, ${esc(fmtBytesHuman(m.totalBytes))}` : ""}${m.flaggedCount ? ` &middot; <span class="badge warn">${m.flaggedCount} a day or older and not explained</span>` : ""}</span></div>`
+    ? `<div class="dt-summary"><span><b>${m.totalCount}</b> file${m.totalCount === 1 ? "" : "s"}${fmtBytesHuman(m.totalBytes) ? `, ${esc(fmtBytesHuman(m.totalBytes))}` : ""}${m.flaggedCount ? ` &middot; <span class="badge warn">${m.flaggedCount} a day or older and not explained</span>` : ""}</span></div>${m.quietCount ? `<p class="dt-note">AVHDX files on virtual machines that are not running are listed here but do not raise an alert.</p>` : ""}`
     : "";
   const scanned = dirs.length
     ? `<details class="hv-scanned"><summary class="meta">Folders searched (${dirs.length})</summary>${dirs.map(d => `<div>${_hvPathLine(d, "this folder")}</div>`).join("")}</details>` : "";

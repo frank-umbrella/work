@@ -1034,7 +1034,11 @@ function buildFixtures(now) {
   //   HSL-PRINT-01   generation 1, boots from IDE; a checkpoint made on
   //                  purpose 6 hours ago (the "under 24 hours" case)
   //   HSL-CASEDB-01  a Replica copy, off, with replica recovery points
-  // Plus two .avhdx files in an old folder that no VM points at.
+  //   HSL-ARCHIVE-01 switched off with two backup leftovers, one of them
+  //                  its attached disk (v0.14.196: listed, no alert,
+  //                  because the VM is not running)
+  // Plus two .avhdx files in an old folder that no VM points at (also
+  // listed without an alert since v0.14.196).
   const HV_DIR = "E:\\Hyper-V\\Virtual Hard Disks";
   const hvGuid = (n) => {
     const h = (x, len) => ((x * 2654435761) >>> 0).toString(16).padStart(8, "0").repeat(2).slice(0, len).toUpperCase();
@@ -1047,6 +1051,7 @@ function buildFixtures(now) {
     file: { id: "5a3e1c20-0000-4000-8000-0000000f1e01", name: "HSL-FILE-01" },
     print: { id: "5a3e1c20-0000-4000-8000-00000000b701", name: "HSL-PRINT-01" },
     casedb: { id: "5a3e1c20-0000-4000-8000-00000000cd01", name: "HSL-CASEDB-01" },
+    archive: { id: "5a3e1c20-0000-4000-8000-00000000a201", name: "HSL-ARCHIVE-01" },
   };
   const fileDir = `${HV_DIR}\\HSL-FILE-01\\Client files archive`;
   const fileAvhdx = [];
@@ -1064,7 +1069,8 @@ function buildFixtures(now) {
   const replicaAvhdx = [14, 7, 1].map((dAgo, i) => hvFile(`${HV_DIR}\\Replica\\HSL-CASEDB-01`, `HSL-CASEDB-01_${hvGuid(120 + i)}.avhdx`, { ago: dAgo * D, size: Math.round((4 + i) * GB), vmId: hvVm.casedb.id, vmName: hvVm.casedb.name, verdict: "replica" }));
   const looseAvhdx = [hvFile(`${HV_DIR}\\Old`, `OLD-SCAN-VM_${hvGuid(200)}.avhdx`, { ago: 400 * D, size: Math.round(11 * GB), verdict: "orphaned" }),
     hvFile(`${HV_DIR}\\Old`, `OLD-SCAN-VM_${hvGuid(201)}.avhdx`, { ago: 380 * D, size: Math.round(3 * GB), verdict: "unknown" })];
-  const allAvhdx = [...fileAvhdx, printAvhdx, ...replicaAvhdx, ...looseAvhdx];
+  const archiveAvhdx = [60, 31].map((dAgo, i) => hvFile(`${HV_DIR}\\HSL-ARCHIVE-01`, `HSL-ARCHIVE-01_Data_${hvGuid(140 + i)}-AutoRecovery.avhdx`, { ago: dAgo * D, size: Math.round((9 + i * 3) * GB), vmId: hvVm.archive.id, vmName: hvVm.archive.name, attached: i === 1, verdict: "backup_leftover" }));
+  const allAvhdx = [...fileAvhdx, printAvhdx, ...replicaAvhdx, ...archiveAvhdx, ...looseAvhdx];
   const sumBytes = (list) => list.reduce((s, f) => s + f.sizeBytes, 0);
   const hvDisk = (type, num, loc, dir, name, sizeGB, o = {}) => ({ controllerType: type, controllerNumber: num, controllerLocation: loc, path: `${dir}\\${name}`, fileName: name, isAvhdx: /\.avhdx$/i.test(name), sizeBytes: Math.round(sizeGB * GB), exists: o.exists !== false });
   const hypervSample = {
@@ -1099,10 +1105,16 @@ function buildFixtures(now) {
         disks: [hvDisk("SCSI", 0, 0, `${HV_DIR}\\Replica\\HSL-CASEDB-01`, "HSL-CASEDB-01_OS.vhdx", 200)],
         checkpoints: replicaAvhdx.map((f, i) => ({ name: `Recovery point ${i + 1} (sample)`, type: "Replica", createdAt: f.createdAt, parentName: i ? `Recovery point ${i} (sample)` : null })),
         runningOnAvhdx: false, avhdxCount: replicaAvhdx.length, avhdxTotalBytes: sumBytes(replicaAvhdx), oldestAvhdxAt: replicaAvhdx[0].createdAt },
+      { ...hvVm.archive, state: "Off", generation: 2, configVersion: "9.0", uptimeSec: 0,
+        checkpointsEnabled: true, checkpointType: "Production", automaticCheckpoints: false,
+        autoStartAction: "Nothing", autoStartDelaySec: 0, autoStopAction: "ShutDown", replicationMode: "None",
+        disks: [hvDisk("SCSI", 0, 0, `${HV_DIR}\\HSL-ARCHIVE-01`, archiveAvhdx[1].fileName, 12)],
+        checkpoints: [{ name: "Backup checkpoint (sample)", type: "Recovery", createdAt: archiveAvhdx[0].createdAt, parentName: null }],
+        runningOnAvhdx: true, avhdxCount: archiveAvhdx.length, avhdxTotalBytes: sumBytes(archiveAvhdx), oldestAvhdxAt: archiveAvhdx[0].createdAt },
     ],
     avhdx: allAvhdx,
     avhdxCount: allAvhdx.length, avhdxTotalBytes: sumBytes(allAvhdx),
-    scannedDirs: [HV_DIR, `${HV_DIR}\\HSL-FILE-01`, fileDir, `${HV_DIR}\\HSL-PRINT-01`, `${HV_DIR}\\Replica\\HSL-CASEDB-01`, `${HV_DIR}\\Old`],
+    scannedDirs: [HV_DIR, `${HV_DIR}\\HSL-FILE-01`, fileDir, `${HV_DIR}\\HSL-PRINT-01`, `${HV_DIR}\\Replica\\HSL-CASEDB-01`, `${HV_DIR}\\HSL-ARCHIVE-01`, `${HV_DIR}\\Old`],
     truncated: false,
   };
   const hvSkip = (component, detailedError, detailedMessage) => ({
@@ -1153,6 +1165,37 @@ function buildFixtures(now) {
     },
     outages: [outage(20 * D, 45 * MIN, "worker_down")],
     config: {},
+  });
+  // v0.14.196: a second, fictional Hyper-V host whose only AVHDX files
+  // sit on a VM that is switched off. It lists them but raises no alert.
+  const LAB_DIR = "D:\\Hyper-V";
+  const labVm = { off: { id: "5a3e1c20-0000-4000-8000-00000000ab01", name: "HSL-TRAIN-01" }, on: { id: "5a3e1c20-0000-4000-8000-00000000ab02", name: "HSL-WEB-01" } };
+  const labAvhdx = [45, 44].map((dAgo, i) => hvFile(`${LAB_DIR}\\HSL-TRAIN-01`, `HSL-TRAIN-01_OS_${hvGuid(160 + i)}.avhdx`, { ago: dAgo * D, size: Math.round((6 + i) * GB), vmId: labVm.off.id, vmName: labVm.off.name, attached: i === 1, verdict: i === 1 ? "orphaned" : "backup_leftover" }));
+  endpoint({
+    host: "HSL-HV-LAB", client: "hsl", hw: "t340", os: "s2022", tag: "SAMPLE13", int: "10.30.0.6", ext: "198.51.100.20", isp: 1,
+    agentVersion: "0.14.58",
+    domain: "hsl.sample.example", isHypervisor: true, ramGB: 64, cpu: "Example Xeon E-2224 @ 3.40GHz", cDrive: [222, 140],
+    volumes: [vol("C:", 222, 140), vol("D:", 1862, 1210, { label: "VMs" })],
+    probes: {
+      hyperv: {
+        isHost: true, collectedAt: iso(2 * H), defaultVhdPath: LAB_DIR, defaultVmPath: LAB_DIR,
+        vms: [
+          { ...labVm.off, state: "Off", generation: 2, configVersion: "10.0", uptimeSec: 0,
+            checkpointsEnabled: true, checkpointType: "Standard", automaticCheckpoints: false,
+            autoStartAction: "Nothing", autoStartDelaySec: 0, autoStopAction: "ShutDown", replicationMode: "None",
+            disks: [hvDisk("SCSI", 0, 0, `${LAB_DIR}\\HSL-TRAIN-01`, labAvhdx[1].fileName, 7)],
+            checkpoints: [], runningOnAvhdx: true, avhdxCount: labAvhdx.length, avhdxTotalBytes: sumBytes(labAvhdx), oldestAvhdxAt: labAvhdx[0].createdAt },
+          { ...labVm.on, state: "Running", generation: 2, configVersion: "10.0", uptimeSec: Math.round((9 * D) / 1000),
+            checkpointsEnabled: true, checkpointType: "Production", automaticCheckpoints: false,
+            autoStartAction: "StartIfRunning", autoStartDelaySec: 0, autoStopAction: "ShutDown", replicationMode: "None",
+            disks: [hvDisk("SCSI", 0, 0, `${LAB_DIR}\\HSL-WEB-01`, "HSL-WEB-01_OS.vhdx", 80)],
+            checkpoints: [], runningOnAvhdx: false, avhdxCount: 0, avhdxTotalBytes: 0, oldestAvhdxAt: null },
+        ],
+        avhdx: labAvhdx, avhdxCount: labAvhdx.length, avhdxTotalBytes: sumBytes(labAvhdx),
+        scannedDirs: [LAB_DIR, `${LAB_DIR}\\HSL-TRAIN-01`, `${LAB_DIR}\\HSL-WEB-01`], truncated: false,
+      },
+    },
+    defender: "on",
   });
   endpoint({
     host: "HSL-DC-01", client: "hsl", hw: "hyperv", os: "s2022", int: "10.30.0.10", ext: "198.51.100.20", isp: 1,
@@ -1637,7 +1680,8 @@ function buildFixtures(now) {
   act(11 * H, "wsb_failure", host("BVP-SRV-01"), "bvp", { result: "Failed" }, agentActor("BVP-SRV-01"));
   act(10 * H - 5 * MIN, "wsb_warnings", host("HSL-HYP-01"), "hsl", { count: 2, components: ["HSL-FILE-01", "HSL-PRINT-01"] }, agentActor("HSL-HYP-01"));
   act(8 * D, "hyperv_avhdx_found", host("HSL-HYP-01"), "hsl", { count: 46, vmNames: ["HSL-FILE-01"], runningOnAvhdx: true, totalBytes: hypervSample.avhdxTotalBytes }, agentActor("HSL-HYP-01"));
-  act(60 * D, "hyperv_avhdx_cleared", host("HSL-HYP-01"), "hsl", { count: 0 }, agentActor("HSL-HYP-01"));
+  act(60 * D, "hyperv_avhdx_cleared", host("HSL-HYP-01"), "hsl", { count: 0, reason: "files_gone", listedCount: 0 }, agentActor("HSL-HYP-01"));
+  act(5 * D, "hyperv_avhdx_cleared", host("HSL-HV-LAB"), "hsl", { previousCount: 2, reason: "not_running", stillListed: 2, listedCount: 2 }, agentActor("HSL-HV-LAB"));
   act(20 * H, "endpoint_note_added", host("HSL-HYP-01"), "hsl", { eventKind: "wsb" }, adminActor());
   act(26 * H, "alerts_snoozed", host("BVP-NURSE-01"), "bvp", { kind: "wu-critical", hours: 72 }, adminActor(TECH));
   act(30 * H, "monitoring_disabled", host("BVP-LAB-PC"), "bvp", { kind: "disk", monitorField: "monitorDisk" }, adminActor(TECH));
