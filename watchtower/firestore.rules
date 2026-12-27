@@ -860,11 +860,11 @@ service cloud.firestore {
             || request.resource.data.get('qtyReturned', 0) <= request.resource.data.get('qtyDelivered', 0));
       }
     }
-    // Pick up (0.8.0) and Deliver to site take counted units out of the bay: a tech may
-    // lower a stock count and change nothing else. 0.9.0 (PLAN 20.2): Bring back puts
-    // counted units from a van back into the job's bay, so a tech may also raise a count
-    // (or start one) in a location of kind bay, and nowhere else. Shelves stay with
-    // warehouse and admin through the wildcard below.
+    // Pick up (0.8.0) and Deliver to site take counted units out of the bay, and Bring
+    // back (0.9.0, PLAN 20.2) puts them back into it: a tech may change a count, or start
+    // one, in a location of kind bay, and nowhere else. Until PLAN 38.9 a tech could
+    // lower any count, shelves included, which the app never offered. Shelves stay with
+    // warehouse, manager and admin through the wildcard below.
     function loadoutIsBay(locId) {
       return get(/databases/$(database)/documents/loadout_locations/$(locId)).data.get('kind', '') == 'bay';
     }
@@ -883,7 +883,7 @@ service cloud.firestore {
     }
     match /loadout_stock/{id} {
       allow update: if (loadoutTechOnly(['qty', 'updatedAt'])
-          && (request.resource.data.qty < resource.data.qty || loadoutIsBay(resource.data.locationId)))
+          && loadoutIsBay(resource.data.locationId))
         || (loadoutTechOnly(['qty', 'updatedAt', 'returnTicketId', 'returnLineId'])
           && request.resource.data.qty > resource.data.qty
           && loadoutIsShelf(resource.data.locationId)
