@@ -9,6 +9,10 @@
 // fixes). Patch-level no-op bumps don't need entries -- only stuff a
 // human reader would want to know about.
 export const CHANGELOG = [
+  { version: "0.14.197", date: "2026-12-28", changes: [
+    "The other internal apps open a list of apps from the mark at the top left, but Watchtower did not, so getting from here to Loadout or the CRM meant typing an address. Right-click the Watchtower mark, or press and hold it on a phone, to open the same list. Each app opens in a new tab.",
+    "Apps that are off for you are greyed out. A plain click on the mark still goes back to the dashboard, and the TV wall is unchanged.",
+  ] },
   { version: "0.14.196", date: "2026-12-21", changes: [
     "AVHDX alerts now only fire for virtual machines that are running. A virtual machine that is switched off with leftover AVHDX files is still listed in the endpoint panel, but it no longer counts as a warning.",
     "That covers every place the alert shows: the endpoint's status, Needs attention, the alert chip, the TV wall, Reports and the documentation pack's Open problems, and the chat message and email (worker 0.7.1). AVHDX files that belong to no virtual machine no longer alert either.",

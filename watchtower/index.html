@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- The version in this title is also set from APP_VERSION at boot; bump both. -->
-<title>Watchtower v0.14.196 &middot; Umbrella Automation</title>
+<title>Watchtower v0.14.197 &middot; Umbrella Automation</title>
 <meta name="description" content="Internal monitoring dashboard for Umbrella Automation client endpoints.">
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -3576,8 +3576,10 @@ const firebaseConfig = {
 // Release chore: also bump the version chip in docs.html (hard-coded
 // there) and the <title> literal at the top of this file, and add the
 // release's entry at the top of changelog.js.
-const APP_VERSION = "0.14.196";
+const APP_VERSION = "0.14.197";
 const ALLOWED_DOMAIN = "umbrellaautomation.com";
+// The app list shared by every internal app; it lives on the devriz site.
+const SWITCHER_URL = "https://devriz.umbrellaautomation.com/switcher.js";
 const WORKER_URL = "https://watchtower-worker.umbrelladev.workers.dev";
 
 // ------------------------------------------------------------------
@@ -5850,8 +5852,64 @@ $("#signinBtn").addEventListener("click", async () => {
 
 $("#signoutBtn").addEventListener("click", () => signOut(auth));
 
+// ============== app list on the header mark (v0.14.197) ==============
+// Right-click the mark, or press and hold it on a phone, to open the list
+// of the other internal apps. The list itself is the devriz site's shared
+// switcher.js. It is fetched after sign-in, not from a tag in the page, so
+// a slow or blocked devriz site can never hold up the dashboard; without
+// it the mark still goes back to the dashboard. Which apps are open to the
+// person comes from two one-time reads (their loadout_users entry and
+// loadout_settings/gate). Nothing is watched and nothing is written.
+const _sw = { run: 0, started: false, role: "none", me: null, gate: null };
+function _loadSwitcher() {
+  return new Promise((resolve) => {
+    if (window.Switcher) { resolve(); return; }
+    const s = document.createElement("script");
+    s.src = SWITCHER_URL;
+    s.onload = () => resolve();
+    s.onerror = () => { s.remove(); resolve(); };
+    document.head.appendChild(s);
+  });
+}
+// null = no such document, undefined = could not be read.
+async function _swRead(...path) {
+  try {
+    const snap = await getDoc(doc(db, ...path));
+    return snap.exists() ? snap.data() : null;
+  } catch { return undefined; }
+}
+async function startAppSwitcher() {
+  if (!state.user || _wall.on || _sw.started) return;
+  _sw.started = true;
+  const run = _sw.run;
+  try {
+    const [me, gate] = await Promise.all([
+      _swRead("loadout_users", state.user.uid),
+      _swRead("loadout_settings", "gate"),
+      _loadSwitcher(),
+    ]);
+    if (run !== _sw.run || !window.Switcher) return;
+    // Same reading of the entry as the other apps: none = tech, paused = none.
+    _sw.role = !me ? "tech" : me.active === false ? "none" : (me.role || "tech");
+    _sw.me = me || null;
+    // Defaults that could not be read count as off, so those rows are grey.
+    _sw.gate = gate === undefined ? Object.fromEntries(window.Switcher.apps().map(k => [k, false])) : gate;
+    window.Switcher.init({
+      current: "watchtower", mark: "#brandHome", demo: SAMPLE_MODE,
+      isAdmin: () => _sw.role === "admin",
+      canOpen: (k) => window.Switcher.canOpenFrom(_sw.role, _sw.me, _sw.gate)(k),
+    });
+  } catch (e) { console.warn("[watchtower] app list not available:", e); }
+}
+function stopAppSwitcher() {
+  _sw.run++;
+  Object.assign(_sw, { started: false, role: "none", me: null, gate: null });
+  try { if (window.Switcher) window.Switcher.close(); } catch {}
+}
+
 onAuthStateChanged(auth, async (user) => {
   if (!user) {
+    stopAppSwitcher();
     state.user = null;
     state.profile = null;
     // TV wall address: take the wall down (the address keeps ?wall=1)
@@ -5939,6 +5997,7 @@ onAuthStateChanged(auth, async (user) => {
   _wall.hadUser = true;
   $("#signinWallNote").hidden = true;
   if (_wall.on) enterWall({ fromClick: false });
+  startAppSwitcher();  // not on the TV wall; exitWall() starts it then
 });
 
 // ============== /agents live subscription ==============
@@ -19708,6 +19767,7 @@ function exitWall({ fromFullscreen } = {}) {
   history.replaceState(history.state, "", u);
   applyTheme(localStorage.getItem("wt.theme") || "light");
   $("#app").hidden = !state.user;
+  startAppSwitcher();
   activateTab("stats");
   const btn = document.getElementById("wallOpenBtn");
   if (btn) btn.focus({ preventScroll: true });
