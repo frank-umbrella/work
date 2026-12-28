@@ -567,11 +567,29 @@ service cloud.firestore {
     // default for crm is on. A missing default reads as off.
     function crmOpen() {
       let r = loadoutRole();
-      let me = /databases/$(database)/documents/loadout_users/$(request.auth.uid);
+      return crmOnRoster() && r != 'none'
+        && (r == 'admin' || crmSetting().get('crm', false) == true);
+    }
+    // Read only (CRM 0.8.0, Access Portal ro_crm): crmOpen() allows reading;
+    // crmCanWrite() is asked by every write that is not admin only. Admins are
+    // never read only.
+    function crmCanWrite() {
+      let r = loadoutRole();
+      return crmOnRoster() && r != 'none'
+        && (r == 'admin' || crmFull(crmSetting()));
+    }
+    function crmFull(s) {
+      return s.get('crm', false) == true && s.get('ro_crm', false) != true;
+    }
+    // where a person's crm and ro_crm come from: their own apps if apps.crm is
+    // a bool, else the default. A stray apps.ro_crm without that bool is ignored.
+    function crmSetting() {
+      let own = get(/databases/$(database)/documents/loadout_users/$(request.auth.uid)).data.get('apps', {});
       let g = /databases/$(database)/documents/loadout_settings/gate;
-      return isMSPAdmin() && exists(me) && r != 'none'
-        && (r == 'admin'
-            || get(me).data.get('apps', {}).get('crm', exists(g) ? get(g).data.get('crm', false) : false) == true);
+      return own.get('crm', null) is bool ? own : (exists(g) ? get(g).data : {});
+    }
+    function crmOnRoster() {
+      return isMSPAdmin() && exists(/databases/$(database)/documents/loadout_users/$(request.auth.uid));
     }
     function crmAdmin() {
       return isMSPAdmin() && loadoutRole() == 'admin';
@@ -625,7 +643,7 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // ---- Stage 4a (CRM 0.6.0): saved clients, rows, names and history. NOT DEPLOYED. ----
+    // ---- Stage 4a (CRM 0.6.0): saved clients, rows, names and history. ----
     //
     // A client's information is saved as rows. Each row belongs to one section
     // of the client page and carries one access group. Password values never
@@ -648,32 +666,58 @@ service cloud.firestore {
       return {
         'profile': ['address', 'phone', 'contract', 'isp', 'emailhost', 'server', 'workgroup', 'backup'],
         'computers': ['name', 'lmi', 'location', 'user', 'ip', 'name', 'name', 'name'],
-        'admin-accounts': ['name', 'type', 'user', 'twofa', 'method', 'name', 'name', 'name'],
-        'staff-accounts': ['name', 'type', 'user', 'twofa', 'method', 'name', 'name', 'name'],
+        'admin-accounts': ['name', 'type', 'user', 'twofa', 'method', 'device', 'checked', 'name'],
+        'staff-accounts': ['name', 'type', 'user', 'twofa', 'method', 'device', 'checked', 'name'],
         'network': ['name', 'ip', 'user', 'notes', 'name', 'name', 'name', 'name'],
         'devices': ['name', 'conn', 'ip', 'location', 'func', 'name', 'name', 'name'],
         'contacts': ['name', 'last', 'mobile', 'office', 'email', 'title', 'name', 'name'],
-        'domains': ['name', 'registrar', 'user', 'expires', 'name', 'name', 'name', 'name']
+        'domains': ['name', 'registrar', 'user', 'expires', 'name', 'name', 'name', 'name'],
+        'drives': ['name', 'path', 'user', 'notes', 'name', 'name', 'name', 'name'],
+        'apps': ['name', 'version', 'vendor', 'seats', 'user', 'notes', 'name', 'name'],
+        'support': ['name', 'phone', 'account', 'website', 'notes', 'name', 'name', 'name']
       };
     }
     function crmStr(v, k) {
       return v.get(k, '') is string && v.get(k, '').size() <= 500;
     }
-    // the section's keys only (v may hold no others): each a string of at most 500 characters
+    // the section's keys only (v may hold no others): each a string of at most 500 characters.
+    // 'checked' (2FA last checked, accounts only) is empty or a date, YYYY-MM-DD.
     function crmVals(v, c) {
       return v.keys().hasOnly(c)
         && crmStr(v, c[0]) && crmStr(v, c[1]) && crmStr(v, c[2]) && crmStr(v, c[3])
-        && crmStr(v, c[4]) && crmStr(v, c[5]) && crmStr(v, c[6]) && crmStr(v, c[7]);
+        && crmStr(v, c[4]) && crmStr(v, c[5]) && crmStr(v, c[6]) && crmStr(v, c[7])
+        && v.get('checked', '').matches('^([0-9]{4}-[0-9]{2}-[0-9]{2})?$');
     }
     function crmId(s) {
       return s is string && s.matches('^[A-Za-z0-9_-]{1,40}$');
+    }
+    // Timed access (CRM 0.10.0). crm_grants/<uid>__<rowId> opens ONE row, for
+    // reading only, until its time by the server's clock. It counts only while
+    // the row is still in the client and the group it was in when approved.
+    // crmHolds() (every write) never asks this.
+    function crmGrantPath(uid, rowId) {
+      return /databases/$(database)/documents/crm_grants/$(uid + '__' + rowId);
+    }
+    function crmGranted(rowId, d) {
+      let p = crmGrantPath(request.auth.uid, rowId);
+      return exists(p) && crmGrantLive(get(p).data, request.auth.uid, rowId, d);
+    }
+    function crmGrantLive(g, uid, rowId, d) {
+      return g.uid == uid && g.row == rowId
+        && g.until > request.time
+        && g.client == d.client && g.group == d.group;
+    }
+    // holds the group, without an error when the person has no crm_members entry yet
+    function crmInGroup(g) {
+      return exists(/databases/$(database)/documents/crm_members/$(request.auth.uid)) && g in crmMine();
     }
     // the groups the signed-in person holds (crm_members). Missing entry: refused.
     function crmMine() {
       return get(/databases/$(database)/documents/crm_members/$(request.auth.uid)).data.get('groups', []);
     }
+    // may write rows of group g: holds it, and is not read only
     function crmHolds(g) {
-      return crmAdmin() || (crmOpen() && g in crmMine());
+      return crmAdmin() || (crmCanWrite() && g in crmMine());
     }
     function crmRowShape(d) {
       let keys = ['client', 'section', 'group', 'order', 'v', 'rev', 'updatedAt', 'updatedBy'];
@@ -685,6 +729,10 @@ service cloud.firestore {
         && d.order is int && d.order >= 0 && d.order <= 1000000
         && d.v is map && crmVals(d.v, cols[d.section])
         && crmId(d.rev);
+    }
+    // a password stored under this row id, whether or not the row still exists
+    function crmSecretLeft(cid, rowId, col) {
+      return exists(/databases/$(database)/documents/crm_secrets/$(cid + '__' + rowId + '__' + col));
     }
     // the history entry hid is new in this batch and points back at this row
     function crmRevNew(rowId, hid) {
@@ -707,11 +755,16 @@ service cloud.firestore {
     }
 
     // Rows. Read: admins, or someone holding the row's group (a query must
-    // filter on group == one of the person's groups). Write: someone holding
+    // filter on group == one of the person's groups). A single row, by its id,
+    // also opens to someone with a live grant for it; a query never does.
+    // Lookups for a get: 4 of 10 (roster entry, gate, crm_members, crm_grants).
+    // Write: someone holding
     // the row's group adds a row in that group or changes its values; moving a
     // row to another group and deleting a row are admin only.
     match /crm_rows/{rowId} {
-      allow read: if crmAdmin() || (crmOpen() && resource.data.group in crmMine());
+      allow get: if crmAdmin()
+        || (crmOpen() && (crmInGroup(resource.data.group) || crmGranted(rowId, resource.data)));
+      allow list: if crmAdmin() || (crmOpen() && resource.data.group in crmMine());
       // a client's profile is the one row named profile-<client id>; no other
       // row may take a profile- id, so nobody can sit on a client's profile
       allow create: if crmId(rowId) && crmStamped()
@@ -723,9 +776,12 @@ service cloud.firestore {
         // stage 4b: a deleted row keeps its stored password so an admin's
         // restore brings it back. Only an admin may create a row under an id
         // that still has one, or the old password would follow the new row.
-        // (crm-worker also refuses this case; 'pw' is every section's password
-        // column, keep in step with PW_SECTIONS in crm/worker/src/index.js.)
-        && (crmAdmin() || !exists(/databases/$(database)/documents/crm_secrets/$(request.resource.data.client + '__' + rowId + '__pw')))
+        // (crm-worker also refuses this case. 'pw' and 'codes', the 2FA backup
+        // codes, are all the password columns there are: keep in step with
+        // PW_SECTIONS in crm/worker/src/index.js. This rule makes 9 of the 10
+        // document lookups allowed, so a third column needs another way.)
+        && (crmAdmin() || (!crmSecretLeft(request.resource.data.client, rowId, 'pw')
+          && !crmSecretLeft(request.resource.data.client, rowId, 'codes')))
         && exists(/databases/$(database)/documents/crm_clients/$(request.resource.data.client))
         && crmRevNew(rowId, request.resource.data.rev)
         && existsAfter(/databases/$(database)/documents/crm_names/$(rowId));
@@ -759,8 +815,8 @@ service cloud.firestore {
     }
     match /crm_names/{rowId} {
       allow read: if crmOpen();
-      allow create, update: if crmOpen() && crmNameOk(rowId, request.resource.data);
-      allow delete: if crmOpen()
+      allow create, update: if crmCanWrite() && crmNameOk(rowId, request.resource.data);
+      allow delete: if crmCanWrite()
         && exists(/databases/$(database)/documents/crm_rows/$(rowId))
         && !existsAfter(/databases/$(database)/documents/crm_rows/$(rowId));
     }
@@ -787,7 +843,7 @@ service cloud.firestore {
     }
     match /crm_history/{hid} {
       allow read: if crmAdmin();
-      allow create: if crmOpen()
+      allow create: if crmCanWrite()
         && hid.matches('^[A-Za-z0-9_-]{1,44}$')
         && request.resource.data.keys().hasOnly(['row', 'client', 'section', 'group', 'action', 'before', 'after', 'at', 'by'])
         && request.resource.data.keys().hasAll(['row', 'client', 'section', 'group', 'action', 'before', 'after', 'at', 'by'])
@@ -796,6 +852,99 @@ service cloud.firestore {
         && (request.resource.data.action != 'restore' || crmAdmin())
         && crmHistOk(hid, request.resource.data);
       allow update, delete: if false;
+    }
+
+    // ---- Timed access requests (CRM 0.10.0). ----
+    //
+    // crm_requests/<uid>__<rowId>__<n>: one request, kept for good. n counts up
+    // from 1 per person and row, and number n can only be written once number
+    // n - 1 is decided, so there is never more than one waiting per person and row.
+    //   as asked:  uid, email, row, client, section, group, name, reason, n, status, at
+    //   decided:   + status approved or denied, note, decidedAt, decidedBy
+    //              (approved only: hours, until)
+    //   ended:     + endedAt, endedBy, when an admin ends it early
+    // crm_grants/<uid>__<rowId>: written in the same batch as the approval, and
+    // deleted in the same batch as an early end. One left past its time opens
+    // nothing, and the next approval for the same person and row replaces it.
+    //
+    // Admins read everything; a person reads only their own (a query must filter
+    // on uid == their own).
+    function crmReqPath(id) {
+      return /databases/$(database)/documents/crm_requests/$(id);
+    }
+    // Lookups for asking: 6 of 10 (roster entry, gate, crm_names, crm_members,
+    // crm_grants, the request before). crm_names always equals its row (see
+    // crmNameOk), and is what the person can see, so it stands in for the row.
+    function crmAskOk(id, d) {
+      let keys = ['uid', 'email', 'row', 'client', 'section', 'group', 'name', 'reason', 'n', 'status', 'at'];
+      let np = /databases/$(database)/documents/crm_names/$(d.row);
+      return d.keys().hasOnly(keys) && d.keys().hasAll(keys)
+        && d.uid == request.auth.uid && d.email == request.auth.token.email.lower()
+        && crmId(d.row) && d.n is int && d.n >= 1 && d.n <= 100000
+        && id == d.uid + '__' + d.row + '__' + string(d.n)
+        && (d.n == 1 || get(crmReqPath(d.uid + '__' + d.row + '__' + string(d.n - 1))).data.status != 'waiting')
+        && d.status == 'waiting' && d.at == request.time
+        && d.reason is string && d.reason.size() <= 300 && d.reason.trim().size() >= 3
+        && exists(np) && crmAskFor(d, get(np).data)
+        && !crmInGroup(d.group) && !crmGranted(d.row, d);
+    }
+    function crmAskFor(d, n) {
+      return d.client == n.client && d.section == n.section && d.group == n.group && d.name == n.name;
+    }
+    function crmDecided(was, d) {
+      return was.status == 'waiting' && was.uid != request.auth.uid
+        && d.decidedAt == request.time && d.decidedBy == request.auth.token.email.lower()
+        && d.note is string && d.note.size() <= 300;
+    }
+    function crmDenyOk(was, d) {
+      return crmDecided(was, d) && d.status == 'denied'
+        && d.diff(was).affectedKeys().hasOnly(['status', 'note', 'decidedAt', 'decidedBy']);
+    }
+    // The row must still be where it was when the person asked. hours is 1 or 4,
+    // and until is never later than that many hours from now by the server clock.
+    function crmApproveOk(id, was, d) {
+      let g = getAfter(crmGrantPath(was.uid, was.row)).data;
+      return crmDecided(was, d) && d.status == 'approved'
+        && d.diff(was).affectedKeys().hasOnly(['status', 'note', 'decidedAt', 'decidedBy', 'hours', 'until'])
+        && d.hours in [1, 4] && d.until is timestamp
+        && d.until > request.time && d.until <= request.time + duration.value(d.hours, 'h')
+        && crmAskFor(was, get(/databases/$(database)/documents/crm_names/$(was.row)).data)
+        && g.request == id && g.at == request.time;
+    }
+    function crmEndOk(id, was, d) {
+      let p = crmGrantPath(was.uid, was.row);
+      return was.status == 'approved' && !('endedAt' in was) && was.until > request.time
+        && d.diff(was).affectedKeys().hasOnly(['endedAt', 'endedBy'])
+        && d.endedAt == request.time && d.endedBy == request.auth.token.email.lower()
+        && get(p).data.request == id && !existsAfter(p);
+    }
+    // Lookups for an approval, both documents: 5 of 20 (roster entry, crm_names,
+    // the grant after, the request before and after); at most 3 for either one.
+    match /crm_requests/{id} {
+      allow read: if crmAdmin() || (crmOpen() && resource.data.uid == request.auth.uid);
+      allow create: if crmOpen() && !crmAdmin() && crmAskOk(id, request.resource.data);
+      allow update: if crmAdmin()
+        && (crmDenyOk(resource.data, request.resource.data)
+          || crmApproveOk(id, resource.data, request.resource.data)
+          || crmEndOk(id, resource.data, request.resource.data));
+      allow delete: if false;
+    }
+    function crmGrantOk(id, g) {
+      let keys = ['uid', 'row', 'client', 'group', 'until', 'at', 'by', 'request'];
+      let was = get(crmReqPath(g.request)).data;
+      let r = getAfter(crmReqPath(g.request)).data;
+      return g.keys().hasOnly(keys) && g.keys().hasAll(keys)
+        && id == g.uid + '__' + g.row
+        && was.status == 'waiting' && r.status == 'approved' && r.decidedAt == request.time
+        && g.uid == r.uid && g.row == r.row && g.client == r.client && g.group == r.group
+        && g.until == r.until && g.at == request.time
+        && g.by == request.auth.token.email.lower();
+    }
+    match /crm_grants/{id} {
+      allow read: if crmAdmin() || (crmOpen() && resource.data.uid == request.auth.uid);
+      allow create, update: if crmAdmin() && crmGrantOk(id, request.resource.data);
+      allow delete: if crmAdmin()
+        && getAfter(crmReqPath(resource.data.request)).data.get('endedAt', null) == request.time;
     }
 
     // Audit trail: append-only, and each entry names its own author.
