@@ -105,7 +105,8 @@ service cloud.firestore {
     // -------- Canned Replies and SOPs (devriz /work/bench/canned/, /work/bench/sop/) --------
     // 2026-12-18 (Canned Replies 0.3.0, SOPs 0.4.0, Access Portal 0.8.0): their
     // text left the public repo for /bench_docs below, one document per page,
-    // each carrying app ('canned' or 'sop'). Who can read a page is set on the
+    // each carrying app ('canned', 'sop', or 'localusers' since 2026-12-28 for
+    // the local account maker at /work/bench/localusers/). Who can read a page is set on the
     // Access Portal under that key, the same test as backupsGateOk() above: an
     // admin always; a paused account, a sign-in from before an admin's Sign out
     // everywhere ('none' from loadoutRole()) or the wall board account never;
@@ -424,10 +425,10 @@ service cloud.firestore {
     }
     // gate doc shape: any key whose value is a boolean (one per app), plus the
     // three stamp fields. Rules cannot loop, so keys are checked by position,
-    // up to 19 keys (15 until 2026-12-18). Each app takes two keys, <key> and
-    // ro_<key> (Access Portal 0.7.0), so 7 apps (inventory, maps, crm,
-    // backups, watchtower, canned, sop) and the stamps make 17, with room for
-    // one more app.
+    // up to 21 keys (15 until 2026-12-18, 19 until 2026-12-28). Each app takes
+    // two keys, <key> and ro_<key> (Access Portal 0.7.0), so 9 apps (inventory,
+    // maps, crm, backups, watchtower, canned, sop, linklock, localusers) and
+    // the stamps make 21. The next app needs two more keys here first.
     function loadoutGateKeyOk(d, k) {
       return k == 'updatedAt' ? d[k] is timestamp
         : (k in ['updatedBy', 'updatedByName'] ? d[k] is string
@@ -436,7 +437,7 @@ service cloud.firestore {
     function loadoutGateShape() {
       let d = request.resource.data;
       let k = d.keys();
-      return k.size() <= 19
+      return k.size() <= 21
         && (k.size() < 1 || loadoutGateKeyOk(d, k[0])) && (k.size() < 2 || loadoutGateKeyOk(d, k[1]))
         && (k.size() < 3 || loadoutGateKeyOk(d, k[2])) && (k.size() < 4 || loadoutGateKeyOk(d, k[3]))
         && (k.size() < 5 || loadoutGateKeyOk(d, k[4])) && (k.size() < 6 || loadoutGateKeyOk(d, k[5]))
@@ -446,7 +447,8 @@ service cloud.firestore {
         && (k.size() < 13 || loadoutGateKeyOk(d, k[12])) && (k.size() < 14 || loadoutGateKeyOk(d, k[13]))
         && (k.size() < 15 || loadoutGateKeyOk(d, k[14])) && (k.size() < 16 || loadoutGateKeyOk(d, k[15]))
         && (k.size() < 17 || loadoutGateKeyOk(d, k[16])) && (k.size() < 18 || loadoutGateKeyOk(d, k[17]))
-        && (k.size() < 19 || loadoutGateKeyOk(d, k[18]));
+        && (k.size() < 19 || loadoutGateKeyOk(d, k[18])) && (k.size() < 20 || loadoutGateKeyOk(d, k[19]))
+        && (k.size() < 21 || loadoutGateKeyOk(d, k[20]));
     }
     function loadoutAdmin()  { return isMSPAdmin() && loadoutRole() == 'admin'; }
     // 0.19.0: admin or manager, for order approval and settings
@@ -1229,7 +1231,7 @@ service cloud.firestore {
     match /bench_docs/{docId} {
       allow get: if resource != null
         ? benchAppOpen(resource.data.app)
-        : (docId.split('-')[0] in ['canned', 'sop'] && benchAppOpen(docId.split('-')[0]));
+        : (docId.split('-')[0] in ['canned', 'sop', 'localusers'] && benchAppOpen(docId.split('-')[0]));
       allow list: if false;
       allow write: if false;
     }
