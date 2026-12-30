@@ -68,6 +68,10 @@ is an in-memory fake.
 
 ## Changes
 
+- **0.7.2** (dashboard 0.14.198): the failed-backup email's warning sign
+  is the Lucide triangle-alert icon (`mail-icons/triangle-alert.png` on
+  the dashboard site) instead of an emoji character. Push the dashboard
+  first so the image exists when the first email goes out.
 - **0.7.1**: AVHDX alerts only for virtual machines that are running.
   The owner asked to hear about leftover checkpoint files only when the
   virtual machine using them is online; a switched-off VM with old

@@ -4273,6 +4273,9 @@ const DASHBOARD_BASE = 'https://watchtower.umbrellaautomation.com/';
 // at natural 192x192). Alt text shows when remote images are blocked
 // before the user clicks "show images".
 const TOWER_ICON_PNG = 'https://frank-umbrella.github.io/work/watchtower/icon-192.png';
+// Lucide triangle-alert as a PNG (mail clients strip inline SVG). Drawn at
+// 14px in #b91c1c; the file is 56px for sharp screens.
+const MAIL_ICON_WARN = '<img src="https://frank-umbrella.github.io/work/watchtower/mail-icons/triangle-alert.png" width="14" height="14" alt="" style="display:inline-block;vertical-align:-2px;border:0;">';
 const TOWER_ICON_IMG = `<img src="${TOWER_ICON_PNG}" width="42" height="42" alt="Watchtower" style="display:block;border-radius:8px;">`;
 
 const SEVERITY_PALETTE = {
@@ -5718,7 +5721,7 @@ async function sendBackupFailureEmail(env, { pcId, hostname, client, result, det
          since "Backup FAILED" alone is ambiguous on hosts running
          multiple backup tools side-by-side. -->
     <div style="display:inline-block;background:#fef2f2;border:1px solid #fca5a5;border-radius:999px;padding:5px 14px 5px 12px;font-size:12px;color:#7f1d1d;font-weight:700;letter-spacing:0.02em;margin-bottom:18px;">
-      <span style="color:#b91c1c;">&#9888;</span> Backup tool: ${escapeHtml(toolLabel)}
+      ${MAIL_ICON_WARN} Backup tool: ${escapeHtml(toolLabel)}
     </div>
     <table cellpadding="0" cellspacing="0" border="0" width="100%" style="margin-bottom:18px;"><tr>
       <td style="background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:14px 18px;width:32%;vertical-align:top;text-align:center;">

@@ -9,6 +9,11 @@
 // fixes). Patch-level no-op bumps don't need entries -- only stuff a
 // human reader would want to know about.
 export const CHANGELOG = [
+  { version: "0.14.198", date: "2026-12-30", changes: [
+    "The Status column spelled out \"2 critical\" on every row with a problem, and left out any warnings the endpoint also had. It now shows just the number in the alert's color: red for critical, amber for warnings, both when there are both. Click a number to see the alerts, critical first.",
+    "The separate Old report label is gone from that column, because it was already one of the warnings being counted. Endpoints with no alerts still say Healthy.",
+    "The failed-backup email used an emoji for its warning sign. It now uses the same icon as the dashboard (needs worker 0.7.2).",
+  ] },
   { version: "0.14.197", date: "2026-12-28", changes: [
     "The other internal apps open a list of apps from the mark at the top left, but Watchtower did not, so getting from here to Loadout or the CRM meant typing an address. Right-click the Watchtower mark, or press and hold it on a phone, to open the same list. Each app opens in a new tab.",
     "Apps that are off for you are greyed out. A plain click on the mark still goes back to the dashboard, and the TV wall is unchanged.",

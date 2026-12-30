@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- The version in this title is also set from APP_VERSION at boot; bump both. -->
-<title>Watchtower v0.14.197 &middot; Umbrella Automation</title>
+<title>Watchtower v0.14.198 &middot; Umbrella Automation</title>
 <meta name="description" content="Internal monitoring dashboard for Umbrella Automation client endpoints.">
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -1088,6 +1088,8 @@
     display: inline-block;
     margin: 0;
   }
+  /* Count label: icon and number only. */
+  .health-pill.health-count { gap: 5px; padding: 3px 9px; font-variant-numeric: tabular-nums; }
 
   /* Hyper-V parent verification badge -- shown next to "Hosted on"
      in the drawer System section when the operator's manual pick
@@ -3576,7 +3578,7 @@ const firebaseConfig = {
 // Release chore: also bump the version chip in docs.html (hard-coded
 // there) and the <title> literal at the top of this file, and add the
 // release's entry at the top of changelog.js.
-const APP_VERSION = "0.14.197";
+const APP_VERSION = "0.14.198";
 const ALLOWED_DOMAIN = "umbrellaautomation.com";
 // The app list shared by every internal app; it lives on the devriz site.
 const SWITCHER_URL = "https://devriz.umbrellaautomation.com/switcher.js";
@@ -4729,10 +4731,12 @@ function statusOf(agent) {
 //   The operator's picks from status-icon-previews.html (option 5 for
 //   ok, option 11 shapes for the rest), drawn with the matching Lucide
 //   glyphs since v0.14.172. Each is a distinct shape so status never
-//   rests on color alone; the pill keeps its text label.
+//   rests on color alone. In the Status column an endpoint with alerts
+//   shows icon + count (statusCountPills); Healthy keeps its word.
 //   - ok    -> shield-check
 //   - warn  -> triangle-alert
-//   - bad   -> x (the option 11 cross)
+//   - bad   -> x (the option 11 cross); circle-x in the count pill,
+//              where a bare cross beside a number reads as "times 2"
 //   - muted -> minus (the option 11 dash; also monitoring off)
 //   - info / snooze -> info and bell-off, used by the per-issue rows
 //                in the popover.
@@ -4746,6 +4750,19 @@ const STATUS_ICON = {
   info:   icon("info", { size: 14 }),
   snooze: icon("bell-off", { size: 14 }),
 };
+
+// Status column labels (v0.14.198). One label per severity that has
+// alerts: icon and count in that severity's color, no wording. A label
+// opens the alert list. The accessible name and tooltip carry the words.
+function statusCountPills(agent, rollup) {
+  const who = agent.hostname || agent.id;
+  return ['bad', 'warn'].map(kind => {
+    const n = (rollup.issues || []).filter(i => i.kind === kind).length;
+    if (!n) return '';
+    const words = `${n} ${kind === 'bad' ? 'critical alert' : 'warning'}${n === 1 ? '' : 's'}`;
+    return `<span class="health-pill health-count health-${kind} badge-action" role="button" tabindex="0" aria-haspopup="dialog" data-pcid="${esc(agent.id)}" data-badge-kind="rollup" aria-label="${esc(`${words} on ${who}. Show the alerts.`)}" title="${esc(`${words}. Click to see ${n === 1 ? 'it' : 'them'}.`)}">${icon(kind === 'bad' ? 'circle-x' : 'triangle-alert', { size: 14 })}${n}</span>`;
+  }).filter(Boolean).join(' ');
+}
 
 // Aggregate every signal that contributes to a host's health into a
 // single rollup: { kind: 'ok'|'warn'|'bad'|'muted', issues: [...] }.
@@ -6301,7 +6318,7 @@ const FLEET_COLUMNS = [
     // as the old muted chips since they're informational, not health
     // signals. Off-monitoring badges (WSB / OMSA / C: with the muted minus) also
     // stay so the operator sees explicit opt-outs at a glance.
-    render: (a, ctx) => `${ctx.healthPill}${ctx.retiredChip}${ctx.staleBadge}${ctx.offBadge}` },
+    render: (a, ctx) => `${ctx.healthPill}${ctx.retiredChip}${ctx.offBadge}` },
   { key: "agentVersion", priority: 8, label: "Agent",      default: true,  sortKey: "agentVersion",  thClass: "",             tdClass: "meta",
     render: (a) => a.agentVersion ? esc(a.agentVersion) : NO_VALUE },
   { key: "lastCheckin",priority: 40, type: "time", label: "Last check",   default: true,  sortKey: "lastCheckin",   thClass: "",             tdClass: "age",
@@ -6804,7 +6821,7 @@ function renderEndpoints() {
       ? `<span class="badge muted" title="${esc(a.decommissionedBy === 'agent-uninstall' ? 'Agent uninstalled on the endpoint' : 'Marked decommissioned by an admin')} on ${esc(tsToStr(a.decommissionedAt))}"><span class="badge-dot"></span>Decommissioned</span>`
       : `<span class="badge ${st.kind === "ok" ? "ok" : st.kind === "warn" ? "warn" : st.kind === "bad" ? "bad" : "muted"}"><span class="badge-dot"></span>${esc(st.label)}</span>${retiredChip}`;
 
-    // Consolidated rollup pill -- one green / yellow / red per row.
+    // Consolidated rollup -- Healthy, or one count label per severity.
     // Click opens a popover listing every contributing issue.
     // computeEndpointHealth() returns { kind, label, icon (Heroicons
     // solid SVG markup), issues[] }. Inline SVG renders pixel-
@@ -6812,7 +6829,9 @@ function renderEndpoints() {
     const rollup = computeEndpointHealth(a);
     const healthPill = isDecom
       ? `<span class="badge muted" title="${esc(a.decommissionedBy === 'agent-uninstall' ? 'Agent uninstalled on the endpoint' : 'Marked decommissioned by an admin')} on ${esc(tsToStr(a.decommissionedAt))}"><span class="badge-dot"></span>Decommissioned</span>`
-      : `<span class="health-pill health-${rollup.kind} badge-action" role="button" tabindex="0" data-pcid="${esc(a.id)}" data-badge-kind="rollup" title="${esc(rollup.kind === 'ok' ? 'Healthy. Click to see the checks.' : rollup.label + '. Click to see each issue, snooze alerts, open the drawer or turn off monitoring.')}">${rollup.icon}${esc(rollup.label)}</span>`;
+      : (rollup.kind === 'bad' || rollup.kind === 'warn')
+        ? statusCountPills(a, rollup)
+        : `<span class="health-pill health-${rollup.kind} badge-action" role="button" tabindex="0" data-pcid="${esc(a.id)}" data-badge-kind="rollup" title="${esc(`${rollup.label}. Click to see the checks.`)}">${rollup.icon}${esc(rollup.label)}</span>`;
     // Suppress the WSB / OMSA / disk badges when the operator has
     // turned monitoring off for that subsystem on this host (via the
     // status-badge popover or the drawer's Config section). The flag
@@ -6869,30 +6888,6 @@ function renderEndpoints() {
     const snoozeBadge = snoozedUntil
       ? ` <span class="badge muted badge-action" role="button" tabindex="0" data-pcid="${esc(a.id)}" data-badge-kind="snooze" title="Alerts snoozed until ${esc(tsToStr(snoozedUntil))}. Click to clear or extend.">${icon("bell-off", { size: 14 })} Snoozed</span>`
       : "";
-    // Stale-data chip -- displayed when the agent has been checking
-    // in fine but its probes haven't refreshed in 3+ days. Data
-    // cadence is 24h-on-success, so 1-2 missed cycles is normal
-    // noise (single failed window, agent will likely recover on the
-    // next try). >= 3 missed cycles is a real concern: the host has
-    // been failing to refresh for multiple days, indicating something
-    // stuck (WMI corruption, hung OMSA controller, probe in a tight
-    // loop). Format always in days since the source cadence is daily.
-    let staleBadge = "";
-    // Skip the stale-data check entirely for retired hosts: being
-    // stale is the EXPECTED state when you've explicitly slowed
-    // check-ins to every 14 days. Without this guard every retired
-    // host would constantly light up the chip.
-    if (a.reportCollectedAt && a.lastCheckin && a.lifecycle !== 'retired') {
-      const collectedMs = toMs(a.reportCollectedAt);
-      const checkedMs   = toMs(a.lastCheckin);
-      if (collectedMs !== null && checkedMs !== null) {
-        const ageH = (checkedMs - collectedMs) / (60 * 60 * 1000);
-        if (ageH >= 72) {
-          const days = Math.max(3, Math.floor(ageH / 24));
-          staleBadge = ` <span class="badge warn" title="The last report is ${days} days older than the last check-in. The agent is checking in but its checks are not returning new data. Look for a stuck WMI query, a hung check or a failed OMSA controller.">Old report &middot; ${days}d</span>`;
-        }
-      }
-    }
     // "Monitoring off" chips for subsystems the operator turned off
     // via the badge popover. Without these the host would show NO
     // status indicator for that subsystem and there'd be no way to
@@ -6996,7 +6991,7 @@ function renderEndpoints() {
       const tip = "Physical endpoint (not a VM and not a Hyper-V host)";
       hostTag = `<span class="host-tag phy-chip" title="${tip}">PHY</span>`;
     }
-    const ctx = { st, bh, oh, os, osCellHtml, isDecom, stBadge, bhBadge, ohBadge, wuBadge, diskBadge, staleBadge, snoozeBadge, offBadge, backupCell, remoteCell, securityCell, hostTag, healthPill, rollup, retiredChip };
+    const ctx = { st, bh, oh, os, osCellHtml, isDecom, stBadge, bhBadge, ohBadge, wuBadge, diskBadge, snoozeBadge, offBadge, backupCell, remoteCell, securityCell, hostTag, healthPill, rollup, retiredChip };
 
     const isRetired = a.lifecycle === 'retired';
     const rowClasses = [
@@ -18554,7 +18549,11 @@ window.addEventListener('scroll', (e) => {
 // (the all-green case) so the operator still gets feedback.
 function _renderRollupPopover(pcId, hostname, agent) {
   const rollup = computeEndpointHealth(agent);
-  const issues = rollup.issues || [];
+  // Critical first, then warnings, then notes.
+  const rank = { bad: 0, warn: 1 };
+  const issues = (rollup.issues || []).slice().sort((x, y) => (rank[x.kind] ?? 2) - (rank[y.kind] ?? 2));
+  const nBad = issues.filter(i => i.kind === 'bad').length, nWarn = issues.filter(i => i.kind === 'warn').length;
+  const heading = [nBad ? `${nBad} critical` : '', nWarn ? `${nWarn} warning${nWarn === 1 ? '' : 's'}` : ''].filter(Boolean).join(', ') || 'health summary';
   const list = issues.length ? issues.map(i => {
     const sevClass = i.kind === 'bad' ? 'rollup-bad' : i.kind === 'warn' ? 'rollup-warn' : 'rollup-info';
     // i.icon is the raw Lucide SVG markup from STATUS_ICON.
@@ -18572,7 +18571,7 @@ function _renderRollupPopover(pcId, hostname, agent) {
   }).join('') : `<div class="rollup-empty">Healthy. No backup failures, storage health warnings, overdue check-ins, C: drive low or pending-update alerts right now.</div>`;
   return `
     <div style="padding:12px 14px;">
-      <div style="font-size:11px;color:var(--ink-faint);text-transform:uppercase;letter-spacing:0.06em;font-weight:700;margin-bottom:6px;">${esc(hostname)} &middot; health summary</div>
+      <div style="font-size:11px;color:var(--ink-faint);text-transform:uppercase;letter-spacing:0.06em;font-weight:700;margin-bottom:6px;">${esc(hostname)} &middot; ${esc(heading)}</div>
       <div>${list}</div>
       <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line);display:flex;gap:8px;">
         <button class="pop-action" data-pop-action="open-drawer" style="flex:1;">Open endpoint details</button>
